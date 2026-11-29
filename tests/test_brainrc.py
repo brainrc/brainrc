@@ -937,7 +937,7 @@ class PluginTest(TempRepoCase):
                                   "plugins/brainrc/hooks/guard_secrets.py"])
         hooks = self.repo / "overrides" / "claude" / "hooks"
         for name in ("check_mcp_pins.py", "guard_outward.py", "guard_secrets.py"):
-            self.assertEqual(manifests[f"plugins/brainrc/hooks/{name}"], (hooks / name).read_text(), name)
+            self.assertEqual(manifests[f"plugins/brainrc/hooks/{name}"], (hooks / name).read_text(encoding="utf-8"), name)
         commands = json.dumps(self.manifest()["hooks"])
         for rel in folder:
             if "/hooks/" in rel:
@@ -946,7 +946,7 @@ class PluginTest(TempRepoCase):
     def test_a_changed_hook_makes_its_copy_stale(self):
         quiet(brainrc.cmd_plugin)
         hook = self.repo / "overrides" / "claude" / "hooks" / "guard_secrets.py"
-        hook.write_text(hook.read_text() + "# changed\n")
+        hook.write_text(hook.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
         errors = brainrc.check_plugin()
         self.assertTrue(any(e.startswith("plugins/brainrc/hooks/guard_secrets.py: stale") for e in errors), errors)
 

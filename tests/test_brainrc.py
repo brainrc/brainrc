@@ -956,14 +956,49 @@ class PluginTest(TempRepoCase):
         old.write_text("{}\n")
         stray = self.repo / "plugins" / "brainrc" / "notes.md"
         stray.write_text("x\n")
+        cache = self.repo / "plugins" / "brainrc" / "hooks" / "__pycache__"
+        cache.mkdir()
+        (cache / "guard_outward.cpython-313.pyc").write_bytes(b"\0")  # running a hook from here leaves one
         errors = brainrc.check_plugin()
         self.assertTrue(any(e.startswith(".claude-plugin/plugin.json: no longer generated") for e in errors), errors)
         self.assertTrue(any(e.startswith("plugins/brainrc/notes.md: not generated") for e in errors), errors)
+        self.assertFalse([e for e in errors if "__pycache__" in e], errors)
         code, out = quiet(brainrc.cmd_plugin)
         self.assertIn("DELETED .claude-plugin/plugin.json", out)
-        self.assertFalse(old.exists())
-        stray.unlink()
+        self.assertIn("DELETED plugins/brainrc/notes.md", out)
+        self.assertFalse(old.exists() or stray.exists())
         self.assertEqual(brainrc.check_plugin(), [])
+
+    def test_a_missing_shipped_file_is_an_error_not_a_crash(self):
+        quiet(brainrc.cmd_plugin)
+        (self.repo / "LICENSE").unlink()
+        errors = brainrc.check_plugin()
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith("LICENSE: can't read it for the plugin"), errors)
+        code, out = quiet(brainrc.cmd_plugin)
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR LICENSE: can't read it", out)
+
+    def test_a_hook_the_plugin_cant_ship_is_refused(self):
+        """A command that runs a file the folder doesn't hold would turn its hook off silently."""
+        quiet(brainrc.cmd_plugin)
+        fragment = self.repo / "overrides" / "claude" / "settings.fragment.json"
+        fragment.write_text(fragment.read_text().replace("{{hooks_dir}}/guard_secrets.py", "{{hooks_dir}}/lib/guard.sh"))
+        message = "the plugin ships only {{hooks_dir}}/<name>.py files, not `hooks/lib/guard.sh`"
+        self.assertTrue(any(message in e for e in brainrc.check_plugin()))
+        code, out = quiet(brainrc.cmd_plugin)
+        self.assertEqual(code, 1)
+        self.assertIn(message, out)
+
+    @unittest.skipIf(os.name == "nt", "LC_ALL has no effect there; Windows CI runs this check in its own code page")
+    def test_the_check_reads_the_hook_copies_as_utf8_in_any_locale(self):
+        hooks = [n for n in brainrc.plugin_manifests() if n.startswith("plugins/brainrc/hooks/")]
+        self.assertTrue(any(not brainrc.plugin_manifests()[n].isascii() for n in hooks), "the test needs a non-ASCII hook")
+        env = {**os.environ, "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "LC_ALL": "C", "LANG": "C"}
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import brainrc; "
+                "print(repr(brainrc.check_plugin()))")
+        run = subprocess.run([sys.executable, "-c", code, str(REPO)], capture_output=True, text=True, env=env, cwd=REPO)
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, "[]"), run.stderr)
 
     def test_antigravity_manifest_is_the_name_only(self):
         self.assertEqual(json.loads(brainrc.plugin_manifests()["plugin.json"]), {"name": "brainrc"})

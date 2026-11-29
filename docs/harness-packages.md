@@ -118,7 +118,8 @@ community [`cursor-hooks`](https://www.npmjs.com/package/cursor-hooks) package.
 
 ## What this means
 
-1. **One generated `.claude-plugin/` serves Claude Code and Codex; Cursor gets `.cursor-plugin/`.**
+1. **One generated Claude plugin (`.claude-plugin/` marketplace, `plugins/brainrc/`) serves Claude Code
+   and Codex; Cursor gets `.cursor-plugin/`.**
    Antigravity needs a root `plugin.json`; OpenCode needs a config dir plus a JS hook plugin.
 2. **Commands should become skills**, or be generated per harness: Codex skips `$ARGUMENTS`
    commands and Antigravity has no commands.

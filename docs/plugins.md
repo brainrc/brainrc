@@ -46,7 +46,8 @@ codex plugin add gatework@gatework
 Codex gets Gatework's skills (call them by name, such as `brainrc-work`) and the agent files
 Gatework reads. Codex plugins can't carry rules: copy `rules/*.md` into `~/.codex/AGENTS.md`, or
 use the `brainrc` command. Whether Codex runs the `brainrc` plugin's guard hooks is not yet
-verified ([research](harness-packages.md#codex)).
+verified, and the `brainrc` plugin's install hasn't been rerun in Codex since it moved to
+`plugins/brainrc/` ([research](harness-packages.md#codex)).
 
 ## Antigravity CLI
 

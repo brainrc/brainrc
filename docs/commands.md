@@ -11,7 +11,7 @@ there is.
 **Set up**: [init](#brainrc-init) · [import](#brainrc-import) · [new pack](#brainrc-new-pack) ·
 [new skill](#brainrc-new-skill) · [new agent](#brainrc-new-agent) · [new rule](#brainrc-new-rule) ·
 [new command](#brainrc-new-command) ·
-**Install**: [status](#brainrc-status) · [apply](#brainrc-apply) · [update](#brainrc-update) · [install](#brainrc-install) · [uninstall](#brainrc-uninstall) ·
+**Install**: [status](#brainrc-status) · [apply](#brainrc-apply) · [update](#brainrc-update) · [search](#brainrc-search) · [add](#brainrc-add) · [install](#brainrc-install) · [uninstall](#brainrc-uninstall) ·
 **Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [tokens](#brainrc-tokens) ·
 **Other**: [pin-mcp](#brainrc-pin-mcp) · [migrate](#brainrc-migrate)
 
@@ -183,6 +183,28 @@ then runs `apply` and relocks. This is the only command that moves a pin ([team 
 |---|---|
 | `PACK ...` | the packs to move (default: every git pack) |
 | `--yes`, `-y` | accept new permissions without asking, as for `apply` |
+
+## brainrc search
+
+List the packs in the pack index, or the ones whose name, id and description contain every word
+given, ignoring case. A pack this core's pack API can't load says why ([pack index](packs/pack-index.md)).
+
+| Option | Does |
+|---|---|
+| `WORD ...` | words every listed pack matches |
+| `--index WHERE` | the index: a git URL, a folder or a `packs.json` file (default: `$BRAINRC_INDEX`, else brainrc/index) |
+
+## brainrc add
+
+Add a pack from the index at its release tag: fetch it into a staging clone, check its commit and
+pack API, validate it, show what changes if it is already installed, then write it to
+`packs.local.toml` and apply ([pack index](packs/pack-index.md#what-add-does)).
+
+| Option | Does |
+|---|---|
+| `PACK` | the pack's name or id in the index |
+| `--index WHERE` | the index, as for `search` |
+| `--yes`, `-y` | move an installed pack without asking, and accept new permissions, as for `apply` |
 
 ## brainrc install
 

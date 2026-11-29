@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/brainrc/brainrc/blob/main/docs/schemas/packs.json.schema.json",
+  "title": "packs.json",
+  "description": "The pack index that `brainrc search` and `brainrc add` read (docs/index.md). Keys an entry doesn't list are ignored, so a newer index still loads.",
+  "type": "object",
+  "required": [
+    "version",
+    "packs"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "packs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pack"
+      }
+    }
+  },
+  "$defs": {
+    "pack": {
+      "type": "object",
+      "required": [
+        "name",
+        "git",
+        "tag"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "git": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^-\\s]\\S*$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^-\\s]\\S*$"
+        },
+        "subdir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+        },
+        "requires_api": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

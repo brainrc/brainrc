@@ -11,6 +11,7 @@ Even Better TOML) completes and checks them as you type ([packs](packs.md#editor
 | `harnesses.toml` | [harnesses.toml.schema.json](schemas/harnesses.toml.schema.json) | where each tool reads its config ([formats](formats.md#harness-support)) |
 | `brainrc.toml` | [brainrc.toml.schema.json](schemas/brainrc.toml.schema.json) | a repo's project manifest ([project](project.md)) |
 | `brainrc.lock` | [brainrc.lock.schema.json](schemas/brainrc.lock.schema.json) | the user or project lock ([project](project.md)) |
+| `packs.json` | [packs.json.schema.json](schemas/packs.json.schema.json) | the pack index `search` and `add` read ([pack index](packs/pack-index.md)) |
 
 `schemas/pack-api/` holds the frozen contract of each pack API version, which packs pin with
 `requires_api` ([compatibility](packs.md#compatibility)).

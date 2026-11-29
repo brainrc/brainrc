@@ -11,9 +11,9 @@
     }
   },
   "members": [
-    {"ref": "gh:186", "order": 1, "depends_on": [], "status": "in_progress", "slug": "186-pack-evals",
-     "branch": "claude/project-thread-48hywa", "pr": null},
-    {"ref": "gh:187", "order": 2, "depends_on": [], "status": "todo", "slug": "187-pack-index",
+    {"ref": "gh:186", "order": 1, "depends_on": [], "status": "delivered", "slug": "186-pack-evals",
+     "branch": "claude/project-thread-48hywa", "pr": 401},
+    {"ref": "gh:187", "order": 2, "depends_on": [], "status": "in_progress", "slug": "187-pack-index",
      "branch": "claude/project-thread-48hywa-187", "pr": null},
     {"ref": "gh:319", "order": 3, "depends_on": [], "status": "todo", "slug": "319-tiers-signing",
      "branch": "claude/project-thread-48hywa-319", "pr": null},

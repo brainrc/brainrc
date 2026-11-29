@@ -55,6 +55,7 @@ nav:
   - Packs:
       - Your first pack: tutorial.md
       - Use a pack: packs/use-a-pack.md
+      - The pack index: packs/pack-index.md
       - Import your instructions: packs/import.md
       - Start an employer pack: packs/employer-pack.md
       - Share a team pack: packs/team-pack.md

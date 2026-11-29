@@ -34,3 +34,11 @@ commits until N-1 merges. Merge in order, merging `main` into the next branch fi
   trigger cases.
 - Plan: `scripts/evals.py`, `tests/test_evals.py` (`PackCasesTest` grades the acme case against a
   fake run folder), `docs/evals.md`, `docs/packs.md` layout, acme README.
+
+## engine · gh:186 · review
+Code review: 1 HIGH (test files written without UTF-8, breaking Windows), 2 MEDIUM (a check
+error after the run was found counted as SKIP; no test for it), 3 LOW (a pack without
+`evals/cases/` globbed its root; bad regex or JSON aborted a folder; `--pack` wording). All fixed.
+
+## engine · gh:186 · verified
+Draft PR #401 (base `main`). `validate` and the full suite passed before the push.

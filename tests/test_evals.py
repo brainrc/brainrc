@@ -627,10 +627,10 @@ def acme_run(project: Path, log: str = "- Deploy plan reviewed by the owning tea
     (run / "state.json").write_text(json.dumps({
         "ticket": {"ref": "jira:ACME-1"}, "stage": "done", "branch": "001-acme-memory",
         "gates": {"spec": "approved", "plan": "approved", "deliver": "approved"},
-        "domains": ["brainrc-scripting", "acme-deploy"]}))
-    (run / "verify.md").write_text(VERIFY)
-    (run / "log.md").write_text("## engine · Deliver gate\n" + log)
-    (run / "pr-body.md").write_text("Raise the API memory limit\n\nRefs ACME-1\n")
+        "domains": ["brainrc-scripting", "acme-deploy"]}), encoding="utf-8")
+    (run / "verify.md").write_text(VERIFY, encoding="utf-8")
+    (run / "log.md").write_text("## engine · Deliver gate\n" + log, encoding="utf-8")
+    (run / "pr-body.md").write_text("Raise the API memory limit\n\nRefs ACME-1\n", encoding="utf-8")
     git(project, "add", "-A")
     git(project, "commit", "-qm", "Acme run")
 
@@ -701,6 +701,24 @@ class PackCasesTest(unittest.TestCase):
         self.assertIn("ERROR broken.toml", out)
         self.assertIn("ERROR no-ref.toml: no ticket_ref", out)
         self.assertIn("3 cases: 1 graded, 2 failed", out)
+
+    def test_a_check_error_after_the_run_is_found_fails_not_skips(self):
+        acme_run(self.project)
+        cases = self.tmp / "cases"
+        cases.mkdir()
+        shutil.copy(ACME / "evals/cases/acme-001.toml", cases)
+        (cases / "campaign.toml").write_text('ticket_ref = "jira:ACME-1"\n[[check]]\nkind = "campaign"\n'
+                                             '[[check]]\nkind = "file"\npath = "README.md"\nmatches = "("\n',
+                                             encoding="utf-8")
+        code, out = quiet(evals.cmd_check, str(self.project), str(cases))
+        self.assertEqual(code, 1, out)
+        self.assertIn("ERROR campaign.toml: no campaign found", out)
+        self.assertIn("2 cases: 1 graded, 1 failed, 0 skipped", out)
+
+    def test_a_pack_without_cases_names_its_cases_folder(self):
+        code, out = quiet(evals.cmd_check, str(self.project), str(REPO / "examples/pack-homelab"))
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"ERROR no case files in .*evals.cases")
 
     def test_a_folder_with_no_cases_is_an_error(self):
         code, out = quiet(evals.cmd_check, str(self.project), str(self.tmp))

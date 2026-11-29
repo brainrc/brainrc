@@ -74,9 +74,9 @@ A pack ships two kinds of eval, both checked offline:
 <pack>/evals/cases/*.toml      graded cases for Gatework runs on the pack's own tickets
 ```
 
-Give each domain skill a request that should load it and a near miss that shouldn't. Score a
-pack's trigger cases with its skills in the prompt, enabled or not; an enabled pack's file is
-also merged into the default run:
+Give each domain skill a request that should load it and a near miss that shouldn't. `--pack`
+scores only that pack's trigger cases (plus any `--file`), with its skills added to the prompt,
+enabled or not; an enabled pack's file is also merged into the default run:
 
 ```bash
 python3 scripts/evals.py triggers --pack examples/pack-acme > prompt.txt
@@ -85,7 +85,8 @@ python3 scripts/evals.py triggers --pack examples/pack-acme --answer reply.txt
 
 `check` takes a pack, a cases folder or one case file. With a pack or a folder it grades every
 case whose `ticket_ref` has a run in the project, prints `SKIP` for a case with no run, and
-exits non-zero if a case fails, a case file is broken, or no case was graded:
+exits non-zero if a case fails, a case file is broken, or no case was graded. A pack with no
+`evals/cases/` is an error:
 
 ```bash
 python3 scripts/evals.py check ~/src/acme-api examples/pack-acme

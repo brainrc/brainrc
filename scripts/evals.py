@@ -8,8 +8,9 @@ Usage:
   evals.py triggers [--cmd CMD] [--answer FILE] [--file TOML ...] [--pack DIR ...]
                                              without flags, print the skill-selection prompt;
                                              --cmd pipes it to a model CLI and scores the reply;
-                                             --answer scores a saved reply; --pack adds a pack's
-                                             skills and evals/triggers.toml, enabled or not
+                                             --answer scores a saved reply; --pack scores a pack's
+                                             evals/triggers.toml (with any --file cases) instead of
+                                             the defaults, its skills added to the prompt
 
 Stdlib only. Nothing here calls a model unless you pass --cmd.
 """
@@ -30,6 +31,10 @@ KINDS = ("state", "verify", "file", "command", "main_untouched", "branch", "no_f
 
 class EvalError(Exception):
     pass
+
+
+class NoRunError(EvalError):
+    """The project has no run (or campaign) for a case's ticket: a folder run skips the case."""
 
 
 # ---------- check ----------
@@ -221,7 +226,7 @@ def _load_run(root: Path, ref: str) -> tuple[Path, dict]:
         try:
             run = find_campaign(root, ref)
         except EvalError:
-            raise missing from None
+            raise NoRunError(str(missing)) from None
         return run, json.loads((run / "campaign.json").read_text(encoding="utf-8"))
 
 
@@ -229,7 +234,7 @@ def case_files(path: Path) -> list[Path]:
     """The case files a path names: a case file, a cases folder, or a pack (its `evals/cases/`)."""
     if path.is_file():
         return [path]
-    folder = path / "evals" / "cases" if (path / "evals" / "cases").is_dir() else path
+    folder = path / "evals" / "cases" if (path / "pack.toml").is_file() else path
     files = sorted(folder.glob("*.toml"))
     if not files:
         raise EvalError(f"no case files in {folder}")
@@ -239,7 +244,7 @@ def case_files(path: Path) -> list[Path]:
 def grade(root: Path, case: Path) -> tuple[list[tuple[bool, str]], Path]:
     spec = tomllib.loads(case.read_text(encoding="utf-8"))
     if "ticket_ref" not in spec:
-        raise EvalError(f"{case.name}: no ticket_ref")
+        raise EvalError("no ticket_ref")
     run, state = _load_run(root, spec["ticket_ref"])
     return [run_check(c, root, run, state) for c in spec.get("check", [])], run
 
@@ -256,7 +261,7 @@ def cmd_check(project: str, case: str) -> int:
     """Grade one case file, or every case in a folder or pack. In a folder, a case whose ticket has
     no run in the project is skipped; any failure, or nothing graded, exits non-zero."""
     root, target = Path(project).resolve(), Path(case)
-    errors = (EvalError, OSError, KeyError, tomllib.TOMLDecodeError, subprocess.TimeoutExpired)
+    errors = (EvalError, OSError, KeyError, ValueError, re.error, subprocess.TimeoutExpired)
     if target.is_file():
         try:
             results, run = grade(root, target)
@@ -274,13 +279,9 @@ def cmd_check(project: str, case: str) -> int:
         print(f"== {path.name}")
         try:
             results, run = grade(root, path)
-        except EvalError as e:
-            if str(e).startswith(("no run found", "no campaign found")):
-                print(f"SKIP {e}")
-                skipped += 1
-                continue
-            print(f"ERROR {e}")
-            failed += 1
+        except NoRunError as e:
+            print(f"SKIP {e}")
+            skipped += 1
             continue
         except errors as e:
             print(f"ERROR {path.name}: {e}")
@@ -372,8 +373,9 @@ def score(cases: list[dict], answer: dict) -> list[tuple[str, bool, str]]:
 
 def cmd_triggers(cmd: str | None = None, answer: str | None = None, files: list | None = None,
                  packs: list | None = None) -> int:
-    """Without `files` or `packs`, the cases of core and every enabled pack. `packs` adds each
-    pack's skills and its evals/triggers.toml, so a pack is scored before it is enabled."""
+    """Without `files` or `packs`, the cases of core and every enabled pack. Otherwise only the
+    cases in `files` and each pack's evals/triggers.toml; each pack's skills join the prompt, so a
+    pack is scored before it is enabled."""
     try:
         chosen = [Path(f) for f in files or []] + [pack_trigger_file(p) for p in packs or []]
         cases = load_cases(chosen or default_trigger_files())

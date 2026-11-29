@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "brainrc",
-      "source": ".",
+      "source": "./plugins/brainrc",
       "description": "Guard hooks for AI coding harnesses. Gatework, the spec-driven skills and agents, is its own plugin: brainrc/gatework.",
       "version": "0.8.41"
     }

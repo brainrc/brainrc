@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ from support import rmtree  # noqa: E402
 from test_brainrc import REPO, git, quiet  # noqa: E402
 from test_lock import GitLockCase, rev  # noqa: E402
 
-from brainrc import cli, index, lock, schema  # noqa: E402
+from brainrc import cli, index, lock, schema, signing  # noqa: E402
 
 ACME = REPO / "examples/pack-acme"
 NEW_SKILL = "---\nname: acme-new\ndescription: New in 1.1. Use for new Acme things.\n---\nBody.\n"
@@ -65,8 +66,8 @@ class IndexCase(GitLockCase):
         data = {"version": version, "packs": list(entries) or [self.entry()]}
         self.index_file.write_text(json.dumps(data), encoding="utf-8")
 
-    def add(self, pack: str = "acme-example", code: int = 0, yes: bool = True) -> str:
-        got, out = quiet(cli.cmd_add, pack, str(self.index_file), yes)
+    def add(self, pack: str = "acme-example", code: int = 0, yes: bool = True, no_verify: bool = False) -> str:
+        got, out = quiet(cli.cmd_add, pack, str(self.index_file), yes, no_verify)
         self.assertEqual(got, code, out)
         return out
 
@@ -82,7 +83,7 @@ class SearchTest(IndexCase):
         self.write_index(self.entry(), self.entry(name="acme-other", id=None, description="Other things"))
         code, out = quiet(index.cmd_search, [], str(self.index_file))
         self.assertEqual(code, 0, out)
-        self.assertRegex(out, r"acme-example\s+v1.0.0\s+Acme deploy config")
+        self.assertRegex(out, r"acme-example\s+v1.0.0\s+community\s+Acme deploy config")
         self.assertIn("2 pack(s)", out)
         code, out = quiet(index.cmd_search, ["DEPLOY"], str(self.index_file))
         self.assertIn("1 pack(s)", out)
@@ -145,7 +146,7 @@ class SearchTest(IndexCase):
 class AddTest(IndexCase):
     def test_add_pins_the_tag_and_links_after_validating(self):
         out = self.add()
-        self.assertIn(f"ADD       acme-example {self.pack_url} (v1.0.0)", out)
+        self.assertIn(f"ADD       acme-example {self.pack_url} (v1.0.0, community)", out)
         self.assertIn("OK:", out)  # the validation ran before the apply
         self.assertLess(out.index("OK:"), out.index("ADDED"))
         self.assertIn('[acme-example]\ngit = "' + self.pack_url + '"\nref = "v1.0.0"\n',
@@ -376,6 +377,135 @@ class IndexPiecesTest(unittest.TestCase):
     def test_the_default_index_is_brainrc_index_and_not_a_default_pack(self):
         self.assertEqual(index.DEFAULT_INDEX, "https://github.com/brainrc/index.git")
         self.assertNotIn("brainrc/index", (REPO / "packs.toml").read_text(encoding="utf-8"))
+
+FAKE_COSIGN = """import json, os, sys
+args = sys.argv[1:]
+with open(args[1], encoding="utf-8") as f:
+    blob = f.read()
+with open(os.environ["FAKE_COSIGN_LOG"], "w", encoding="utf-8") as f:
+    json.dump({"args": args, "blob": blob}, f)
+if os.environ.get("FAKE_COSIGN_FAIL"):
+    print("Error: none of the expected identities matched what was in the certificate", file=sys.stderr)
+    sys.exit(1)
+print("Verified OK", file=sys.stderr)
+"""
+SIGNER = "https://github.com/acme/acme-example/.github/workflows/release.yml"
+
+
+class SignedTest(IndexCase):
+    """Tiers and signatures (#319). The pack is named by a github.com URL that git rewrites to the
+    local bare repo (url.<base>.insteadOf), with https blocked outright, so nothing reaches
+    github.com; cosign is a stand-in script that logs what it was asked to check."""
+
+    def setUp(self):
+        super().setUp()
+        bare = self.tmp / "github" / "acme" / "acme-example.git"
+        bare.parent.mkdir(parents=True)
+        shutil.move(str(self.pack_bare), str(bare))
+        env = {"GIT_CONFIG_COUNT": "2",
+               "GIT_CONFIG_KEY_0": f"url.{bare.parent.as_uri()}/.insteadOf",
+               "GIT_CONFIG_VALUE_0": "https://github.com/acme/",
+               "GIT_CONFIG_KEY_1": "protocol.https.allow", "GIT_CONFIG_VALUE_1": "never",
+               "FAKE_COSIGN_LOG": str(self.tmp / "cosign.json")}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.github_url = "https://github.com/acme/acme-example.git"
+        fake = self.tmp / "fake_cosign.py"
+        fake.write_text(FAKE_COSIGN, encoding="utf-8")
+        self.fake = [sys.executable, str(fake)]
+        (self.index_file.parent / "sigs").mkdir()
+        (self.index_file.parent / "sigs/acme-example-v1.0.0.sigstore.json").write_text("{}", encoding="utf-8")
+
+    def verified(self, **over) -> dict:
+        fields = {"git": self.github_url, "tier": "verified", "signer": SIGNER,
+                  "bundle": "sigs/acme-example-v1.0.0.sigstore.json"}
+        return self.entry(**{**fields, **over})
+
+    def cosign_call(self) -> dict:
+        return json.loads((self.tmp / "cosign.json").read_text(encoding="utf-8"))
+
+    def test_verified_pack_is_checked_with_cosign_against_its_workflow_at_the_tag(self):
+        self.write_index(self.verified())
+        with mock.patch.object(signing, "cosign", return_value=self.fake):
+            out = self.add()
+        self.assertIn(f"VERIFIED  acme-example signed by {SIGNER}@refs/tags/v1.0.0", out)
+        call = self.cosign_call()
+        args = call["args"]
+        self.assertEqual(args[0], "verify-blob")
+        self.assertEqual(args[args.index("--certificate-identity") + 1], f"{SIGNER}@refs/tags/v1.0.0")
+        self.assertEqual(args[args.index("--certificate-oidc-issuer") + 1], "https://token.actions.githubusercontent.com")
+        self.assertEqual(Path(args[args.index("--bundle") + 1]),
+                         (self.index_file.parent / "sigs/acme-example-v1.0.0.sigstore.json").resolve())
+        tree = subprocess.run(["git", "rev-parse", "v1.0.0^{tree}"], cwd=self.pack_work, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        self.assertEqual(call["blob"], signing.statement("acme-example", rev(self.pack_work, "v1.0.0"), tree))
+        self.assertTrue(self.linked("acme-deploy"))
+
+    def test_a_bad_signature_adds_nothing(self):
+        self.write_index(self.verified())
+        with mock.patch.object(signing, "cosign", return_value=self.fake), \
+                mock.patch.dict(os.environ, {"FAKE_COSIGN_FAIL": "1"}):
+            out = self.add(code=1)
+        self.assertIn("its signature doesn't check out", out)
+        self.assertIn("none of the expected identities matched", out)
+        self.assertIn("Nothing added.", out)
+        self.assertFalse(self.packs_local.exists())
+        self.assertFalse(self.linked("acme-deploy"))
+
+    def test_without_cosign_a_signed_pack_needs_no_verify(self):
+        self.write_index(self.verified())
+        with mock.patch.object(signing, "cosign", return_value=None):
+            out = self.add(code=1)
+            self.assertIn("cosign, which isn't installed", out)
+            self.assertIn("--no-verify", out)
+            self.assertFalse(self.packs_local.exists())
+            out = self.add(no_verify=True)
+        self.assertIn("WARN      acme-example is verified and signed, but --no-verify skipped", out)
+        self.assertTrue(self.linked("acme-deploy"))
+
+    def test_a_signed_pack_without_a_bundle_is_refused(self):
+        self.write_index(self.verified(bundle=None))
+        with mock.patch.object(signing, "cosign", return_value=self.fake):
+            out = self.add(code=1)
+        self.assertIn("no signature bundle", out)
+
+    def test_community_pack_warns(self):
+        self.write_index(self.entry(git=self.github_url))
+        out = self.add()
+        self.assertIn("WARN      acme-example is a community pack", out)
+        self.assertFalse((self.tmp / "cosign.json").exists())
+
+
+class TierRulesTest(IndexCase):
+    def assert_refused(self, entry: dict, words: str) -> None:
+        self.write_index(entry)
+        with self.assertRaises(index.ConfigError) as caught:
+            index.load(str(self.index_file))
+        self.assertIn(words, str(caught.exception))
+
+    def test_index_tiers_must_fit_the_pack(self):
+        gh = "https://github.com/acme/acme-example.git"
+        self.assert_refused(self.entry(tier="official"), "isn't an official pack ID")
+        self.assert_refused(self.entry(id="brainrc/python", tier="official"), "isn't a github.com/brainrc repo")
+        self.assert_refused(self.entry(id="brainrc/python", tier="community"), "lists it as community")
+        self.assert_refused(self.entry(git=gh, tier="verified"), "`signer` must be its signing workflow")
+        self.assert_refused(self.entry(git=gh, tier="verified",
+                                       signer="https://github.com/other/repo/.github/workflows/sign.yml"),
+                            "isn't in its own repo")
+        self.assert_refused(self.entry(git=gh, tier="verified", signer=SIGNER, bundle="../outside.json"),
+                            "must be a path inside the index")
+        self.assert_refused(self.entry(tier="trusted"), "packs.json")
+
+    def test_official_pack_identity_is_its_repos_sign_workflow(self):
+        e = index.Entry(name="python", id="brainrc/python", git="https://github.com/brainrc/packs.git",
+                        tag="v0.2.0", subdir="python", tier="official")
+        self.assertEqual(e.identity(), "https://github.com/brainrc/packs/.github/workflows/sign.yml")
+        self.assertEqual(index.Entry(name="x", git="file:///x", tag="v1").tier, "community")
+
+    def test_statement_is_four_lines(self):
+        self.assertEqual(signing.statement("python", "a" * 40, "b" * 40),
+                         f"brainrc-pack v1\npack python\ncommit {'a' * 40}\ntree {'b' * 40}\n")
 
 
 if __name__ == "__main__":

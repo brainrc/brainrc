@@ -4,7 +4,7 @@ The index is a git repo with packs.json at its root (default: brainrc/index; `BR
 `--index` names another repo URL, a folder, or a packs.json file). Each entry names a pack by its
 `git` URL, release `tag`, optional `subdir` and `commit`, and the pack API it needs. `add` fetches
 the tag into a staging clone, checks the commit and the pack API, validates the pack as
-`validate --pack` does (without running its code), shows what moves when the pack is already
+`validate --pack` does (without running its tests), shows what moves when the pack is already
 installed, and only then hands it to apply, which links it and records its commit in brainrc.lock.
 Packs already in packs.toml / packs.local.toml by `git` + `ref` are untouched by any of this.
 """
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import config, lock, packapi, schema
 from .config import ConfigError, _layered, expand, table_span, tilde, write_text_atomic
-from .packs import UPDATE_DEPTH, fetch_pack, head, pinned, printable
+from .packs import UPDATE_DEPTH, _git, _record, fetch_pack, head, pinned, printable
 from .sources import clone_root, in_clone, load_pack, parse_constraint, satisfies, subdir
 
 DEFAULT_INDEX = "https://github.com/brainrc/index.git"
@@ -123,6 +123,9 @@ def _check_entry(entry: Entry, where: str) -> None:
         value = getattr(entry, key)
         if value and (not re.fullmatch(r"\S+", value) or value.startswith("-")):
             raise ConfigError(f"{label}: [{entry.name}] `{key}` must be one word that doesn't start with '-'")
+    for key in ("git", "tag", "subdir"):  # written to packs.local.toml, where TOML forbids these
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in getattr(entry, key)):
+            raise ConfigError(f"{label}: [{entry.name}] `{key}` has a control character")
 
 
 def find(entries: list[Entry], wanted: str) -> Entry:
@@ -184,22 +187,31 @@ def stage(entry: Entry) -> Path:
     if (problem := entry.api_problem()):
         raise ConfigError(f"pack {entry.name}: can't add it: {problem}")
     root = staging_root(entry)
-    config.rmtree(clone_root(entry.cfg(), root), ignore_errors=True)
-    fetch_pack(entry.name, entry.cfg(), root, depth=UPDATE_DEPTH)
-    got = head(clone_root(entry.cfg(), root)) or "?"
+    clone = clone_root(entry.cfg(), root)
+    config.rmtree(clone, ignore_errors=True)
+    try:  # refs/tags/: a branch of the same name isn't a release
+        fetch_pack(entry.name, {**entry.cfg(), "ref": f"refs/tags/{entry.tag}"}, root, depth=UPDATE_DEPTH)
+    except ConfigError as e:
+        raise ConfigError(f"pack {entry.name}: no tag {printable(entry.tag)} fetched from "
+                          f"{printable(entry.git)}: {e}") from None
+    _record(clone, entry.cfg())  # what packs.local.toml will say, so apply takes the clone as fetched
+    got = head(clone) or "?"
     if entry.commit and got != entry.commit:
         raise ConfigError(f"pack {entry.name}: tag {printable(entry.tag)} is at {got[:12]}, but the index "
                           f"pins {entry.commit[:12]}; the tag moved since it was indexed")
     src = load_pack(root, entry.name)
     if src.name != entry.name:
         raise ConfigError(f"pack {entry.name}: its pack.toml says name `{printable(src.name)}`")
+    if entry.id and src.meta.get("id") != entry.id:
+        raise ConfigError(f"pack {entry.name}: the index says id {entry.id}, its pack.toml says "
+                          f"`{printable(str(src.meta.get('id', 'none')))}`")
     return root
 
 
 def set_pack_git(text: str, name: str, cfg: dict) -> str:
     """text (a packs.local.toml) with [name] set to cfg's git, ref and subdir and on: a new table,
     or that table's origin keys replaced."""
-    body = "".join(f"{k} = {json.dumps(cfg[k])}\n" for k in ("git", "ref", "subdir") if k in cfg)
+    body = "".join(f"{k} = {json.dumps(cfg[k], ensure_ascii=False)}\n" for k in ("git", "ref", "subdir") if k in cfg)
     lines = text.splitlines(keepends=True)
     span = table_span(lines, name)
     if span is None:
@@ -234,14 +246,26 @@ def install(entry: Entry, staged: Path) -> tuple[Path, Path | None, str | None]:
         tomllib.loads(after)
     except tomllib.TOMLDecodeError as e:
         raise config.toml_error(path, before or "", e) from None
-    aside = None
+    aside = target.with_name(f".{target.name}.before-add")
+    if aside.exists():
+        raise ConfigError(f"an earlier add left the pack's old clone at {tilde(aside)}; move it back to "
+                          f"{tilde(target)} or delete it, then re-run")
     if target.exists():
-        aside = target.with_name(f".{target.name}.before-add")
-        config.rmtree(aside, ignore_errors=True)
+        if (target / ".git").exists() and _git("status", "--porcelain", cwd=target).strip():
+            raise ConfigError(f"pack {entry.name}: {target} has local changes; commit or discard them, then re-run")
         target.rename(aside)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    staged_clone.rename(target)
-    write_text_atomic(path, after)
+    else:
+        aside = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        staged_clone.rename(target)
+        write_text_atomic(path, after)
+    except OSError:
+        if target.exists() and not staged_clone.exists():
+            target.rename(staged_clone)
+        if aside is not None:
+            aside.rename(target)
+        raise
     return target, aside, before
 
 
@@ -251,9 +275,18 @@ def undo(target: Path, aside: Path | None, before: str | None) -> None:
         packs_file().unlink(missing_ok=True)
     else:
         write_text_atomic(packs_file(), before)
-    config.rmtree(target, ignore_errors=True)
-    if aside is not None:
-        aside.rename(target)
+    trash = target.with_name(f".{target.name}.undone")
+    try:
+        config.rmtree(trash, ignore_errors=True)
+        if target.exists():
+            target.rename(trash)  # out of the way first, so the old clone can go back even if this lingers
+            config.rmtree(trash, ignore_errors=True)
+        if aside is not None:
+            aside.rename(target)
+    except OSError as e:
+        where = f" The old clone is at {tilde(aside)}; move it to {tilde(target)}." if aside else ""
+        print(f"{'ERROR':9} couldn't put the pack's clone back: {e}.{where}")
+        return
     print(f"{'RESTORE':9} packs.local.toml and the pack's clone are as they were")
 
 

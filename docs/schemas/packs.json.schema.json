@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/brainrc/brainrc/blob/main/docs/schemas/packs.json.schema.json",
   "title": "packs.json",
-  "description": "The pack index that `brainrc search` and `brainrc add` read (docs/index.md). Keys an entry doesn't list are ignored, so a newer index still loads.",
+  "description": "The pack index that `brainrc search` and `brainrc add` read (docs/packs/pack-index.md). Keys an entry doesn't list are ignored, so a newer index still loads.",
   "type": "object",
   "required": [
     "version",

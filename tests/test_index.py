@@ -125,6 +125,7 @@ class SearchTest(IndexCase):
                                                                     {"name": "a", "git": "y", "tag": "v1"}]}),
             "`subdir` must be a folder": json.dumps({"version": 1, "packs": [
                 {"name": "a", "git": "x", "tag": "v1", "subdir": "../up"}]}),
+            "has a control character": json.dumps({"version": 1, "packs": [{"name": "a", "git": "x\x01y", "tag": "v1"}]}),
         }
         for want, text in cases.items():
             with self.subTest(want=want):
@@ -163,6 +164,31 @@ class AddTest(IndexCase):
         self.assertFalse((self.settings_home / "packs/acme-example").exists())
         self.assertFalse(self.linked("acme-deploy"))
         self.assertIsNone(self.locked())
+
+    def test_an_apply_that_stops_after_writing_keeps_the_add(self):
+        in_the_way = self.home / ".claude/skills/acme-deploy"
+        in_the_way.mkdir(parents=True)
+        (in_the_way / "SKILL.md").write_text("mine\n", encoding="utf-8")
+        out = self.add(code=1)
+        self.assertIn("CONFLICT", out)
+        self.assertIn("but apply stopped (above)", out)
+        self.assertNotIn("RESTORE", out)
+        self.assertIn("[acme-example]", self.packs_local.read_text(encoding="utf-8"))
+        self.assertTrue((self.settings_home / "packs/acme-example/pack.toml").is_file())
+        self.assertEqual((in_the_way / "SKILL.md").read_text(encoding="utf-8"), "mine\n")
+
+    def test_a_branch_named_like_the_tag_is_not_a_release(self):
+        git("branch", "v-branch", cwd=self.pack_work)
+        git("push", "-q", str(self.pack_bare), "v-branch", cwd=self.pack_work)
+        self.write_index(self.entry(tag="v-branch"))
+        out = self.add(code=1)
+        self.assertIn("no tag v-branch fetched", out)
+        self.assertFalse(self.packs_local.exists())
+
+    def test_the_pack_id_must_match_the_index(self):
+        self.write_index(self.entry(id="acme/other"))
+        out = self.add(code=1)
+        self.assertIn("the index says id acme/other, its pack.toml says `acme/acme-example`", out)
 
     def test_add_by_id_works_too(self):
         self.add("acme/acme-example")
@@ -270,6 +296,63 @@ class UpdateTest(IndexCase):
         self.assertEqual(self.packs_local.read_text(encoding="utf-8"), before)
         self.assertEqual(rev(self.settings_home / "packs/acme-example", "HEAD"), self.old)
         self.assertFalse((self.settings_home / "packs/.acme-example.before-add").exists())
+
+
+    def test_local_changes_in_the_clone_are_never_replaced(self):
+        edited = self.settings_home / "packs/acme-example/skills/acme-deploy/SKILL.md"
+        edited.write_text("my edit\n", encoding="utf-8")
+        out = self.add(code=1)
+        self.assertIn("has local changes", out)
+        self.assertEqual(edited.read_text(encoding="utf-8"), "my edit\n")
+        self.assertEqual(self.locked()["commit"], self.old)
+
+    def test_a_clone_an_earlier_add_set_aside_is_never_deleted(self):
+        aside = self.settings_home / "packs/.acme-example.before-add"
+        aside.mkdir()
+        (aside / "keep").write_text("x", encoding="utf-8")
+        out = self.add(code=1)
+        self.assertIn("an earlier add left the pack's old clone at", out)
+        self.assertTrue((aside / "keep").is_file())
+
+    def test_a_failed_write_puts_the_old_clone_back(self):
+        before = self.packs_local.read_text(encoding="utf-8")
+        with mock.patch.object(index, "write_text_atomic", side_effect=OSError("disk full")):
+            out = self.add(code=1)
+        self.assertIn("disk full", out)
+        self.assertEqual(self.packs_local.read_text(encoding="utf-8"), before)
+        self.assertEqual(rev(self.settings_home / "packs/acme-example", "HEAD"), self.old)
+        self.assertFalse((self.settings_home / "packs/.acme-example.before-add").exists())
+
+    def test_undo_that_cant_restore_says_where_the_old_clone_is(self):
+        target = self.settings_home / "packs/acme-example"
+        aside = target.with_name(".acme-example.before-add")
+        aside.mkdir()
+        real = Path.rename
+        calls = []
+
+        def rename(path, dest):
+            calls.append(path)
+            if path == aside:
+                raise OSError("in use")
+            return real(path, dest)
+
+        with mock.patch.object(Path, "rename", rename):
+            code, out = quiet(index.undo, target, aside, self.packs_local.read_text(encoding="utf-8"))
+        self.assertIn("couldn't put the pack's clone back: in use", out)
+        self.assertIn(".acme-example.before-add", out)
+        self.assertNotIn("RESTORE", out)
+        self.assertTrue(aside.is_dir())
+
+    def test_adding_a_disabled_pack_turns_it_back_on(self):
+        self.write_index(self.entry())
+        self.packs_local.write_text(self.packs_local.read_text(encoding="utf-8") + "enabled = false\n",
+                                    encoding="utf-8")
+        self.apply()
+        self.assertFalse(self.linked("acme-deploy"))
+        out = self.add()
+        self.assertIn("ADDED", out)
+        self.assertNotIn("enabled", self.packs_local.read_text(encoding="utf-8"))
+        self.assertTrue(self.linked("acme-deploy"))
 
 
 class IndexPiecesTest(unittest.TestCase):

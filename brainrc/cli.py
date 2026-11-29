@@ -161,10 +161,11 @@ def _old_roots(srcs, roots: list[Path]) -> tuple[list[Path], list[Path]]:
 
 
 def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozenset[str] = frozenset(),
-          yes: bool = False) -> int:
+          yes: bool = False, wrote: list | None = None) -> int:
     """moved: git packs `update` just refetched, which keep the commit they are at; every other
     git pack is held at the commit brainrc.lock pins (#288). relock=False: install --frozen has
-    already put every pack at its locked commit, and the lock is left as it is."""
+    already put every pack at its locked commit, and the lock is left as it is. wrote: a list that
+    gets True once apply starts writing; a failure before that wrote nothing (`add` undoes then)."""
     try:
         for w in check_config():
             print(f"WARN {w}")
@@ -281,6 +282,8 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
     for path in obsolete:
         print(f"{'PRUNE':9} {'':9} {tilde(path)}")
     if apply:
+        if wrote is not None:
+            wrote.append(True)
         rendered = rendered_instructions()
         rendered.parent.mkdir(parents=True, exist_ok=True)
         rendered.write_text(render_instructions(srcs))
@@ -481,10 +484,11 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False) -> int:
             print(f"\nNothing added: {entry.name} at {printable(entry.tag)} doesn't validate (ERROR above).")
             return 1
         new = pack_index.head(pack_index.clone_root(entry.cfg(), staged)) or "?"
-        if cfg is not None:
-            if cfg.get("ref") == entry.tag and old == new:
-                print(f"{'CURRENT':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, already added")
-                return 0
+        same = cfg is not None and cfg.get("ref") == entry.tag and old == new
+        if same and cfg.get("enabled", True) is not False:
+            print(f"{'CURRENT':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, already added")
+            return 0
+        if cfg is not None and not same:
             pin_update.report("user", entry.name, entry.cfg(), staged, old, locked_entry, lock.user_pack_files,
                               repointed=old is None)
             if not _confirm_move(entry, yes):
@@ -495,11 +499,16 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False) -> int:
             print(f"ERROR {e}")
             print("\nNothing added.")
             return 1
-        code = _sync(True, moved=frozenset({entry.name}), yes=yes)
-        if code:
+        wrote: list = []
+        code = _sync(True, moved=frozenset({entry.name}), yes=yes, wrote=wrote)
+        if code and not wrote:
             pack_index.undo(target, aside, before)
             return code
         pack_index.finish(aside)
+        if code:  # apply wrote, then stopped (a conflict, say): the add stands, apply finishes it
+            print(f"\n{entry.name} is in {tilde(pack_index.packs_file())} at {printable(entry.tag)}, but apply "
+                  f"stopped (above). Fix that, then run `{config.command('apply')}`.")
+            return code
         print(f"{'ADDED':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, in {tilde(pack_index.packs_file())}")
         return 0
 
@@ -746,7 +755,7 @@ def _parser() -> argparse.ArgumentParser:
     p = add("add", "add a pack from the pack index at its tag, validated before it is linked",
             "Fetch the pack's tag from the pack index into a staging clone, check the commit the "
             "index records and the pack API the pack needs, validate it as `validate --pack` does "
-            "(without running its validator or tests), and show the commits and files that change "
+            "(its tests don't run), and show the commits and files that change "
             "when the pack is already installed. Then write [<name>] git, ref (the tag) and subdir "
             "to packs.local.toml and apply, which links it and records its commit in brainrc.lock. "
             "A refused or failed apply puts both back.")

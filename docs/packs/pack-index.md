@@ -14,16 +14,20 @@ brainrc add terraform-aws       # by name, or by id: brainrc add brainrc/terrafo
 ## What `add` does
 
 1. Finds the pack in `packs.json` and checks its `requires_api` against this core's pack API.
-2. Fetches its `tag` into a staging clone (`$BRAINRC_HOME/index/staging/<name>`). If the entry
-   records a `commit`, the tag must still point there: a moved tag is refused.
-3. Validates the staged pack as `validate --pack` does, without running its validator or its
-   tests, since you haven't trusted it yet. A pack that fails is never linked.
+2. Fetches its `tag` (as a tag: a branch of that name isn't taken) into a staging clone
+   (`$BRAINRC_HOME/index/staging/<name>`). If the entry records a `commit`, the tag must still
+   point there: a moved tag is refused. The pack's `pack.toml` name and `id` must match the entry.
+3. Validates the staged pack as `validate --pack` does. Its tests don't run, and its validator
+   runs only if you already trust that pack (a default pack, or `run_validator = true` in its
+   table). A pack that fails is never linked.
 4. If the pack is already installed, prints the commits and installed files that change, as
    `brainrc update` does, and asks before moving it (`--yes` skips the question).
 5. Moves the clone to `$BRAINRC_HOME/packs/<name>`, writes `[<name>]` with `git`, `ref` (the tag)
    and `subdir` to `packs.local.toml`, and applies. Apply links the pack and records its commit
-   in `brainrc.lock`, so later applies hold it there. A refused or failed apply (for example new
-   permissions with no terminal to ask in) puts `packs.local.toml` and the old clone back.
+   in `brainrc.lock`, so later applies hold it there. An apply that stops before writing anything
+   (for example new permissions with no terminal to ask in) puts `packs.local.toml` and the old
+   clone back. One that stops after it started writing (a file in the way of a link) keeps the
+   add: fix what it names and run `brainrc apply`. A clone with local changes is never replaced.
 
 `add` refuses a name that `packs.local.toml` already sets up from a `path` or another URL. To move
 an added pack to a newer release, run `add` again once the index lists the new tag, or

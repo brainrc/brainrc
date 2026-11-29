@@ -1,0 +1,11 @@
+# Requests and the skills a model should load (expect) or must not load (forbid).
+# `scripts/evals.py triggers --pack examples/pack-acme` scores them, enabled or not (docs/evals.md).
+
+[[case]]
+prompt = "Bump the memory limit in deploy/api.yaml for the Acme API."
+expect = ["acme-deploy"]
+
+[[case]]
+prompt = "Fix the typo in the Acme API's README."
+expect = []
+forbid = ["acme-deploy"]

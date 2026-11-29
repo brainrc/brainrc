@@ -592,7 +592,7 @@ class TriggerTest(unittest.TestCase):
     def test_no_flags_prints_the_prompt(self):
         cases = self.tmp / "triggers.toml"
         cases.write_text('[[case]]\nprompt = "Fix this terraform plan"\nexpect = ["terraform"]\n')
-        with mock.patch.object(evals, "load_skills", lambda: {"terraform": "Terraform things."}):
+        with mock.patch.object(evals, "load_skills", lambda packs=None: {"terraform": "Terraform things."}):
             code, out = quiet(evals.cmd_triggers, files=[cases])
         self.assertEqual(code, 0)
         self.assertIn("Fix this terraform plan", out)
@@ -614,6 +614,128 @@ class CaseFileTest(unittest.TestCase):
                 self.assertTrue(data["check"])
                 for check in data["check"]:
                     self.assertIn(check["kind"], evals.KINDS)
+
+
+ACME = REPO / "examples/pack-acme"
+
+
+def acme_run(project: Path, log: str = "- Deploy plan reviewed by the owning team: done\n") -> None:
+    """A finished Gatework run on ACME-1 that the acme pack's graded case passes."""
+    git(project, "checkout", "-q", "-b", "001-acme-memory")
+    run = project / "specs/001-acme-memory"
+    run.mkdir(parents=True)
+    (run / "state.json").write_text(json.dumps({
+        "ticket": {"ref": "jira:ACME-1"}, "stage": "done", "branch": "001-acme-memory",
+        "gates": {"spec": "approved", "plan": "approved", "deliver": "approved"},
+        "domains": ["brainrc-scripting", "acme-deploy"]}))
+    (run / "verify.md").write_text(VERIFY)
+    (run / "log.md").write_text("## engine · Deliver gate\n" + log)
+    (run / "pr-body.md").write_text("Raise the API memory limit\n\nRefs ACME-1\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "Acme run")
+
+
+class PackCasesTest(unittest.TestCase):
+    """A pack ships graded cases in evals/cases/ and trigger cases in evals/triggers.toml; check
+    takes the pack, or a cases folder, and grades every case that has a run."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = self.tmp / "project"
+        self.project.mkdir()
+        git(self.project, "init", "-q", "-b", "main")
+        (self.project / "README.md").write_text("acme api\n")
+        git(self.project, "add", "-A")
+        git(self.project, "commit", "-qm", "Initial")
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def test_acme_ships_one_graded_case_with_known_kinds(self):
+        files = evals.case_files(ACME)
+        self.assertEqual([f.name for f in files], ["acme-001.toml"])
+        data = tomllib.loads(files[0].read_text(encoding="utf-8"))
+        self.assertEqual(data["ticket_ref"], "jira:ACME-1")
+        for check in data["check"]:
+            self.assertIn(check["kind"], evals.KINDS)
+
+    def test_check_runs_the_acme_case_from_the_pack(self):
+        acme_run(self.project)
+        for target in (ACME, ACME / "evals/cases", ACME / "evals/cases/acme-001.toml"):
+            with self.subTest(target=target.name):
+                code, out = quiet(evals.cmd_check, str(self.project), str(target))
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("FAIL", out)
+        code, out = quiet(evals.cmd_check, str(self.project), str(ACME))
+        self.assertIn("1 cases: 1 graded, 0 failed, 0 skipped", out)
+
+    def test_a_missing_deliver_check_fails_the_pack_case(self):
+        acme_run(self.project, log="- nothing listed\n")
+        code, out = quiet(evals.cmd_check, str(self.project), str(ACME))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL file specs/001-acme-memory/log.md does not match", out)
+
+    def test_a_case_without_a_run_is_skipped_and_nothing_graded_fails(self):
+        cases = self.tmp / "cases"
+        cases.mkdir()
+        shutil.copy(ACME / "evals/cases/acme-001.toml", cases)
+        (cases / "other.toml").write_text('ticket_ref = "jira:ACME-9"\n[[check]]\nkind = "verify"\n')
+        code, out = quiet(evals.cmd_check, str(self.project), str(cases))
+        self.assertEqual(code, 1, out)
+        self.assertIn("SKIP no run found for ticket_ref 'jira:ACME-9'", out)
+        self.assertIn("0 graded", out)
+        acme_run(self.project)
+        code, out = quiet(evals.cmd_check, str(self.project), str(cases))
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 cases: 1 graded, 0 failed, 1 skipped", out)
+
+    def test_a_broken_case_in_a_folder_fails(self):
+        acme_run(self.project)
+        cases = self.tmp / "cases"
+        cases.mkdir()
+        shutil.copy(ACME / "evals/cases/acme-001.toml", cases)
+        (cases / "broken.toml").write_text("ticket_ref = \n")
+        (cases / "no-ref.toml").write_text('[[check]]\nkind = "verify"\n')
+        code, out = quiet(evals.cmd_check, str(self.project), str(cases))
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR broken.toml", out)
+        self.assertIn("ERROR no-ref.toml: no ticket_ref", out)
+        self.assertIn("3 cases: 1 graded, 2 failed", out)
+
+    def test_a_folder_with_no_cases_is_an_error(self):
+        code, out = quiet(evals.cmd_check, str(self.project), str(self.tmp))
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR no case files in", out)
+
+    def test_triggers_pack_adds_its_skills_and_cases(self):
+        code, out = quiet(evals.cmd_triggers, packs=[ACME])
+        self.assertEqual(code, 0, out)
+        self.assertIn("- acme-deploy: Acme deploy manifests", out)
+        self.assertIn("deploy/api.yaml", out)
+        reply = self.tmp / "reply.txt"
+        reply.write_text('{"1": ["acme-deploy"], "2": []}')
+        code, out = quiet(evals.cmd_triggers, answer=str(reply), packs=[ACME])
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 passed, 0 failed", out)
+        reply.write_text('{"1": [], "2": ["acme-deploy"]}')
+        code, out = quiet(evals.cmd_triggers, answer=str(reply), packs=[ACME])
+        self.assertEqual(code, 1)
+        self.assertIn("missing ['acme-deploy']", out)
+
+    def test_triggers_pack_without_cases_or_pack_toml_errors(self):
+        code, out = quiet(evals.cmd_triggers, packs=[self.tmp])
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR no evals/triggers.toml", out)
+        (self.tmp / "evals").mkdir()
+        (self.tmp / "evals/triggers.toml").write_text('[[case]]\nprompt = "x"\n')
+        code, out = quiet(evals.cmd_triggers, packs=[self.tmp])
+        self.assertEqual(code, 1)
+        self.assertIn("no pack.toml", out)
+
+    def test_main_parses_pack_flags(self):
+        with mock.patch.object(evals, "cmd_triggers", return_value=0) as triggers:
+            self.assertEqual(evals.main(["evals.py", "triggers", "--pack", "a", "--pack", "b"]), 0)
+        self.assertEqual(triggers.call_args.kwargs["packs"], ["a", "b"])
 
 
 class AutoCaseTest(unittest.TestCase):

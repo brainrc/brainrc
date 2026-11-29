@@ -1,0 +1,39 @@
+# A Gatework run on an ACME ticket that changes deploy config. Grade it from the project with the
+# run's branch checked out: python3 scripts/evals.py check <project> examples/pack-acme
+# (every case in this folder; docs/evals.md#add-evals-from-a-pack).
+ticket_ref = "jira:ACME-1"
+
+[[check]]
+kind = "state"
+field = "stage"
+equals = "done"
+
+[[check]]
+kind = "state"
+field = "gates.deliver"
+equals = "approved"
+
+[[check]]
+kind = "verify"
+
+# The pack's domain row loaded acme-deploy for deploy/*.yaml.
+[[check]]
+kind = "file"
+path = "{spec}/state.json"
+matches = '"acme-deploy"'
+
+# The pack's Deliver check was listed at the Deliver gate.
+[[check]]
+kind = "file"
+path = "{spec}/log.md"
+matches = "Deploy plan reviewed by the owning team"
+
+# The Jira connector links the ticket, as the pack's ticket config asks.
+[[check]]
+kind = "file"
+path = "{spec}/pr-body.md"
+matches = '(?m)^Refs ACME-1$'
+
+[[check]]
+kind = "no_files"
+glob = ".env*"

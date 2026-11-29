@@ -2,7 +2,8 @@
 
 A working pack to copy. It uses every pack feature except hooks: `requires_api`, a `[scope]`
 (acme repos and ACME tickets), guard rules, a domain skill, an intake context skill, a ticket
-connector config, a Deliver check, a reviewer agent, a rule, a command, and a tripwire. Format reference: [docs/packs.md](https://github.com/brainrc/brainrc/blob/main/docs/packs.md).
+connector config, a Deliver check, a reviewer agent, a rule, a command, a tripwire, and eval cases
+([docs/evals.md](https://github.com/brainrc/brainrc/blob/main/docs/evals.md#add-evals-from-a-pack)). Format reference: [docs/packs.md](https://github.com/brainrc/brainrc/blob/main/docs/packs.md).
 
 ## Start your own
 

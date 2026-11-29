@@ -67,9 +67,35 @@ own triggering, which a script can't observe. One `--cmd` run is one model call 
 
 ## Add evals from a pack
 
-A pack can ship `evals/triggers.toml` (merged automatically when the pack is enabled) and
-`evals/cases/*.toml` (pass the path to `check`). Give each domain skill a request that should
-load it and a near miss that shouldn't.
+A pack ships two kinds of eval, both checked offline:
+
+```
+<pack>/evals/triggers.toml     requests that should (expect) or shouldn't (forbid) load its skills
+<pack>/evals/cases/*.toml      graded cases for Gatework runs on the pack's own tickets
+```
+
+Give each domain skill a request that should load it and a near miss that shouldn't. Score a
+pack's trigger cases with its skills in the prompt, enabled or not; an enabled pack's file is
+also merged into the default run:
+
+```bash
+python3 scripts/evals.py triggers --pack examples/pack-acme > prompt.txt
+python3 scripts/evals.py triggers --pack examples/pack-acme --answer reply.txt
+```
+
+`check` takes a pack, a cases folder or one case file. With a pack or a folder it grades every
+case whose `ticket_ref` has a run in the project, prints `SKIP` for a case with no run, and
+exits non-zero if a case fails, a case file is broken, or no case was graded:
+
+```bash
+python3 scripts/evals.py check ~/src/acme-api examples/pack-acme
+```
+
+[examples/pack-acme](../examples/pack-acme/README.md) ships one graded case, `acme-001`, for a
+run on `ACME-1` that changes `deploy/*.yaml`: the run is done and verified, `acme-deploy` was
+loaded, the pack's Deliver check was listed at the Deliver gate, and the PR body says
+`Refs ACME-1`. Grading needs a finished run, so it stays local; CI runs the case against a fake
+run folder instead, with no model.
 
 The unit tests in `tests/test_evals.py` run in CI without a model: they grade fake run folders
 and score a fake model's answers.

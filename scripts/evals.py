@@ -2,11 +2,14 @@
 """evals: behavioural checks for spec-agent runs and skill descriptions (docs/evals.md).
 
 Usage:
-  evals.py check <project-dir> <case.toml>   grade a finished spec-agent run against a case
-  evals.py triggers [--cmd CMD] [--answer FILE] [--file TOML ...]
+  evals.py check <project-dir> <case.toml | cases-dir | pack-dir>
+                                             grade a finished Gatework run against a case, or
+                                             against every case in a folder or a pack's evals/cases/
+  evals.py triggers [--cmd CMD] [--answer FILE] [--file TOML ...] [--pack DIR ...]
                                              without flags, print the skill-selection prompt;
                                              --cmd pipes it to a model CLI and scores the reply;
-                                             --answer scores a saved reply
+                                             --answer scores a saved reply; --pack adds a pack's
+                                             skills and evals/triggers.toml, enabled or not
 
 Stdlib only. Nothing here calls a model unless you pass --cmd.
 """
@@ -209,28 +212,84 @@ def run_check(check: dict, project: Path, run: Path, state: dict) -> tuple[bool,
     return False, f"unknown check kind {kind!r} (known: {', '.join(KINDS)})"
 
 
-def cmd_check(project: str, case: str) -> int:
-    root = Path(project).resolve()
-    spec = tomllib.loads(Path(case).read_text(encoding="utf-8"))
+def _load_run(root: Path, ref: str) -> tuple[Path, dict]:
+    """The run (or ordered campaign) a case grades, and its state."""
     try:
+        run = find_run(root, ref)
+        return run, json.loads((run / "state.json").read_text(encoding="utf-8"))
+    except EvalError as missing:
         try:
-            run = find_run(root, spec["ticket_ref"])
-            state = json.loads((run / "state.json").read_text(encoding="utf-8"))
-        except EvalError as missing:
-            try:
-                run = find_campaign(root, spec["ticket_ref"])
-            except EvalError:
-                raise missing from None
-            state = json.loads((run / "campaign.json").read_text(encoding="utf-8"))
-        results = [run_check(c, root, run, state) for c in spec.get("check", [])]
-    except (EvalError, OSError, KeyError, subprocess.TimeoutExpired) as e:
-        print(f"ERROR {e}")
-        return 1
+            run = find_campaign(root, ref)
+        except EvalError:
+            raise missing from None
+        return run, json.loads((run / "campaign.json").read_text(encoding="utf-8"))
+
+
+def case_files(path: Path) -> list[Path]:
+    """The case files a path names: a case file, a cases folder, or a pack (its `evals/cases/`)."""
+    if path.is_file():
+        return [path]
+    folder = path / "evals" / "cases" if (path / "evals" / "cases").is_dir() else path
+    files = sorted(folder.glob("*.toml"))
+    if not files:
+        raise EvalError(f"no case files in {folder}")
+    return files
+
+
+def grade(root: Path, case: Path) -> tuple[list[tuple[bool, str]], Path]:
+    spec = tomllib.loads(case.read_text(encoding="utf-8"))
+    if "ticket_ref" not in spec:
+        raise EvalError(f"{case.name}: no ticket_ref")
+    run, state = _load_run(root, spec["ticket_ref"])
+    return [run_check(c, root, run, state) for c in spec.get("check", [])], run
+
+
+def _report(results: list[tuple[bool, str]], case: Path, run: Path, root: Path) -> int:
     for ok, detail in results:
         print(f"{'PASS' if ok else 'FAIL'} {detail}")
     failed = sum(not ok for ok, _ in results)
-    print(f"\n{len(results) - failed} passed, {failed} failed ({Path(case).name} on {run.relative_to(root).as_posix()})")
-    return 1 if failed else 0
+    print(f"\n{len(results) - failed} passed, {failed} failed ({case.name} on {run.relative_to(root).as_posix()})")
+    return failed
+
+
+def cmd_check(project: str, case: str) -> int:
+    """Grade one case file, or every case in a folder or pack. In a folder, a case whose ticket has
+    no run in the project is skipped; any failure, or nothing graded, exits non-zero."""
+    root, target = Path(project).resolve(), Path(case)
+    errors = (EvalError, OSError, KeyError, tomllib.TOMLDecodeError, subprocess.TimeoutExpired)
+    if target.is_file():
+        try:
+            results, run = grade(root, target)
+        except errors as e:
+            print(f"ERROR {e}")
+            return 1
+        return 1 if _report(results, target, run, root) else 0
+    try:
+        files = case_files(target)
+    except EvalError as e:
+        print(f"ERROR {e}")
+        return 1
+    graded = failed = skipped = 0
+    for path in files:
+        print(f"== {path.name}")
+        try:
+            results, run = grade(root, path)
+        except EvalError as e:
+            if str(e).startswith(("no run found", "no campaign found")):
+                print(f"SKIP {e}")
+                skipped += 1
+                continue
+            print(f"ERROR {e}")
+            failed += 1
+            continue
+        except errors as e:
+            print(f"ERROR {path.name}: {e}")
+            failed += 1
+            continue
+        graded += 1
+        failed += 1 if _report(results, path, run, root) else 0
+    print(f"\n{len(files)} cases: {graded} graded, {failed} failed, {skipped} skipped (no run)")
+    return 1 if failed or not graded else 0
 
 
 # ---------- triggers ----------
@@ -242,11 +301,19 @@ def _brainrc():
     return brainrc
 
 
-def load_skills() -> dict[str, str]:
-    """name -> description for core and every enabled pack: what a harness sees."""
+def load_skills(packs: list[Path] | None = None) -> dict[str, str]:
+    """name -> description for core and every enabled pack (what a harness sees), plus `packs`."""
     brainrc = _brainrc()
+    srcs = brainrc.sources() + [brainrc.load_pack(Path(p).resolve()) for p in packs or []]
     return {s.name: brainrc.frontmatter(s / "SKILL.md").get("description", "")
-            for src in brainrc.sources() for s in brainrc.skills(src)}
+            for src in srcs for s in brainrc.skills(src)}
+
+
+def pack_trigger_file(pack: Path) -> Path:
+    path = Path(pack) / "evals" / "triggers.toml"
+    if not path.is_file():
+        raise EvalError(f"no evals/triggers.toml in {pack}")
+    return path
 
 
 def default_trigger_files() -> list[Path]:
@@ -303,9 +370,17 @@ def score(cases: list[dict], answer: dict) -> list[tuple[str, bool, str]]:
     return results
 
 
-def cmd_triggers(cmd: str | None = None, answer: str | None = None, files: list | None = None) -> int:
-    cases = load_cases([Path(f) for f in files] if files else default_trigger_files())
-    prompt = build_prompt(load_skills(), cases)
+def cmd_triggers(cmd: str | None = None, answer: str | None = None, files: list | None = None,
+                 packs: list | None = None) -> int:
+    """Without `files` or `packs`, the cases of core and every enabled pack. `packs` adds each
+    pack's skills and its evals/triggers.toml, so a pack is scored before it is enabled."""
+    try:
+        chosen = [Path(f) for f in files or []] + [pack_trigger_file(p) for p in packs or []]
+        cases = load_cases(chosen or default_trigger_files())
+        prompt = build_prompt(load_skills([Path(p) for p in packs or []]), cases)
+    except (EvalError, OSError, tomllib.TOMLDecodeError, _brainrc().config.ConfigError) as e:
+        print(f"ERROR {e}")
+        return 1
     if not cmd and not answer:
         print(prompt, end="")
         return 0
@@ -333,14 +408,14 @@ def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[1] == "check":
         return cmd_check(argv[2], argv[3])
     if len(argv) >= 2 and argv[1] == "triggers":
-        opts: dict[str, list[str]] = {"--cmd": [], "--answer": [], "--file": []}
+        opts: dict[str, list[str]] = {"--cmd": [], "--answer": [], "--file": [], "--pack": []}
         rest = argv[2:]
         while len(rest) >= 2 and rest[0] in opts:
             opts[rest[0]].append(rest[1])
             rest = rest[2:]
         if not rest and len(opts["--cmd"]) <= 1 and len(opts["--answer"]) <= 1:
             return cmd_triggers(cmd=(opts["--cmd"] or [None])[0], answer=(opts["--answer"] or [None])[0],
-                                files=opts["--file"] or None)
+                                files=opts["--file"] or None, packs=opts["--pack"] or None)
     print(__doc__)
     return 2
 

@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -242,9 +243,12 @@ class WorkflowTest(unittest.TestCase):
     text = (REPO / ".github" / "workflows" / "install-time.yml").read_text()
 
     def test_every_route_on_ubuntu_and_macos(self):
-        self.assertIn("os: [ubuntu-latest, macos-latest]", self.text)
-        self.assertIn("route: [uvx, pipx, npx, brew]", self.text)
+        jobs = re.findall(r"- \{os: ([\w-]+), route: (\w+)\}", self.text)
         self.assertEqual(cit.PATHS, ("uvx", "pipx", "npx", "brew"))
+        # a job per route on Linux; one macOS job runs them all, as macOS runners are scarce
+        self.assertEqual(jobs, [("ubuntu-latest", r) for r in cit.PATHS] + [("macos-latest", "all")])
+        self.assertIn('if [ "$ROUTE" = all ]; then paths=(); fi', self.text)
+        self.assertIn("all) python3 -m pip install uv==", self.text)
 
     def test_prs_time_the_local_build_and_the_schedule_times_what_is_published(self):
         self.assertRegex(self.text, r"(?m)^  pull_request:")

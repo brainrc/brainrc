@@ -206,7 +206,7 @@ warning), validate it, show what changes if it is already installed, then write 
 | `PACK` | the pack's name or id in the index |
 | `--index WHERE` | the index, as for `search` |
 | `--yes`, `-y` | move an installed pack without asking, and accept new permissions, as for `apply` |
-| `--no-verify` | add an official or verified pack without checking its signature, with a warning ([tiers](packs/pack-index.md#tiers-and-signatures)) |
+| `--no-verify` | add an official or verified pack whose signature can't be checked (no cosign, or no bundle in the index), with a warning; a check that runs and fails still stops it ([tiers](packs/pack-index.md#tiers-and-signatures)) |
 
 ## brainrc install
 

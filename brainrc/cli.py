@@ -766,8 +766,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", "-y", action="store_true",
                    help="move an installed pack without asking, and accept the permissions it adds")
     p.add_argument("--no-verify", action="store_true",
-                   help="add an official or verified pack without checking its signature "
-                        "(when cosign isn't installed); prints a warning")
+                   help="add an official or verified pack whose signature can't be checked (no cosign, "
+                        "or no bundle in the index), with a warning; a failed check still stops it")
     p = add("pin-mcp", "approve the tools of the MCP servers brainrc installs; Claude Code warns when "
             "one changes", "Start each stdio MCP server that apply installs for Claude Code (or the ones "
             "named), list its tools, print what changed since they were pinned, and on your yes record "

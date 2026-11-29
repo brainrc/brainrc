@@ -82,3 +82,19 @@ Draft PR #402 (base `main`). `validate` and the full suite passed before each pu
   Official signer is fixed per repo: `https://github.com/brainrc/<repo>/.github/workflows/sign.yml`.
 - Plan: `brainrc/signing.py` (new), `index.py`, `cli.py`, schema, docs, `tests/test_index.py`;
   brainrc/packs `.github/workflows/sign.yml` and its README.
+
+## review · gh:319 · changes requested, then fixed
+brainrc-code-reviewer: HIGH an official id could be added as community through the pack's own
+`pack.toml`; HIGH cosign-installer isn't pinned to a commit; MEDIUM one bad tier broke the whole
+index; `--no-verify` skipped a check that could run; missing tests. Fixed: `add` refuses an
+official `pack.toml` id under another tier; a tier that doesn't fit makes only that entry
+unaddable; `--no-verify` applies only with no cosign or no bundle; signed tiers need an `id`;
+tags are limited to `[A-Za-z0-9._+/-]`; a pack folder that is a link in git has no tree. The
+installer pin is left for the owner (its commit is in a repo this run can't read).
+
+## engine · gh:319 · verified
+Draft PR #403 (base `main`) and brainrc/packs#2 (the signing workflow).
+
+## engine · gh:320, gh:321 · blocked
+Both change brainrc/index, which this run can't reach; its first scaffold commit needs the
+owner's yes.

@@ -461,14 +461,79 @@ class SignedTest(IndexCase):
             self.assertIn("--no-verify", out)
             self.assertFalse(self.packs_local.exists())
             out = self.add(no_verify=True)
-        self.assertIn("WARN      acme-example is verified and signed, but --no-verify skipped", out)
+        self.assertIn("WARN      acme-example is verified, but its signature isn't checked: "
+                      "cosign isn't installed (--no-verify)", out)
         self.assertTrue(self.linked("acme-deploy"))
+
+    def test_no_verify_never_skips_a_check_that_can_run(self):
+        self.write_index(self.verified())
+        with mock.patch.object(signing, "cosign", return_value=self.fake), \
+                mock.patch.dict(os.environ, {"FAKE_COSIGN_FAIL": "1"}):
+            out = self.add(code=1, no_verify=True)
+        self.assertIn("its signature doesn't check out", out)
+        self.assertFalse(self.packs_local.exists())
+
+    def test_no_verify_adds_a_signed_pack_whose_bundle_is_missing(self):
+        self.write_index(self.verified(bundle=None))
+        with mock.patch.object(signing, "cosign", return_value=self.fake):
+            out = self.add(no_verify=True)
+        self.assertIn("isn't checked: the index has no signature bundle for it (--no-verify)", out)
+        self.assertFalse((self.tmp / "cosign.json").exists())
+
+    def test_cosign_that_wont_start_adds_nothing(self):
+        self.write_index(self.verified())
+        with mock.patch.object(signing, "cosign", return_value=[str(self.tmp / "no-such-cosign")]):
+            out = self.add(code=1)
+        self.assertIn("cosign didn't run", out)
+        self.assertFalse(self.packs_local.exists())
+
+    def test_an_official_pack_toml_id_under_a_community_entry_is_refused(self):
+        toml = self.pack_work / "pack.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").replace('id = "acme/acme-example"', 'id = "brainrc/python"'),
+                        encoding="utf-8")
+        git("commit", "-qam", "claim official", cwd=self.pack_work)
+        git("tag", "v1.0.1", cwd=self.pack_work)
+        git("push", "-q", str(self.tmp / "github/acme/acme-example.git"), "v1.0.1", cwd=self.pack_work)
+        self.write_index(self.entry(git=self.github_url, tag="v1.0.1", id=None))
+        out = self.add(code=1)
+        self.assertIn("says it is the official pack brainrc/python, but the index lists it as community", out)
+        self.assertFalse(self.packs_local.exists())
 
     def test_a_signed_pack_without_a_bundle_is_refused(self):
         self.write_index(self.verified(bundle=None))
         with mock.patch.object(signing, "cosign", return_value=self.fake):
             out = self.add(code=1)
         self.assertIn("no signature bundle", out)
+        self.assertIn("pass --no-verify", out)
+
+    def test_a_signed_pack_in_a_folder_signs_that_folders_tree(self):
+        work = self.tmp / "packs-work"
+        self.make_pack(work, "acme-example")
+        git("clone", "-q", "--bare", str(work), str(self.tmp / "github/acme/acme-packs.git"))
+        signer = "https://github.com/acme/acme-packs/.github/workflows/sign.yml"
+        self.write_index(self.verified(git="https://github.com/acme/acme-packs.git", subdir="acme-example",
+                                       signer=signer))
+        with mock.patch.object(signing, "cosign", return_value=self.fake):
+            out = self.add()
+        self.assertIn(f"signed by {signer}@refs/tags/v1.0.0", out)
+        tree = subprocess.run(["git", "rev-parse", "v1.0.0:acme-example"], cwd=work, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        self.assertEqual(self.cosign_call()["blob"],
+                         signing.statement("acme-example", rev(work, "v1.0.0"), tree))
+
+    @unittest.skipIf(os.name == "nt", "git on Windows may check links out as files")
+    def test_a_folder_that_is_a_link_in_git_has_no_tree(self):
+        work = self.tmp / "linked"
+        (work / "real").mkdir(parents=True)
+        (work / "real/pack.toml").write_text("x\n", encoding="utf-8")
+        os.symlink("real", work / "pack")
+        git("init", "-q", "-b", "main", cwd=work)
+        git("add", "-A", cwd=work)
+        git("commit", "-qm", "link", cwd=work)
+        self.assertEqual(len(signing.tree_of(work, "real")), 40)
+        with self.assertRaises(index.ConfigError) as caught:
+            signing.tree_of(work, "pack")
+        self.assertIn("isn't a folder in git", str(caught.exception))
 
     def test_community_pack_warns(self):
         self.write_index(self.entry(git=self.github_url))
@@ -479,6 +544,16 @@ class SignedTest(IndexCase):
 
 class TierRulesTest(IndexCase):
     def assert_refused(self, entry: dict, words: str) -> None:
+        """A tier that doesn't fit makes that one entry unaddable; the rest of the index still loads."""
+        self.write_index(entry, self.entry(name="acme-other", id=None))
+        found = {e.name: e for e in index.load(str(self.index_file))}
+        self.assertIn(words, found["acme-example"].tier_problem() or "")
+        self.assertIsNone(found["acme-other"].tier_problem())
+        with self.assertRaises(index.ConfigError) as caught:
+            index.stage(found["acme-example"])
+        self.assertIn("can't add it", str(caught.exception))
+
+    def assert_unreadable(self, entry: dict, words: str) -> None:
         self.write_index(entry)
         with self.assertRaises(index.ConfigError) as caught:
             index.load(str(self.index_file))
@@ -493,15 +568,30 @@ class TierRulesTest(IndexCase):
         self.assert_refused(self.entry(git=gh, tier="verified",
                                        signer="https://github.com/other/repo/.github/workflows/sign.yml"),
                             "isn't in its own repo")
-        self.assert_refused(self.entry(git=gh, tier="verified", signer=SIGNER, bundle="../outside.json"),
-                            "must be a path inside the index")
-        self.assert_refused(self.entry(tier="trusted"), "packs.json")
+        self.assert_refused(self.entry(git=gh, tier="verified", signer=SIGNER, id=None), "needs its `id`")
+        self.assert_unreadable(self.entry(git=gh, tier="verified", signer=SIGNER, bundle="../outside.json"),
+                               "must be a path inside the index")
+        self.assert_unreadable(self.entry(git=gh, tier="verified", signer=SIGNER,
+                                          bundle=str((self.tmp / "abs.json").resolve())),
+                               "must be a path inside the index")
+        self.assert_unreadable(self.entry(tier="trusted"), "packs.json")
+        self.assert_unreadable(self.entry(tag="v1;x"), "`tag` may hold only")
+
+    def test_search_marks_an_entry_whose_tier_doesnt_fit(self):
+        self.write_index(self.entry(tier="official"), self.entry(name="acme-other", id=None))
+        code, out = quiet(index.cmd_search, [], str(self.index_file))
+        self.assertEqual(code, 0)
+        self.assertIn("can't add: [acme-example] is listed as official", out)
+        self.assertIn("acme-other", out)
 
     def test_official_pack_identity_is_its_repos_sign_workflow(self):
         e = index.Entry(name="python", id="brainrc/python", git="https://github.com/brainrc/packs.git",
                         tag="v0.2.0", subdir="python", tier="official")
         self.assertEqual(e.identity(), "https://github.com/brainrc/packs/.github/workflows/sign.yml")
         self.assertEqual(index.Entry(name="x", git="file:///x", tag="v1").tier, "community")
+        self.assertEqual(index.Entry(name="go", id="brainrc/go", git="https://github.com/BrainRC/Packs",
+                                     tag="go-v1", subdir="go", tier="official").identity(),
+                         "https://github.com/brainrc/packs/.github/workflows/sign.yml")
 
     def test_statement_is_four_lines(self):
         self.assertEqual(signing.statement("python", "a" * 40, "b" * 40),

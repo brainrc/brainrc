@@ -54,6 +54,14 @@ class Entry:
         """The workflow (without its ref) that signed it; "" for a community pack."""
         return signing.check_tier(self.name, self.id, self.git, self.tier, self.signer)
 
+    def tier_problem(self) -> str | None:
+        """Why the index's tier doesn't fit this pack (it can't be added), or None."""
+        try:
+            self.identity()
+        except ConfigError as e:
+            return str(e)
+        return None
+
     def api_problem(self) -> str | None:
         """Why this core's pack API can't load the pack, or None."""
         if not self.requires_api:
@@ -107,10 +115,6 @@ def load(where: str | None = None) -> list[Entry]:
         known = {k: raw[k] for k in Entry.__dataclass_fields__ if k in raw}
         entry = Entry(**known)
         _check_entry(entry, where)
-        try:
-            entry.identity()
-        except ConfigError as e:
-            raise ConfigError(f"index {where}: {INDEX_FILE}: {e}") from None
         if entry.bundle:
             entry = replace(entry, bundle=str(_bundle(path.parent, entry, where)))
         if entry.subdir:
@@ -146,6 +150,8 @@ def _check_entry(entry: Entry, where: str) -> None:
         value = getattr(entry, key)
         if value and (not re.fullmatch(r"\S+", value) or value.startswith("-")):
             raise ConfigError(f"{label}: [{entry.name}] `{key}` must be one word that doesn't start with '-'")
+    if not re.fullmatch(r"[A-Za-z0-9._+/-]+", entry.tag):  # it reaches cosign's argument list too
+        raise ConfigError(f"{label}: [{entry.name}] `tag` may hold only letters, digits and . _ + / -")
     for key in ("git", "tag", "subdir"):  # written to packs.local.toml, where TOML forbids these
         if any(ord(c) < 0x20 or ord(c) == 0x7F for c in getattr(entry, key)):
             raise ConfigError(f"{label}: [{entry.name}] `{key}` has a control character")
@@ -176,7 +182,8 @@ def cmd_search(words: list[str], where: str | None = None) -> int:
         print(f"No pack in the index matches {' '.join(words)!r}." if words else "The index lists no packs.")
         return 1
     for e in sorted(found, key=lambda e: e.name):
-        note = f"  (can't add: {e.api_problem()})" if e.api_problem() else ""
+        problem = e.api_problem() or e.tier_problem()
+        note = f"  (can't add: {problem})" if problem else ""
         print(f"{e.name:20} {printable(e.tag):12} {e.tier:10} {printable(e.description)}{note}")
     print(f"\n{len(found)} pack(s). Add one with `brainrc add <name>`.")
     return 0
@@ -209,6 +216,8 @@ def stage(entry: Entry) -> Path:
     the pack's name. Returns the staged pack root."""
     if (problem := entry.api_problem()):
         raise ConfigError(f"pack {entry.name}: can't add it: {problem}")
+    if (problem := entry.tier_problem()):
+        raise ConfigError(f"pack {entry.name}: can't add it: the index entry {problem}")
     root = staging_root(entry)
     clone = clone_root(entry.cfg(), root)
     config.rmtree(clone, ignore_errors=True)
@@ -225,6 +234,9 @@ def stage(entry: Entry) -> Path:
     src = load_pack(root, entry.name)
     if src.name != entry.name:
         raise ConfigError(f"pack {entry.name}: its pack.toml says name `{printable(src.name)}`")
+    if src.meta.get("id") in signing.OFFICIAL_PACK_IDS and entry.tier != "official":
+        raise ConfigError(f"pack {entry.name}: its pack.toml says it is the official pack "
+                          f"{src.meta['id']}, but the index lists it as {entry.tier}")
     if entry.id and src.meta.get("id") != entry.id:
         raise ConfigError(f"pack {entry.name}: the index says id {entry.id}, its pack.toml says "
                           f"`{printable(str(src.meta.get('id', 'none')))}`")
@@ -233,6 +245,8 @@ def stage(entry: Entry) -> Path:
 
 def check_signature(entry: Entry, staged: Path, skip: bool = False) -> str:
     """Check a staged official or verified pack's signature (brainrc/signing.py); the line to print."""
+    if entry.tier not in signing.SIGNED:
+        return signing.verify(entry.name, entry.tier, "", entry.tag, None, "", skip)
     clone = clone_root(entry.cfg(), staged)
     text = signing.statement(entry.name, head(clone) or "?", signing.tree_of(clone, entry.subdir))
     bundle = Path(entry.bundle) if entry.bundle else None

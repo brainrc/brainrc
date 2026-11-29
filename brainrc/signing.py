@@ -39,6 +39,8 @@ def check_tier(name: str, pack_id: str, git: str, tier: str, signer: str) -> str
     """The workflow identity (without its ref) that must have signed a pack of this tier, or "" for
     a community pack. An error when the index's tier and the pack don't fit together."""
     where = f"[{name}]"
+    if tier in SIGNED and not pack_id:
+        raise ConfigError(f"{where} is listed as {tier}, so it needs its `id`")
     if pack_id in OFFICIAL_PACK_IDS and tier != "official":
         raise ConfigError(f"{where} is the official pack {pack_id}, but the index lists it as {tier}")
     if tier == "community":
@@ -67,13 +69,21 @@ def statement(name: str, commit: str, tree: str) -> str:
 
 
 def tree_of(clone: Path, subdir: str) -> str:
-    """The git tree id of the pack's folder at HEAD, in its staging clone."""
-    spec = f"HEAD:{subdir}" if subdir else "HEAD^{tree}"
-    out = subprocess.run(["git", "-C", str(clone), "rev-parse", "--verify", "--end-of-options", spec],
-                         capture_output=True, text=True, timeout=60)
-    if out.returncode:
-        raise ConfigError(f"can't read the pack's git tree: {printable(out.stderr.strip())}")
-    return out.stdout.strip()
+    """The git tree id of the pack's folder at HEAD, in its staging clone (a link isn't a tree)."""
+    def run(*args: str) -> str:
+        try:
+            out = subprocess.run(["git", "-C", str(clone), *args], capture_output=True, text=True,
+                                 errors="replace", timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ConfigError(f"can't read the pack's git tree: {e}") from None
+        if out.returncode:
+            raise ConfigError(f"can't read the pack's git tree: {printable(out.stderr.strip())}")
+        return out.stdout.strip()
+
+    tree = run("rev-parse", "--verify", "--end-of-options", f"HEAD:{subdir}" if subdir else "HEAD^{tree}")
+    if run("cat-file", "-t", tree) != "tree":
+        raise ConfigError(f"the pack's folder {printable(subdir)} isn't a folder in git")
+    return tree
 
 
 def cosign() -> list[str] | None:
@@ -85,15 +95,19 @@ def cosign() -> list[str] | None:
 def verify(name: str, tier: str, identity: str, tag: str, bundle: Path | None, text: str,
            skip: bool) -> str:
     """Check a signed pack's bundle with cosign; return the line `add` prints. Raises when the check
-    fails, or can't run and `skip` (--no-verify) isn't set."""
+    fails, or can't run (no cosign, no bundle) and `skip` (--no-verify) isn't set. With cosign and a
+    bundle the check always runs."""
     if tier == "community":
         return (f"{'WARN':9} {name} is a community pack: the index doesn't vouch for who publishes it, "
                 "and it isn't signed. Read what it installs before you rely on it.")
-    if skip:
-        return f"{'WARN':9} {name} is {tier} and signed, but --no-verify skipped checking its signature"
-    if bundle is None or not bundle.is_file():
-        raise ConfigError(f"pack {name} is {tier}, but the index has no signature bundle for it")
     cmd = cosign()
+    has_bundle = bundle is not None and bundle.is_file()
+    if skip and (cmd is None or not has_bundle):
+        why = "cosign isn't installed" if cmd is None else "the index has no signature bundle for it"
+        return f"{'WARN':9} {name} is {tier}, but its signature isn't checked: {why} (--no-verify)"
+    if not has_bundle:
+        raise ConfigError(f"pack {name} is {tier}, but the index has no signature bundle for it; "
+                          "pass --no-verify to add it without the check")
     if cmd is None:
         raise ConfigError(f"pack {name} is {tier}, so add checks its Sigstore signature with cosign, which "
                           "isn't installed (https://docs.sigstore.dev/cosign/system_config/installation/). "
@@ -105,7 +119,7 @@ def verify(name: str, tier: str, identity: str, tag: str, bundle: Path | None, t
         args = cmd + ["verify-blob", str(blob), "--bundle", str(bundle),
                       "--certificate-identity", full, "--certificate-oidc-issuer", ISSUER]
         try:
-            out = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT)
+            out = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise ConfigError(f"pack {name}: cosign didn't run: {e}") from None
     if out.returncode:

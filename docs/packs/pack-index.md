@@ -52,12 +52,12 @@ itself, so a team can keep an index of its own.
       "id": "brainrc/terraform-aws",
       "description": "Terraform with AWS",
       "git": "https://github.com/brainrc/packs.git",
-      "tag": "terraform-aws-v1.0.0",
+      "tag": "v1.0.0",
       "subdir": "terraform-aws",
       "commit": "<the tag's commit, 40 hex>",
       "requires_api": "^1",
       "tier": "official",
-      "bundle": "signatures/terraform-aws/terraform-aws-v1.0.0.sigstore.json"
+      "bundle": "signatures/v1.0.0/terraform-aws.sigstore.json"
     }
   ]
 }
@@ -92,7 +92,10 @@ Each entry's `tier` says who stands behind the pack:
 | `verified` | a third party whose signing workflow the index records in `signer` | checks the signature |
 | `community` | anyone else | warns, and adds it unsigned |
 
-An index can't list an official pack id under another tier, or call a pack official that isn't.
+An index can't list an official pack id under another tier, or call a pack official that isn't;
+`add` also refuses a pack whose own `pack.toml` claims an official id when the index doesn't list
+it as official. A signed tier needs the entry's `id`. An entry whose tier doesn't fit can't be
+added (`search` says why), and the rest of the index still works.
 
 Official and verified packs are signed keyless with [Sigstore](https://docs.sigstore.dev/): a GitHub
 Actions workflow on the release tag gets an OIDC token from GitHub (it needs
@@ -123,6 +126,15 @@ another tag doesn't pass. cosign checks the bundle against Sigstore's public tru
 fetches through TUF the first time, so the first check needs the network.
 
 brainrc doesn't check certificates itself (core is standard-library Python), so a signed tier
-needs [cosign installed](https://docs.sigstore.dev/cosign/system_config/installation/). Without it,
-`add` refuses and says why; `--no-verify` adds the pack anyway, with a warning. A signature that
-doesn't check out always stops the add.
+needs [cosign installed](https://docs.sigstore.dev/cosign/system_config/installation/). Without
+cosign, or when the index has no bundle for the pack, `add` refuses and says why; `--no-verify`
+adds the pack anyway, with a warning. With cosign and a bundle the check always runs, and a
+signature that doesn't check out stops the add, `--no-verify` or not. `brainrc update` doesn't
+check signatures: it moves a pack along its `ref` in `packs.local.toml`, so run `add` again to
+move a signed pack to a new release with its check.
+
+A release is signed before the index lists it: the pack repo's signing workflow runs on the tag,
+then the index records the tag, its commit, the `tier` and the `bundle` copied from that run.
+Releases made before signing (Gatework's, and brainrc/packs up to v0.1.0) have no bundle. Their
+ids are official, so they can't be listed as `community` either: the index lists an official pack
+once a signed release of it exists.

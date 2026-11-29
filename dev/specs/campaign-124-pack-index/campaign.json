@@ -1,25 +1,60 @@
 {
-  "ref": "gh:124",
-  "shape": "ordered",
-  "dependency_source": "none",
-  "started_at": "2026-11-29T18:22:54Z",
-  "delivery": "sequential",
-  "gates": {
-    "campaign": {
-      "presented_at": "2026-11-29T18:22:54Z",
-      "approved_at": "2026-11-29T18:22:54Z"
-    }
+ "ref": "gh:124",
+ "shape": "ordered",
+ "dependency_source": "none",
+ "started_at": "2026-11-29T18:22:54Z",
+ "delivery": "sequential",
+ "gates": {
+  "campaign": {
+   "presented_at": "2026-11-29T18:22:54Z",
+   "approved_at": "2026-11-29T18:22:54Z"
+  }
+ },
+ "members": [
+  {
+   "ref": "gh:186",
+   "order": 1,
+   "depends_on": [],
+   "status": "delivered",
+   "slug": "186-pack-evals",
+   "branch": "claude/project-thread-48hywa",
+   "pr": 401
   },
-  "members": [
-    {"ref": "gh:186", "order": 1, "depends_on": [], "status": "delivered", "slug": "186-pack-evals",
-     "branch": "claude/project-thread-48hywa", "pr": 401},
-    {"ref": "gh:187", "order": 2, "depends_on": [], "status": "delivered", "slug": "187-pack-index",
-     "branch": "claude/project-thread-48hywa-187", "pr": 402},
-    {"ref": "gh:319", "order": 3, "depends_on": [], "status": "in_progress", "slug": "319-tiers-signing",
-     "branch": "claude/project-thread-48hywa-319", "pr": null},
-    {"ref": "gh:320", "order": 4, "depends_on": [], "status": "todo", "slug": "320-publish-scanner",
-     "branch": null, "pr": null},
-    {"ref": "gh:321", "order": 5, "depends_on": [], "status": "todo", "slug": "321-badges",
-     "branch": null, "pr": null}
-  ]
+  {
+   "ref": "gh:187",
+   "order": 2,
+   "depends_on": [],
+   "status": "delivered",
+   "slug": "187-pack-index",
+   "branch": "claude/project-thread-48hywa-187",
+   "pr": 402
+  },
+  {
+   "ref": "gh:319",
+   "order": 3,
+   "depends_on": [],
+   "status": "delivered",
+   "slug": "319-tiers-signing",
+   "branch": "claude/project-thread-48hywa-319",
+   "pr": 403
+  },
+  {
+   "ref": "gh:320",
+   "order": 4,
+   "depends_on": [],
+   "status": "blocked",
+   "slug": "320-publish-scanner",
+   "branch": null,
+   "pr": null
+  },
+  {
+   "ref": "gh:321",
+   "order": 5,
+   "depends_on": [],
+   "status": "blocked",
+   "slug": "321-badges",
+   "branch": null,
+   "pr": null
+  }
+ ]
 }

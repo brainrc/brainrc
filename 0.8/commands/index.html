@@ -2662,7 +2662,7 @@ then runs <code>apply</code> and relocks. This is the only command that moves a 
 </tbody>
 </table>
 <h2 id="brainrc-search">brainrc search<a class="headerlink" href="#brainrc-search" title="Permanent link">&para;</a></h2>
-<p>List the packs in the pack index, or the ones whose name, id and description contain every word
+<p>List the packs in the pack index (name, tag, tier, description), or the ones whose name, id and description contain every word
 given, ignoring case. A pack this core's pack API can't load says why (<a href="../packs/pack-index/">pack index</a>).</p>
 <table>
 <thead>
@@ -2684,7 +2684,8 @@ given, ignoring case. A pack this core's pack API can't load says why (<a href="
 </table>
 <h2 id="brainrc-add">brainrc add<a class="headerlink" href="#brainrc-add" title="Permanent link">&para;</a></h2>
 <p>Add a pack from the index at its release tag: fetch it into a staging clone, check its commit and
-pack API, validate it, show what changes if it is already installed, then write it to
+pack API, check an official or verified pack's signature with cosign (a community pack gets a
+warning), validate it, show what changes if it is already installed, then write it to
 <code>packs.local.toml</code> and apply (<a href="../packs/pack-index/#what-add-does">pack index</a>).</p>
 <table>
 <thead>
@@ -2705,6 +2706,10 @@ pack API, validate it, show what changes if it is already installed, then write 
 <tr>
 <td><code>--yes</code>, <code>-y</code></td>
 <td>move an installed pack without asking, and accept new permissions, as for <code>apply</code></td>
+</tr>
+<tr>
+<td><code>--no-verify</code></td>
+<td>add an official or verified pack whose signature can't be checked (no cosign, or no bundle in the index), with a warning; a check that runs and fails still stops it (<a href="../packs/pack-index/#tiers-and-signatures">tiers</a>)</td>
 </tr>
 </tbody>
 </table>

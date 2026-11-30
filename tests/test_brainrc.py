@@ -55,6 +55,7 @@ def copy_repo(dest: Path) -> None:
     (dest / "packs.toml").write_text(TEST_PACKS_TOML)  # relative: a moved checkout keeps its pack
     shutil.copy2(REPO / "VERSION", dest / "VERSION")
     shutil.copy2(REPO / "CHANGELOG.md", dest / "CHANGELOG.md")
+    shutil.copy2(REPO / "LICENSE", dest / "LICENSE")  # the plugin folder ships a copy (#175)
 
 
 HARNESS_HOMES = (".claude", ".codex", ".config/opencode", ".gemini/config", ".cursor", ".copilot", ".config/devin",
@@ -914,7 +915,8 @@ class BudgetTest(TempRepoCase):
 
 class PluginTest(TempRepoCase):
     def manifest(self, name="plugin.json"):
-        return json.loads(brainrc.plugin_manifests()[f".claude-plugin/{name}"])
+        folder = "plugins/brainrc/.claude-plugin" if name == "plugin.json" else ".claude-plugin"
+        return json.loads(brainrc.plugin_manifests()[f"{folder}/{name}"])
 
     def test_plugin_manifest_comes_from_the_repo(self):
         set_core_version(self.repo, "1.2.3")
@@ -922,8 +924,81 @@ class PluginTest(TempRepoCase):
         self.assertEqual((plugin["name"], plugin["version"]), ("brainrc", "1.2.3"))
         self.assertEqual(plugin["author"], {"name": "brainrc contributors"})
         commands = [h["command"] for groups in plugin["hooks"].values() for g in groups for h in g["hooks"]]
-        self.assertIn(claude_guard("${CLAUDE_PLUGIN_ROOT}/overrides/claude/hooks", "guard_outward.py"), commands)
+        self.assertIn(claude_guard("${CLAUDE_PLUGIN_ROOT}/hooks", "guard_outward.py"), commands)
         self.assertNotIn("{{hooks_dir}}", json.dumps(plugin))
+
+    def test_the_plugin_folder_holds_only_what_an_install_needs(self):
+        """#175: an install copies the plugin's folder, so it holds the manifest, LICENSE and a
+        copy of each hook the manifest runs, and nothing else from the repo."""
+        manifests = brainrc.plugin_manifests()
+        folder = sorted(rel for rel in manifests if rel.startswith("plugins/brainrc/"))
+        self.assertEqual(folder, ["plugins/brainrc/.claude-plugin/plugin.json", "plugins/brainrc/LICENSE",
+                                  "plugins/brainrc/hooks/check_mcp_pins.py", "plugins/brainrc/hooks/guard_outward.py",
+                                  "plugins/brainrc/hooks/guard_secrets.py"])
+        hooks = self.repo / "overrides" / "claude" / "hooks"
+        for name in ("check_mcp_pins.py", "guard_outward.py", "guard_secrets.py"):
+            self.assertEqual(manifests[f"plugins/brainrc/hooks/{name}"], (hooks / name).read_text(encoding="utf-8"), name)
+        commands = json.dumps(self.manifest()["hooks"])
+        for rel in folder:
+            if "/hooks/" in rel:
+                self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/" + rel.rsplit("/", 1)[1], commands)
+
+    def test_a_changed_hook_makes_its_copy_stale(self):
+        quiet(brainrc.cmd_plugin)
+        hook = self.repo / "overrides" / "claude" / "hooks" / "guard_secrets.py"
+        hook.write_text(hook.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
+        errors = brainrc.check_plugin()
+        self.assertTrue(any(e.startswith("plugins/brainrc/hooks/guard_secrets.py: stale") for e in errors), errors)
+
+    def test_the_old_root_manifest_and_strays_are_reported_and_plugin_removes_the_old_one(self):
+        quiet(brainrc.cmd_plugin)
+        old = self.repo / ".claude-plugin" / "plugin.json"
+        old.write_text("{}\n")
+        stray = self.repo / "plugins" / "brainrc" / "notes.md"
+        stray.write_text("x\n")
+        cache = self.repo / "plugins" / "brainrc" / "hooks" / "__pycache__"
+        cache.mkdir()
+        (cache / "guard_outward.cpython-313.pyc").write_bytes(b"\0")  # running a hook from here leaves one
+        errors = brainrc.check_plugin()
+        self.assertTrue(any(e.startswith(".claude-plugin/plugin.json: no longer generated") for e in errors), errors)
+        self.assertTrue(any(e.startswith("plugins/brainrc/notes.md: not generated") for e in errors), errors)
+        self.assertFalse([e for e in errors if "__pycache__" in e], errors)
+        code, out = quiet(brainrc.cmd_plugin)
+        self.assertIn("DELETED .claude-plugin/plugin.json", out)
+        self.assertIn("DELETED plugins/brainrc/notes.md", out)
+        self.assertFalse(old.exists() or stray.exists())
+        self.assertEqual(brainrc.check_plugin(), [])
+
+    def test_a_missing_shipped_file_is_an_error_not_a_crash(self):
+        quiet(brainrc.cmd_plugin)
+        (self.repo / "LICENSE").unlink()
+        errors = brainrc.check_plugin()
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith("LICENSE: can't read it for the plugin"), errors)
+        code, out = quiet(brainrc.cmd_plugin)
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR LICENSE: can't read it", out)
+
+    def test_a_hook_the_plugin_cant_ship_is_refused(self):
+        """A command that runs a file the folder doesn't hold would turn its hook off silently."""
+        quiet(brainrc.cmd_plugin)
+        fragment = self.repo / "overrides" / "claude" / "settings.fragment.json"
+        fragment.write_text(fragment.read_text().replace("{{hooks_dir}}/guard_secrets.py", "{{hooks_dir}}/lib/guard.sh"))
+        message = "the plugin ships only {{hooks_dir}}/<name>.py files, not `hooks/lib/guard.sh`"
+        self.assertTrue(any(message in e for e in brainrc.check_plugin()))
+        code, out = quiet(brainrc.cmd_plugin)
+        self.assertEqual(code, 1)
+        self.assertIn(message, out)
+
+    @unittest.skipIf(os.name == "nt", "LC_ALL has no effect there; Windows CI runs this check in its own code page")
+    def test_the_check_reads_the_hook_copies_as_utf8_in_any_locale(self):
+        hooks = [n for n in brainrc.plugin_manifests() if n.startswith("plugins/brainrc/hooks/")]
+        self.assertTrue(any(not brainrc.plugin_manifests()[n].isascii() for n in hooks), "the test needs a non-ASCII hook")
+        env = {**os.environ, "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "LC_ALL": "C", "LANG": "C"}
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import brainrc; "
+                "print(repr(brainrc.check_plugin()))")
+        run = subprocess.run([sys.executable, "-c", code, str(REPO)], capture_output=True, text=True, env=env, cwd=REPO)
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, "[]"), run.stderr)
 
     def test_antigravity_manifest_is_the_name_only(self):
         self.assertEqual(json.loads(brainrc.plugin_manifests()["plugin.json"]), {"name": "brainrc"})
@@ -933,7 +1008,7 @@ class PluginTest(TempRepoCase):
         self.assertEqual(market["name"], "brainrc")
         self.assertEqual(f'{market["name"]}@{market["plugins"][0]["name"]}', "brainrc@brainrc")
         self.assertEqual(market["owner"], {"name": "brainrc contributors"})
-        self.assertEqual(market["plugins"][0]["source"], ".")
+        self.assertEqual(market["plugins"][0]["source"], "./plugins/brainrc")
         self.assertEqual(market["plugins"][0]["version"], self.manifest()["version"])
 
     def test_no_manifest_mentions_the_old_name(self):
@@ -942,7 +1017,7 @@ class PluginTest(TempRepoCase):
 
     def test_old_name_manifest_is_stale(self):
         quiet(brainrc.cmd_plugin)
-        path = self.repo / ".claude-plugin/plugin.json"
+        path = self.repo / "plugins/brainrc/.claude-plugin/plugin.json"
         path.write_text(path.read_text().replace('"brainrc"', '"ai-config"', 1))
         errors = brainrc.check_plugin()
         self.assertTrue(any("plugin.json" in e and "stale" in e and "brainrc.py plugin" in e for e in errors), errors)
@@ -950,7 +1025,7 @@ class PluginTest(TempRepoCase):
     def test_plugin_command_writes_once(self):
         code, out = quiet(brainrc.cmd_plugin)
         self.assertEqual(code, 0, out)
-        self.assertTrue((self.repo / ".claude-plugin/plugin.json").is_file())
+        self.assertTrue((self.repo / "plugins/brainrc/.claude-plugin/plugin.json").is_file())
         self.assertTrue((self.repo / "plugin.json").is_file())
         self.assertEqual(brainrc.check_plugin(), [])
         code, out = quiet(brainrc.cmd_plugin)

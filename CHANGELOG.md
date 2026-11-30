@@ -12,6 +12,13 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.45 (2026-11-30)
+
+- Packs ship evals: `scripts/evals.py check <project> <pack | cases folder | case>` grades every
+  case in a pack's `evals/cases/` (or a folder) that has a run, skipping the rest, and
+  `evals.py triggers --pack <dir>` scores a pack's `evals/triggers.toml` with its skills in the
+  prompt, enabled or not. The acme example pack ships one graded case and two trigger cases (#186).
+
 ## 0.8.44 (2026-11-30)
 
 - The Claude Code plugin now ships from `plugins/brainrc/`: its manifest, a copy of each hook it

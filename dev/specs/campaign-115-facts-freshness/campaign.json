@@ -18,7 +18,7 @@
       "status": "delivered",
       "slug": "153-facts-pattern",
       "branch": "claude/project-thread-jkf2nq",
-      "pr": null,
+      "pr": "https://github.com/brainrc/brainrc/pull/404",
       "base": "main",
       "merged": false
     },
@@ -26,7 +26,7 @@
       "ref": "gh:154",
       "order": 2,
       "depends_on": [],
-      "status": "todo",
+      "status": "delivered",
       "slug": "154-audit-facts",
       "branch": "claude/project-thread-jkf2nq-154",
       "pr": null,

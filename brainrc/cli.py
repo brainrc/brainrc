@@ -62,6 +62,7 @@ from . import lock
 from . import permissions
 from . import mcp_pins
 from .audit import cmd_audit
+from .audit_facts import cmd_audit_facts
 
 
 CHANGED_HINT = "(changed during apply; close Claude Code and re-run)"
@@ -806,6 +807,16 @@ def _parser() -> argparse.ArgumentParser:
             "installed now. Then each pack's permissions from brainrc.lock and each MCP server's tool "
             "pins. Paths under ~ are written with ~, and no URL keeps a user name or password.")
     p.add_argument("--json", action="store_true", help="print it as JSON")
+    p = add("audit-facts", "check the claims in packs' facts with their read-only check commands, on demand",
+            "Find each claim a pack's [[claims]] extractors match in its facts (a pattern plus a "
+            "read-only check command, in pack.toml), run each check once, from the pack's root and "
+            "never through a shell, and sort the claims into TRUE (exit 0), FALSE (an exit in "
+            "false_exit, default 1) and UNVERIFIED (anything else). A check the guard would ask about, "
+            "a pack guard rule matches, or one that writes is refused. Exits 1 when a claim is FALSE. "
+            "Checks only enabled packs you trust (a default pack, --pack, or run_validator = true).")
+    p.add_argument("--pack", metavar="PATH", help="audit this pack instead of the enabled ones")
+    p.add_argument("--list", action="store_true", help="list the claims and their commands without running any")
+    p.add_argument("--json", action="store_true", help="print it as JSON")
     p = add("uninstall", "remove everything apply put into the harnesses",
             "Remove the links brainrc made (broken ones too), its hooks in each settings file and "
             "the MCP servers it added, then the files and directories that leaves empty. Your own "
@@ -924,6 +935,8 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_check(args.scope)
     if cmd == "audit":
         return cmd_audit(args.json)
+    if cmd == "audit-facts":
+        return cmd_audit_facts(args.pack, args.json, args.list)
     if cmd == "scope":
         return cmd_scope(args.cwd, args.ticket, args.extensions, args.json)
     if cmd == "pin-mcp":

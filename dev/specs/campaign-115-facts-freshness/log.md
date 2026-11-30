@@ -21,3 +21,11 @@ Plan gates with it. Merging, tagging, releasing and closing issues stay with the
 Facts references (`skills/*/references/*.md` with `verified:` and `owner:`), `max_fact_age_days`
 (default 90) and the stale-fact warning in `brainrc/facts.py`, pack API 1.1. See
 `dev/specs/153-facts-pattern/`.
+
+## engine · gh:153 · delivered
+Draft PR #404 on `claude/project-thread-jkf2nq`.
+
+## engine · gh:154 · built
+`brainrc audit-facts` in `brainrc/audit_facts.py`, `[[claims]]` in pack.toml, pack API 1.2. See
+`dev/specs/154-audit-facts/`. Its branch, `-154`, starts from #153's; merge #153 first, then
+merge `main` into `-154`.

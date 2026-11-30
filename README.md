@@ -89,4 +89,4 @@ Treat this repo as public. Don't commit secrets, tokens, internal hostnames, or 
 
 ## Privacy
 
-brainrc sends no usage data and has no telemetry. Its own code makes no network calls. The only external commands it runs are `git`, to fetch packs you name by URL, and `ccusage`, only if you pass `--ccusage` to the retro script. The eval scripts run only the model command you configure.
+brainrc sends no usage data and has no telemetry. Its own code makes no network calls. The only external commands it runs are `git`, to fetch packs you name by URL, `ccusage`, only if you pass `--ccusage` to the retro script, and the read-only check commands a pack declares, only when you run `brainrc audit-facts`. The eval scripts run only the model command you configure.

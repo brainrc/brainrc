@@ -1,8 +1,10 @@
 """Tests for scripts/brainrc.py: settings merge, sync against a fake HOME, and validation."""
 import contextlib
+import datetime
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -2232,7 +2234,11 @@ class ExamplePackTest(TempRepoCase):
         shutil.copy2(REPO / "CHANGELOG.md", self.repo / "CHANGELOG.md")
 
     def test_example_pack_is_valid_without_warnings(self):
-        code, out = quiet(brainrc.cmd_validate, str(REPO / "examples/pack-acme"))
+        # on the day its facts were verified: a month on they warn, as tests/test_facts.py shows
+        hosts = REPO / "examples/pack-acme/skills/acme-facts/references/hosts.md"
+        verified = datetime.date.fromisoformat(re.search(r"^verified: (\S+)$", hosts.read_text(), re.M)[1])
+        with mock.patch.object(brainrc.facts, "today", return_value=verified):
+            code, out = quiet(brainrc.cmd_validate, str(REPO / "examples/pack-acme"))
         self.assertEqual(code, 0, out)
         self.assertNotIn("WARN", out)
         self.assertIn("(packs: gatework, acme)", out)

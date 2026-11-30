@@ -5,6 +5,7 @@ prefix = "acme-"                  # skills, agents, and commands must start with
 id = "acme/acme-ai-pack"          # optional: <owner>/<pack>; the prefix starts with the owner (docs/packs.md#naming)
 requires_api = "^1"                # pack API versions this pack works with (docs/packs.md#compatibility)
 max_always_tokens = 400          # rules + descriptions loaded every session (docs/packs.md#context-cost)
+max_fact_age_days = 30           # a dated fact older than this warns in validate (docs/packs.md#facts)
 
 # Where the pack applies: its deliver checks, guard rules and reviewers stay out of other work.
 # Any glob matching is enough; without [scope] a pack applies everywhere (docs/packs.md#scope).

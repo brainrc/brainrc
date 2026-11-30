@@ -16,7 +16,7 @@ from support import rmtree  # noqa: E402
 from test_brainrc import REPO, git, quiet  # noqa: E402
 from test_lock import GitLockCase, rev  # noqa: E402
 
-from brainrc import cli, index, lock, schema, signing  # noqa: E402
+from brainrc import cli, index, lock, packapi, schema, signing  # noqa: E402
 
 ACME = REPO / "examples/pack-acme"
 NEW_SKILL = "---\nname: acme-new\ndescription: New in 1.1. Use for new Acme things.\n---\nBody.\n"
@@ -95,7 +95,7 @@ class SearchTest(IndexCase):
     def test_names_a_pack_this_core_cant_load(self):
         self.write_index(self.entry(requires_api="^2"))
         code, out = quiet(index.cmd_search, [], str(self.index_file))
-        self.assertIn("(can't add: it needs pack API ^2; this core has 1.0)", out)
+        self.assertIn(f"(can't add: it needs pack API ^2; this core has {packapi.PACK_API})", out)
 
     def test_the_index_env_var_names_the_index(self):
         with mock.patch.dict(os.environ, {index.ENV: str(self.index_file.parent)}):

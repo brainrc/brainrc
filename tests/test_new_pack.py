@@ -31,6 +31,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(sorted(files), [
             ".github/workflows/validate.yml", ".gitignore", ".pre-commit-config.yaml", "AGENTS.md",
             "CLAUDE.md", "README.md", "pack.toml", "rules/10-acme.md", "skills/acme-facts/SKILL.md",
+            *(f"skills/acme-facts/references/{t}.md" for t in ("hosts", "repositories", "teams", "tools")),
             "tests/test_pack.py", "tripwires.toml"])
         for rel, text in files.items():
             self.assertNotIn("{{", text, rel)

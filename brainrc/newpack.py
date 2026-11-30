@@ -13,17 +13,21 @@ from pathlib import Path
 
 from . import config
 from .config import ConfigError, expand, load_harnesses, tilde
+from .facts import today
 from .naming import name_errors
 from .scaffold import PackSpec, Rule, Skill, check_dest, check_name, render_pack, write_pack
 
 TEMPLATES = Path(__file__).resolve().parent / "_templates" / "pack"
-BODIES = {"README.txt", "rule.md", "facts.md"}  # read into the pack's rule and skill, not copied
+BODIES = {"README.txt", "rule.md", "facts.md", "fact.md"}  # read into the pack's rule and skill, not copied
 ONLY_FOR = {"CLAUDE.md": "claude", "GEMINI.md": "gemini"}  # the AGENTS.md pointer for tools that need one
 PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 # Ticket system -> Gatework's connector for it; "none" writes no [extensions.gatework.ticket].
 TICKETS = {"none": "", "github": "brainrc-ticket-github", "jira": "brainrc-ticket-jira",
            "local": "brainrc-ticket-local"}
 MAX_ALWAYS_TOKENS = 800
+# The facts skill's references (docs/packs.md#facts): file stem -> topic.
+FACT_TOPICS = {"repositories": "Repositories", "hosts": "Hosts and environments", "tools": "Tools",
+               "teams": "Teams and contacts"}
 ROOT_ONLY = (".github/workflows/validate.yml", ".pre-commit-config.yaml")  # work only at a repo's root
 NOTES = {
     "prefix": "every skill, agent, command and MCP server starts with this",
@@ -80,8 +84,12 @@ def spec_for(a: Answers) -> PackSpec:
     spec = PackSpec(a.name, prefix, description, id=a.pack_id, max_always_tokens=MAX_ALWAYS_TOKENS,
                     test="tests", notes=NOTES)
     spec.rules = [Rule(a.name, _fill(_template("rule.md"), values))]
-    spec.skills = [Skill("facts", f"Facts about {a.name}: its repositories, hosts, tools and teams. Use "
-                         "when a task needs one of them, instead of guessing.", _fill(_template("facts.md"), values))]
+    facts = Skill("facts", f"Facts about {a.name}: its repositories, hosts, tools and teams. Use "
+                  "when a task needs one of them, instead of guessing.", _fill(_template("facts.md"), values))
+    dated = {**values, "verified": today().isoformat(), "owner": f"{a.name} maintainers"}
+    facts.files = {f"references/{stem}.md": _fill(_template("fact.md"), {**dated, "topic": topic})
+                   for stem, topic in FACT_TOPICS.items()}
+    spec.skills = [facts]
     if TICKETS[a.ticket]:
         spec.ticket = {"connector": TICKETS[a.ticket], "refs": a.refs or default_refs(a.ticket, a.name)}
         if a.ticket == "jira":

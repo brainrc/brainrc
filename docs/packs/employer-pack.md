@@ -16,8 +16,9 @@ private repository; its CI workflow checks it on every push ([validate in CI](va
 
 ## 2. Fill in the facts, not the rules
 
-Put hosts, repositories, tools and teams in `skills/acme-facts/SKILL.md`. It loads only when a
-task needs it. Keep `rules/` for the few things every session must follow, written as a narrower
+Put hosts, repositories, tools and teams in `skills/acme-facts/references/`, one topic per file,
+each with the day it was `verified` and its `owner` ([facts](../packs.md#facts)). The skill loads
+only when a task needs it. Keep `rules/` for the few things every session must follow, written as a narrower
 case of brainrc's rules ("in Acme repos, also ..."): rules load into every session on every
 machine with the pack ([rules](../packs.md#rules), [context cost](../packs.md#context-cost)).
 
@@ -34,8 +35,8 @@ deliver_checks = ["Deploy plan reviewed by the owning team"]
 
 ## 4. Stop stale facts coming back
 
-When a tool is retired or a host renamed, change the facts skill and add a tripwire for the old
-name, so `validate` fails if anyone writes it again ([tripwires](../packs.md#tripwirestoml)):
+When a tool is retired or a host renamed, change the facts skill, move its `verified` date, and add
+a tripwire for the old name, so `validate` fails if anyone writes it again ([tripwires](../packs.md#tripwirestoml)):
 
 ```toml
 [[tripwire]]

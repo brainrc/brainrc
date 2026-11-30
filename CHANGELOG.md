@@ -12,6 +12,13 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.44 (2026-11-30)
+
+- The Claude Code plugin now ships from `plugins/brainrc/`: its manifest, a copy of each hook it
+  runs, and LICENSE. An install copies about 64 KB instead of the whole repo (8.5 MB), and
+  `brainrc plugin` keeps the copies in step with `overrides/claude/hooks/` (#175).
+  `.claude-plugin/` now holds only the marketplace; install and update commands are unchanged.
+
 ## 0.8.43 (2026-11-30)
 
 - Install-time check: macOS runs every install route in one job instead of four, so a weekly run

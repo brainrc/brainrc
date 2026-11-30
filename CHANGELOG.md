@@ -12,6 +12,10 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.42 (2026-11-30)
+
+- Reword a line in the campaign-117 spec log that the local tripwire check flagged on `main`.
+
 ## 0.8.41 (2026-11-28)
 
 - This repo's own Gatework records (run folders, living specs, campaigns) moved from `specs/` at

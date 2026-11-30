@@ -38,9 +38,9 @@ class PackageJsonTest(unittest.TestCase):
         old = brainrc.config.REPO
         tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(rmtree, tmp, True)
-        for name in (".claude-plugin", ".cursor-plugin", "overrides", "bin"):
+        for name in (".claude-plugin", ".cursor-plugin", "overrides", "bin", "plugins"):
             shutil.copytree(REPO / name, tmp / name)
-        for name in ("VERSION", "plugin.json", "package.json"):
+        for name in ("VERSION", "plugin.json", "package.json", "LICENSE"):
             shutil.copy2(REPO / name, tmp / name)
         brainrc.config.REPO = tmp
         try:
@@ -55,9 +55,9 @@ class PackageJsonTest(unittest.TestCase):
         old = brainrc.config.REPO
         tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(rmtree, tmp, True)
-        for name in (".claude-plugin", ".cursor-plugin", "overrides"):
+        for name in (".claude-plugin", ".cursor-plugin", "overrides", "plugins"):
             shutil.copytree(REPO / name, tmp / name)
-        for name in ("VERSION", "plugin.json", "package.json"):
+        for name in ("VERSION", "plugin.json", "package.json", "LICENSE"):
             shutil.copy2(REPO / name, tmp / name)
         brainrc.config.REPO = tmp
         try:
@@ -68,7 +68,7 @@ class PackageJsonTest(unittest.TestCase):
 
     def test_release_commits_package_json(self):
         release = (REPO / ".github" / "workflows" / "release.yml").read_text()
-        self.assertIn(".cursor-plugin plugin.json package.json", release)
+        self.assertIn(".cursor-plugin plugins plugin.json package.json", release)
 
 
 @unittest.skipUnless(NODE, "node not installed")

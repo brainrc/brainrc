@@ -36,7 +36,7 @@ def has(names: list[str], path: str) -> bool:
     return any(n == path or n.startswith(path + "/") for n in names)
 
 
-NOT_IN_SDIST = ("dev", "specs", "tests", "evals", "examples", "scripts", ".github", "changelog.d")
+NOT_IN_SDIST = ("dev", "plugins", "specs", "tests", "evals", "examples", "scripts", ".github", "changelog.d")
 
 
 def sha256(path: Path) -> str:

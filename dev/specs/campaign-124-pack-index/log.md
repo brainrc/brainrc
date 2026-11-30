@@ -42,3 +42,19 @@ error after the run was found counted as SKIP; no test for it), 3 LOW (a pack wi
 
 ## engine · gh:186 · verified
 Draft PR #401 (base `main`). `validate` and the full suite passed before the push.
+
+## engine · gh:187 · Spec and Plan (logged under the Campaign gate)
+- Spec: `brainrc search [WORD...]` and `brainrc add <name|id>` read `packs.json` (schema
+  `docs/schemas/packs.json.schema.json`) from `--index`, `BRAINRC_INDEX`, or brainrc/index. An
+  entry names `git`, `tag`, optional `subdir`, `commit` and `requires_api`; unknown keys are
+  ignored so #319's `tier` won't break older cores. `add` checks the pack API, fetches the tag
+  into `$BRAINRC_HOME/index/staging/<name>` (50 commits deep), refuses a tag that moved off the
+  indexed `commit`, validates the pack as `validate --pack` does without its validator or tests
+  (it isn't trusted yet), and for an installed pack prints `update`'s commits and files and asks.
+  Then it moves the clone into `packs/<name>`, writes `[name] git/ref/subdir` to
+  `packs.local.toml` and applies with the pack marked moved, so the lock records the new commit.
+  A refused or failed apply restores `packs.local.toml` and the old clone.
+- Decisions: `add` refuses a name set up from a `path` or another URL; the index itself is
+  fetched at its default branch, not pinned (its entries pin tags and commits).
+- Plan: `brainrc/index.py` (new), `cli.py` (`search`, `add`, `cmd_add`), schema, docs
+  (`docs/packs/pack-index.md`, commands, schemas, use-a-pack, mkdocs nav), `tests/test_index.py`.

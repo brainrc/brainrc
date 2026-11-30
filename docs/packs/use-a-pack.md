@@ -6,6 +6,9 @@ pack every agent in one repository gets, see [team setup](../project.md).
 
 ## Enable a pack
 
+A pack in the [pack index](pack-index.md) takes one command, `brainrc add <name>`: it pins the
+release tag and validates the pack before linking it. Any other pack:
+
 List it in `packs.local.toml` ([where that file lives](../configuration.md#where-the-files-live)),
 then apply:
 

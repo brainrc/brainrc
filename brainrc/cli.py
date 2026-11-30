@@ -34,8 +34,9 @@ from .init import cmd_init
 from .newpack import TICKETS, cmd_new_pack
 from . import newitem
 from .uninstall import cmd_uninstall, finish_purge
-from .packs import adopt_record, describe, fetch_pack, git_packs, pinned, to_fetch
+from .packs import adopt_record, describe, fetch_pack, git_packs, pinned, printable, to_fetch
 from . import update as pin_update
+from . import index as pack_index
 from .plan import (
     edited_stale_copies, hooks_copy_current, invalid_fragments, link_target, obsolete_renders, old_root, plan,
     rendered_agents, stale_hooks_copy, stale_renders,
@@ -160,10 +161,11 @@ def _old_roots(srcs, roots: list[Path]) -> tuple[list[Path], list[Path]]:
 
 
 def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozenset[str] = frozenset(),
-          yes: bool = False) -> int:
+          yes: bool = False, wrote: list | None = None) -> int:
     """moved: git packs `update` just refetched, which keep the commit they are at; every other
     git pack is held at the commit brainrc.lock pins (#288). relock=False: install --frozen has
-    already put every pack at its locked commit, and the lock is left as it is."""
+    already put every pack at its locked commit, and the lock is left as it is. wrote: a list that
+    gets True once apply starts writing; a failure before that wrote nothing (`add` undoes then)."""
     try:
         for w in check_config():
             print(f"WARN {w}")
@@ -280,6 +282,8 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
     for path in obsolete:
         print(f"{'PRUNE':9} {'':9} {tilde(path)}")
     if apply:
+        if wrote is not None:
+            wrote.append(True)
         rendered = rendered_instructions()
         rendered.parent.mkdir(parents=True, exist_ok=True)
         rendered.write_text(render_instructions(srcs))
@@ -459,6 +463,73 @@ def cmd_update(names: list[str] | None = None, yes: bool = False) -> int:
         return code
 
     return _locked(run)
+
+
+def cmd_add(wanted: str, where: str | None = None, yes: bool = False) -> int:
+    """Add a pack from the index (brainrc/index.py): fetch its tag into a staging clone, check it,
+    validate it, show what moves if it is already installed, then write packs.local.toml and
+    apply. A refused or failed apply puts packs.local.toml and the old clone back."""
+    def run() -> int:
+        try:
+            entry = pack_index.find(pack_index.load(where), wanted)
+            cfg = pack_index.current(entry)
+            old, locked_entry = pack_index.old_pin(entry, cfg)
+            print(pack_index.describe(entry))
+            staged = pack_index.stage(entry)
+        except ConfigError as e:
+            print(f"ERROR {e}")
+            print("\nNothing added.")
+            return 1
+        if cmd_validate(str(staged), key=entry.name):
+            print(f"\nNothing added: {entry.name} at {printable(entry.tag)} doesn't validate (ERROR above).")
+            return 1
+        new = pack_index.head(pack_index.clone_root(entry.cfg(), staged)) or "?"
+        same = cfg is not None and cfg.get("ref") == entry.tag and old == new
+        if same and cfg.get("enabled", True) is not False:
+            print(f"{'CURRENT':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, already added")
+            return 0
+        if cfg is not None and not same:
+            pin_update.report("user", entry.name, entry.cfg(), staged, old, locked_entry, lock.user_pack_files,
+                              repointed=old is None)
+            if not _confirm_move(entry, yes):
+                return 1
+        try:
+            target, aside, before = pack_index.install(entry, staged)
+        except (ConfigError, OSError) as e:
+            print(f"ERROR {e}")
+            print("\nNothing added.")
+            return 1
+        wrote: list = []
+        code = _sync(True, moved=frozenset({entry.name}), yes=yes, wrote=wrote)
+        if code and not wrote:
+            pack_index.undo(target, aside, before)
+            return code
+        pack_index.finish(aside)
+        if code:  # apply wrote, then stopped (a conflict, say): the add stands, apply finishes it
+            print(f"\n{entry.name} is in {tilde(pack_index.packs_file())} at {printable(entry.tag)}, but apply "
+                  f"stopped (above). Fix that, then run `{config.command('apply')}`.")
+            return code
+        print(f"{'ADDED':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, in {tilde(pack_index.packs_file())}")
+        return 0
+
+    return _locked(run)
+
+
+def _confirm_move(entry, yes: bool) -> bool:
+    if yes:
+        return True
+    question = f"Move {entry.name} to {printable(entry.tag)} (changes above)?"
+    if not permissions.interactive():
+        print(f"\nNothing written. {question} There is no terminal to ask in; re-run with --yes.")
+        return False
+    try:
+        answer = input(f"\n{question} [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() in ("y", "yes"):
+        return True
+    print("Nothing written.")
+    return False
 
 
 def _update_sync(user: frozenset[str], proj: frozenset[str], yes: bool) -> int:
@@ -673,6 +744,25 @@ def _parser() -> argparse.ArgumentParser:
             "the project's packs of that name move too.")
     p.add_argument("packs", nargs="*", metavar="PACK", help="the packs to move (default: every git pack)")
     p.add_argument("--yes", "-y", action="store_true", help=yes_help)
+    index_help = (f"the index: a git URL, a folder or a packs.json file (default: ${pack_index.ENV}, "
+                  f"else {pack_index.DEFAULT_INDEX})")
+    p = add("search", "list the packs in the pack index, or the ones matching words",
+            "Read packs.json from the pack index and list each pack's name, tag and description, "
+            "and why one can't be added (the pack API it needs). Words match name, id and "
+            "description, all of them, ignoring case.")
+    p.add_argument("words", nargs="*", metavar="WORD", help="words every listed pack matches")
+    p.add_argument("--index", metavar="WHERE", help=index_help)
+    p = add("add", "add a pack from the pack index at its tag, validated before it is linked",
+            "Fetch the pack's tag from the pack index into a staging clone, check the commit the "
+            "index records and the pack API the pack needs, validate it as `validate --pack` does "
+            "(its tests don't run), and show the commits and files that change "
+            "when the pack is already installed. Then write [<name>] git, ref (the tag) and subdir "
+            "to packs.local.toml and apply, which links it and records its commit in brainrc.lock. "
+            "A refused or failed apply puts both back.")
+    p.add_argument("pack", metavar="PACK", help="the pack's name or id in the index")
+    p.add_argument("--index", metavar="WHERE", help=index_help)
+    p.add_argument("--yes", "-y", action="store_true",
+                   help="move an installed pack without asking, and accept the permissions it adds")
     p = add("pin-mcp", "approve the tools of the MCP servers brainrc installs; Claude Code warns when "
             "one changes", "Start each stdio MCP server that apply installs for Claude Code (or the ones "
             "named), list its tools, print what changed since they were pinned, and on your yes record "
@@ -771,7 +861,7 @@ def _dispatch(argv: list[str]) -> int:
     cmd = args.cmd or "status"
     if cmd == "migrate":
         return cmd_migrate(dry_run=args.dry_run)
-    if cmd in ("init", "status", "apply", "update", "install", "uninstall", "pin-mcp") and (code := refuse_unmigrated()):
+    if cmd in ("init", "status", "apply", "update", "add", "install", "uninstall", "pin-mcp") and (code := refuse_unmigrated()):
         return code
     if cmd == "uninstall":
         if args.dry_run:
@@ -821,6 +911,10 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_doctor()
     if cmd == "update":
         return cmd_update(args.packs, args.yes)
+    if cmd == "search":
+        return pack_index.cmd_search(args.words, args.index)
+    if cmd == "add":
+        return cmd_add(args.pack, args.index, args.yes)
     if cmd == "check":
         return cmd_check(args.scope)
     if cmd == "audit":

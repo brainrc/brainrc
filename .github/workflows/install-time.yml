@@ -1,8 +1,9 @@
 name: install-time
 
 # E26's target: install to the first `brainrc status` in under 60 seconds on a clean Mac or Linux
-# box (#279). Each route (uvx, pipx, npx, brew) runs from scratch on a fresh runner, timed by
-# scripts/check_install_time.py; the route's own tool (uv, pipx, Node, Homebrew) is there first and
+# box (#279). Each route (uvx, pipx, npx, brew) runs from scratch, timed by
+# scripts/check_install_time.py: on Linux one job per route, on macOS one job that runs them all
+# in turn, since macOS runners are scarce; the route's own tool (uv, pipx, Node, Homebrew) is there first and
 # isn't timed. Pull requests and pushes that touch packaging install this checkout's build: wheel, sdist, packed repo,
 # and a formula for the local sdist. The weekly run, and a manual run with source `published`,
 # install what users get (PyPI, `npx github:brainrc/brainrc`, the brainrc/homebrew-tap tap) and
@@ -57,8 +58,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        route: [uvx, pipx, npx, brew]
+        include:
+          - {os: ubuntu-latest, route: uvx}
+          - {os: ubuntu-latest, route: pipx}
+          - {os: ubuntu-latest, route: npx}
+          - {os: ubuntu-latest, route: brew}
+          # One macOS job for every route: the weekly runs on Nov 16 and 23 asked for four macOS
+          # runners, and the jobs that got none in 15 minutes were cancelled before they started.
+          - {os: macos-latest, route: all}
     env:
       SOURCE: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.source == 'published')) && 'published' || 'local' }}
       ROUTE: ${{ matrix.route }}
@@ -75,6 +82,7 @@ jobs:
             uvx|npx) python3 -m pip install uv==0.13.8 ;;
             pipx) python3 -m pip install pipx==1.18.16 ;;
             brew) ;; # Homebrew comes with the runner image; the check skips where it doesn't
+            all) python3 -m pip install uv==0.13.8 pipx==1.18.16 ;;
           esac
       - name: Build this checkout (not timed)
         if: env.SOURCE == 'local'
@@ -83,8 +91,10 @@ jobs:
           python3 -m build --no-isolation --outdir "$RUNNER_TEMP/dist"
       - name: Time ${{ matrix.route }} to the first status
         run: |
+          paths=(--path "$ROUTE")
+          if [ "$ROUTE" = all ]; then paths=(); fi  # no --path: every route, one after another
           if [ "$SOURCE" = local ]; then
-            python3 scripts/check_install_time.py --path "$ROUTE" --local "$RUNNER_TEMP/dist"
+            python3 scripts/check_install_time.py "${paths[@]}" --local "$RUNNER_TEMP/dist"
           else
-            python3 scripts/check_install_time.py --path "$ROUTE" --published
+            python3 scripts/check_install_time.py "${paths[@]}" --published
           fi

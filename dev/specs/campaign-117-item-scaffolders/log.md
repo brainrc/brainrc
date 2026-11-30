@@ -38,7 +38,7 @@ decides whether to merge. #117 and #118 stay open until then.
 10 found, 10 fixed, on the whole PR (all six issues share one branch):
 - Plugin hooks that run none of the plugin's files (`npx ...`, prompt hooks) are left out with a
   warning: apply owns a hook only by `{{hooks_dir}}`, so they would pile up on every apply.
-- Copied files keep their bytes and executable bit (no shebang guess); generated text is
+- Copied files keep their bytes and executable bit (the `#!` line isn't guessed); generated text is
   written with `\n` line ends on every OS.
 - A plugin command's or skill's `model` is kept; repeated agent, command and server names are
   numbered -2, -3 and references follow the first; MCP tool names in agents' `tools`, hook

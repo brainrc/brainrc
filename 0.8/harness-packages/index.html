@@ -1909,7 +1909,7 @@ consumer accounts on 2026-06-18; <a href="#antigravity-cli">Antigravity CLI</a> 
 <tbody>
 <tr>
 <td>Claude Code</td>
-<td><code>.claude-plugin/</code> (<a href="../plugins/#claude-code">shipped</a>); <code>/plugin install</code></td>
+<td><code>.claude-plugin/marketplace.json</code>, plugin in <code>plugins/brainrc/</code> (<a href="../plugins/#claude-code">shipped</a>); <code>/plugin install</code></td>
 <td><code>SessionStart</code> hook output (10,000-char cap)</td>
 <td>yes: allow, ask, deny</td>
 <td>yes, as <code>&lt;plugin&gt;:&lt;name&gt;</code> (<code>gatework:brainrc-work</code>)</td>
@@ -1972,8 +1972,10 @@ here): <code>codex-rs/core-plugins/</code>, <code>codex-rs/hooks/</code>, <code>
 <li>Reads <code>.claude-plugin/marketplace.json</code> and <code>.claude-plugin/plugin.json</code> as well as its own
   <code>.codex-plugin/</code>. <strong>Verified</strong> with Codex 0.161.0: <code>codex plugin marketplace add &lt;repo&gt;</code> and
   <code>codex plugin add brainrc@brainrc</code> install our plugin unchanged. Gatework's plugin
-  (brainrc/gatework) works the same way. The install copy <strong>drops symlinks</strong>
-  (<code>skills/brainrc-gatework/roles</code>), so Gatework falls back to <code>../../agents/</code>.</li>
+  (brainrc/gatework) works the same way. Since #175 core's marketplace points at <code>plugins/brainrc/</code>,
+  so an install copies only the hooks: that Codex follows a subfolder source is <strong>unconfirmed</strong>.
+  The install copy <strong>drops symlinks</strong> (<code>skills/brainrc-gatework/roles</code>), so Gatework falls back to
+  <code>../../agents/</code>.</li>
 <li>Skills come from the manifest's <code>skills</code> field when it has one, and only from there, so Gatework's names
   <code>./skills/</code> as one string, the form Codex's docs give. Core's own plugin has no skills.</li>
 <li>Skills: native, <code>~/.agents/skills</code> (<code>~/.codex/skills</code> deprecated). Custom prompts are deprecated
@@ -2045,7 +2047,8 @@ community <a href="https://www.npmjs.com/package/cursor-hooks"><code>cursor-hook
 </ul>
 <h2 id="what-this-means">What this means<a class="headerlink" href="#what-this-means" title="Permanent link">&para;</a></h2>
 <ol>
-<li><strong>One generated <code>.claude-plugin/</code> serves Claude Code and Codex; Cursor gets <code>.cursor-plugin/</code>.</strong>
+<li><strong>One generated Claude plugin (<code>.claude-plugin/</code> marketplace, <code>plugins/brainrc/</code>) serves Claude Code
+   and Codex; Cursor gets <code>.cursor-plugin/</code>.</strong>
    Antigravity needs a root <code>plugin.json</code>; OpenCode needs a config dir plus a JS hook plugin.</li>
 <li><strong>Commands should become skills</strong>, or be generated per harness: Codex skips <code>$ARGUMENTS</code>
    commands and Antigravity has no commands.</li>

@@ -32,6 +32,7 @@ acme-ai-pack/
   overrides/opencode/plugin.js            linked beside core's guard plugin, as brainrc-guard-acme.js
   mcp/servers.toml       MCP servers, synced after core's (see formats.md#mcp-servers-mcpserverstoml)
   tripwires.toml         patterns that must not appear in the pack (checked by validate)
+  evals/triggers.toml    skill-selection cases; evals/cases/*.toml graded run cases (evals.md)
 ```
 
 Skills, agents, commands, and MCP servers must start with the pack's `prefix`, and no name may

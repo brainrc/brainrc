@@ -186,7 +186,7 @@ then runs `apply` and relocks. This is the only command that moves a pin ([team 
 
 ## brainrc search
 
-List the packs in the pack index, or the ones whose name, id and description contain every word
+List the packs in the pack index (name, tag, tier, description), or the ones whose name, id and description contain every word
 given, ignoring case. A pack this core's pack API can't load says why ([pack index](packs/pack-index.md)).
 
 | Option | Does |
@@ -197,7 +197,8 @@ given, ignoring case. A pack this core's pack API can't load says why ([pack ind
 ## brainrc add
 
 Add a pack from the index at its release tag: fetch it into a staging clone, check its commit and
-pack API, validate it, show what changes if it is already installed, then write it to
+pack API, check an official or verified pack's signature with cosign (a community pack gets a
+warning), validate it, show what changes if it is already installed, then write it to
 `packs.local.toml` and apply ([pack index](packs/pack-index.md#what-add-does)).
 
 | Option | Does |
@@ -205,6 +206,7 @@ pack API, validate it, show what changes if it is already installed, then write 
 | `PACK` | the pack's name or id in the index |
 | `--index WHERE` | the index, as for `search` |
 | `--yes`, `-y` | move an installed pack without asking, and accept new permissions, as for `apply` |
+| `--no-verify` | add an official or verified pack whose signature can't be checked (no cosign, or no bundle in the index), with a warning; a check that runs and fails still stops it ([tiers](packs/pack-index.md#tiers-and-signatures)) |
 
 ## brainrc install
 

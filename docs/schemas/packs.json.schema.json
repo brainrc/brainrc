@@ -63,6 +63,25 @@
         "requires_api": {
           "type": "string",
           "minLength": 1
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "official",
+            "verified",
+            "community"
+          ],
+          "description": "Who stands behind the pack. Official and verified packs are Sigstore-signed and `add` checks the signature; community packs get a warning. Default: community."
+        },
+        "signer": {
+          "type": "string",
+          "pattern": "^https://github\\.com/[^/\\s]+/[^/\\s]+/\\.github/workflows/[^/@\\s]+\\.ya?ml$",
+          "description": "A verified pack's signing workflow in its own repo, without a ref; `add` checks it signed at refs/tags/<tag>."
+        },
+        "bundle": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Sigstore bundle of the pack's signed statement, as a path inside the index repo."
         }
       }
     }

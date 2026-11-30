@@ -58,3 +58,43 @@ Draft PR #401 (base `main`). `validate` and the full suite passed before the pus
   fetched at its default branch, not pinned (its entries pin tags and commits).
 - Plan: `brainrc/index.py` (new), `cli.py` (`search`, `add`, `cmd_add`), schema, docs
   (`docs/packs/pack-index.md`, commands, schemas, use-a-pack, mkdocs nav), `tests/test_index.py`.
+
+## review · gh:187 · changes requested, then fixed
+brainrc-code-reviewer: CRITICAL undo ran after apply had written (links, lock); HIGH local edits
+in the clone were deleted; MEDIUM install and undo weren't safe against a failed rename; LOW a
+disabled pack wasn't re-enabled, the validator wording, TOML-unsafe characters, a branch accepted
+as a tag, the id unchecked, the schema's doc link. All fixed with tests (apply reports whether it
+started writing; add undoes only before that).
+
+## engine · gh:187 · verified
+Draft PR #402 (base `main`). `validate` and the full suite passed before each push.
+
+## engine · gh:319 · Spec and Plan (logged under the Campaign gate)
+- Spec: entries gain `tier` (official, verified, community; default community), `signer`
+  (verified: its repo's signing workflow, no ref) and `bundle` (a Sigstore bundle's path in the
+  index repo). The index can't list an official id under another tier or call a non-official pack
+  official. What is signed is `brainrc-pack v1 / pack / commit / tree` from the staged clone.
+  `add` runs `cosign verify-blob --bundle --certificate-identity <workflow>@refs/tags/<tag>
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com`; with no cosign it
+  refuses unless `--no-verify`; a community pack gets a warning.
+- Decisions: cosign over `gh attestation verify` (no GitHub login or API call; one bundle per
+  pack fits a multi-pack repo). Bundles live in the index repo, so `add` fetches nothing more.
+  Official signer is fixed per repo: `https://github.com/brainrc/<repo>/.github/workflows/sign.yml`.
+- Plan: `brainrc/signing.py` (new), `index.py`, `cli.py`, schema, docs, `tests/test_index.py`;
+  brainrc/packs `.github/workflows/sign.yml` and its README.
+
+## review · gh:319 · changes requested, then fixed
+brainrc-code-reviewer: HIGH an official id could be added as community through the pack's own
+`pack.toml`; HIGH cosign-installer isn't pinned to a commit; MEDIUM one bad tier broke the whole
+index; `--no-verify` skipped a check that could run; missing tests. Fixed: `add` refuses an
+official `pack.toml` id under another tier; a tier that doesn't fit makes only that entry
+unaddable; `--no-verify` applies only with no cosign or no bundle; signed tiers need an `id`;
+tags are limited to `[A-Za-z0-9._+/-]`; a pack folder that is a link in git has no tree. The
+installer pin is left for the owner (its commit is in a repo this run can't read).
+
+## engine · gh:319 · verified
+Draft PR #403 (base `main`) and brainrc/packs#2 (the signing workflow).
+
+## engine · gh:320, gh:321 · blocked
+Both change brainrc/index, which this run can't reach; its first scaffold commit needs the
+owner's yes.

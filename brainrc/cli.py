@@ -465,9 +465,9 @@ def cmd_update(names: list[str] | None = None, yes: bool = False) -> int:
     return _locked(run)
 
 
-def cmd_add(wanted: str, where: str | None = None, yes: bool = False) -> int:
+def cmd_add(wanted: str, where: str | None = None, yes: bool = False, no_verify: bool = False) -> int:
     """Add a pack from the index (brainrc/index.py): fetch its tag into a staging clone, check it,
-    validate it, show what moves if it is already installed, then write packs.local.toml and
+    check its signature by tier, validate it, show what moves if it is already installed, then write packs.local.toml and
     apply. A refused or failed apply puts packs.local.toml and the old clone back."""
     def run() -> int:
         try:
@@ -476,6 +476,7 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False) -> int:
             old, locked_entry = pack_index.old_pin(entry, cfg)
             print(pack_index.describe(entry))
             staged = pack_index.stage(entry)
+            print(pack_index.check_signature(entry, staged, skip=no_verify))
         except ConfigError as e:
             print(f"ERROR {e}")
             print("\nNothing added.")
@@ -754,15 +755,19 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--index", metavar="WHERE", help=index_help)
     p = add("add", "add a pack from the pack index at its tag, validated before it is linked",
             "Fetch the pack's tag from the pack index into a staging clone, check the commit the "
-            "index records and the pack API the pack needs, validate it as `validate --pack` does "
-            "(its tests don't run), and show the commits and files that change "
+            "index records and the pack API the pack needs, check an official or verified pack's "
+            "Sigstore signature with cosign (a community pack gets a warning), validate it as "
+            "`validate --pack` does (its tests don't run), and show the commits and files that change "
             "when the pack is already installed. Then write [<name>] git, ref (the tag) and subdir "
             "to packs.local.toml and apply, which links it and records its commit in brainrc.lock. "
-            "A refused or failed apply puts both back.")
+            "An apply that stops before writing puts both back.")
     p.add_argument("pack", metavar="PACK", help="the pack's name or id in the index")
     p.add_argument("--index", metavar="WHERE", help=index_help)
     p.add_argument("--yes", "-y", action="store_true",
                    help="move an installed pack without asking, and accept the permissions it adds")
+    p.add_argument("--no-verify", action="store_true",
+                   help="add an official or verified pack whose signature can't be checked (no cosign, "
+                        "or no bundle in the index), with a warning; a failed check still stops it")
     p = add("pin-mcp", "approve the tools of the MCP servers brainrc installs; Claude Code warns when "
             "one changes", "Start each stdio MCP server that apply installs for Claude Code (or the ones "
             "named), list its tools, print what changed since they were pinned, and on your yes record "
@@ -914,7 +919,7 @@ def _dispatch(argv: list[str]) -> int:
     if cmd == "search":
         return pack_index.cmd_search(args.words, args.index)
     if cmd == "add":
-        return cmd_add(args.pack, args.index, args.yes)
+        return cmd_add(args.pack, args.index, args.yes, args.no_verify)
     if cmd == "check":
         return cmd_check(args.scope)
     if cmd == "audit":

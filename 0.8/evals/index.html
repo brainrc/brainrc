@@ -1784,7 +1784,7 @@
 ended correctly, and whether skill descriptions make a model pick the right skills. Both live in
 <code>scripts/evals.py</code> (stdlib only) and are opt-in, because a real eval needs a model run first.</p>
 <h2 id="grade-a-gatework-run">Grade a Gatework run<a class="headerlink" href="#grade-a-gatework-run" title="Permanent link">&para;</a></h2>
-<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.44/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
+<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.45/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
 run's branch checked out, then from the core checkout:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>/tmp/spec-sandbox<span class="w"> </span>evals/cases/sandbox-001.toml
 </code></pre></div>
@@ -1867,9 +1867,27 @@ python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>triggers<
 for one JSON answer for all requests. This is a proxy: it tests the descriptions, not your tool's
 own triggering, which a script can't observe. One <code>--cmd</code> run is one model call of about 2k tokens.</p>
 <h2 id="add-evals-from-a-pack">Add evals from a pack<a class="headerlink" href="#add-evals-from-a-pack" title="Permanent link">&para;</a></h2>
-<p>A pack can ship <code>evals/triggers.toml</code> (merged automatically when the pack is enabled) and
-<code>evals/cases/*.toml</code> (pass the path to <code>check</code>). Give each domain skill a request that should
-load it and a near miss that shouldn't.</p>
+<p>A pack ships two kinds of eval, both checked offline:</p>
+<div class="highlight"><pre><span></span><code>&lt;pack&gt;/evals/triggers.toml     requests that should (expect) or shouldn't (forbid) load its skills
+&lt;pack&gt;/evals/cases/*.toml      graded cases for Gatework runs on the pack's own tickets
+</code></pre></div>
+<p>Give each domain skill a request that should load it and a near miss that shouldn't. <code>--pack</code>
+scores only that pack's trigger cases (plus any <code>--file</code>), with its skills added to the prompt,
+enabled or not; an enabled pack's file is also merged into the default run:</p>
+<div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>triggers<span class="w"> </span>--pack<span class="w"> </span>examples/pack-acme<span class="w"> </span>&gt;<span class="w"> </span>prompt.txt
+python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>triggers<span class="w"> </span>--pack<span class="w"> </span>examples/pack-acme<span class="w"> </span>--answer<span class="w"> </span>reply.txt
+</code></pre></div>
+<p><code>check</code> takes a pack, a cases folder or one case file. With a pack or a folder it grades every
+case whose <code>ticket_ref</code> has a run in the project, prints <code>SKIP</code> for a case with no run, and
+exits non-zero if a case fails, a case file is broken, or no case was graded. A pack with no
+<code>evals/cases/</code> is an error:</p>
+<div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>~/src/acme-api<span class="w"> </span>examples/pack-acme
+</code></pre></div>
+<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.45/examples/pack-acme/README.md">examples/pack-acme</a> ships one graded case, <code>acme-001</code>, for a
+run on <code>ACME-1</code> that changes <code>deploy/*.yaml</code>: the run is done and verified, <code>acme-deploy</code> was
+loaded, the pack's Deliver check was listed at the Deliver gate, and the PR body says
+<code>Refs ACME-1</code>. Grading needs a finished run, so it stays local; CI runs the case against a fake
+run folder instead, with no model.</p>
 <p>The unit tests in <code>tests/test_evals.py</code> run in CI without a model: they grade fake run folders
 and score a fake model's answers.</p>
 

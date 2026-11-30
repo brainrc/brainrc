@@ -3,6 +3,8 @@ package.json that `npx github:brainrc/brainrc` installs."""
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 
 from . import config
 from .config import ConfigError
@@ -11,6 +13,27 @@ from .plan import FragmentError, render_fragment
 
 
 PLUGIN_DIR = ".claude-plugin"
+
+
+# The Claude Code plugin (Codex reads it too) ships from this folder, so an install copies the
+# manifest, the hooks and LICENSE, not the whole repo (#175). Everything in it is generated.
+CLAUDE_PLUGIN = "plugins/brainrc"
+
+
+# Manifests an older layout wrote; `plugin` deletes them and validate reports them.
+OBSOLETE = (f"{PLUGIN_DIR}/plugin.json",)
+
+
+HOOK_FILE = re.compile(r'\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([\w.-]+\.py)')
+ROOT_REF = re.compile(r'\$\{CLAUDE_PLUGIN_ROOT\}/([^\s"\'\\;|&)<>]+)')
+
+
+def _read(rel: str) -> str:
+    """A file the plugin folder ships a copy of. The hooks aren't ASCII, so always UTF-8."""
+    try:
+        return (config.REPO / rel).read_text(encoding="utf-8")
+    except OSError as e:
+        raise ConfigError(f"{rel}: can't read it for the plugin ({e.strerror or e})") from e
 
 
 CURSOR_PLUGIN_DIR = ".cursor-plugin"  # Cursor reportedly falls back to .claude-plugin/, whose hooks it rejects
@@ -42,18 +65,27 @@ def npm_package(version: str) -> dict:
 def plugin_manifests() -> dict[str, str]:
     """The plugin manifests for core, built from the repo: Claude Code's plugin and marketplace
     (Codex reads them too), Cursor's plugin, Antigravity's root plugin.json, and package.json for
-    `npx github:brainrc/brainrc` (#278). The repo root is the plugin. Core ships no skills or
-    agents: Gatework's are in its own repo and plugin."""
+    `npx github:brainrc/brainrc` (#278). Claude Code's plugin is CLAUDE_PLUGIN, with a copy of each
+    hook its manifest runs; the marketplace stays at the root. Core ships no skills or agents:
+    Gatework's are in its own repo and plugin."""
     version = ".".join(map(str, core_version()))
-    hooks_dir = "${CLAUDE_PLUGIN_ROOT}/overrides/claude/hooks"
+    hooks_dir = "${CLAUDE_PLUGIN_ROOT}/hooks"
     hooks = render_fragment(config.REPO / "overrides" / "claude" / "settings.fragment.json", hooks_dir)["hooks"]
     plugin = {"name": PLUGIN_NAME, "version": version, "description": PLUGIN_DESCRIPTION,
               "author": PLUGIN_AUTHOR, "license": "MIT", "hooks": hooks}
     market = {"name": PLUGIN_NAME, "owner": PLUGIN_AUTHOR, "description": PLUGIN_DESCRIPTION,
-              "plugins": [{"name": PLUGIN_NAME, "source": ".", "description": PLUGIN_DESCRIPTION,
+              "plugins": [{"name": PLUGIN_NAME, "source": f"./{CLAUDE_PLUGIN}", "description": PLUGIN_DESCRIPTION,
                            "version": version}]}
-    manifests = {f"{PLUGIN_DIR}/{name}": json.dumps(data, indent=2) + "\n"
-                 for name, data in (("plugin.json", plugin), ("marketplace.json", market))}
+    manifests = {f"{PLUGIN_DIR}/marketplace.json": json.dumps(market, indent=2) + "\n",
+                 f"{CLAUDE_PLUGIN}/{PLUGIN_DIR}/plugin.json": json.dumps(plugin, indent=2) + "\n"}
+    commands = json.dumps(hooks)
+    for name in sorted(set(HOOK_FILE.findall(commands))):
+        manifests[f"{CLAUDE_PLUGIN}/hooks/{name}"] = _read(f"overrides/claude/hooks/{name}")
+    for ref in sorted(set(ROOT_REF.findall(commands))):  # a file the plugin doesn't ship turns its hook off
+        if f"{CLAUDE_PLUGIN}/{ref}" not in manifests:
+            raise ConfigError(f"overrides/claude/settings.fragment.json: the plugin ships only "
+                              f"{{{{hooks_dir}}}}/<name>.py files, not `{ref}`")
+    manifests[f"{CLAUDE_PLUGIN}/LICENSE"] = _read("LICENSE")
     cursor_hooks = render_fragment(config.REPO / "overrides" / "cursor" / "settings.fragment.json",
                                    "${CURSOR_PLUGIN_ROOT}/overrides/cursor/hooks")
     cursor = {"name": PLUGIN_NAME, "version": version, "description": PLUGIN_DESCRIPTION,
@@ -70,6 +102,22 @@ def plugin_manifests() -> dict[str, str]:
     return manifests
 
 
+def _stray(manifests: dict[str, str]) -> list[str]:
+    """Files in the plugin folder that `plugin` didn't write, leaving out what git ignores
+    (__pycache__, .DS_Store): a GitHub install clones the folder, so only tracked files reach it."""
+    folder = config.REPO / CLAUDE_PLUGIN
+    if not folder.is_dir():
+        return []
+    try:
+        listed = subprocess.run(["git", "-C", str(config.REPO), "ls-files", "-co", "--exclude-standard", "-z",
+                                 "--", CLAUDE_PLUGIN], capture_output=True, text=True, check=True).stdout
+        files = [rel for rel in listed.split("\0") if rel]
+    except (OSError, subprocess.CalledProcessError):  # not a git checkout: every file counts
+        files = [p.relative_to(config.REPO).as_posix() for p in folder.rglob("*") if p.is_file()
+                 and "__pycache__" not in p.parts and p.name != ".DS_Store"]
+    return sorted(rel for rel in files if rel not in manifests and (config.REPO / rel).is_file())
+
+
 def check_plugin() -> list[str]:
     """Only where the repo publishes a plugin (has .claude-plugin/), as core does."""
     if not (config.REPO / PLUGIN_DIR).is_dir():
@@ -78,15 +126,20 @@ def check_plugin() -> list[str]:
         manifests = plugin_manifests()
     except FragmentError:
         return []  # validate reports the fragment itself
-    errors = []
+    except ConfigError as e:
+        return [str(e)]
+    errors = [f"{rel}: no longer generated (the plugin is {CLAUDE_PLUGIN}/); run `python3 scripts/brainrc.py plugin`"
+              for rel in OBSOLETE if (config.REPO / rel).exists()]
+    errors += [f"{rel}: not generated, so an install would ship it; run `python3 scripts/brainrc.py plugin`"
+               for rel in _stray(manifests)]
     if "package.json" in manifests and not (config.REPO / NPX_SHIM).is_file():
         errors.append(f"{NPX_SHIM}: missing; package.json's bin runs it for `npx github:brainrc/brainrc`")
     for rel, text in manifests.items():
         path = config.REPO / rel
         if not path.is_file():
             errors.append(f"{rel}: missing; run `python3 scripts/brainrc.py plugin`")
-        elif path.read_text() != text:
-            errors.append(f"{rel}: stale (VERSION, hooks, or the fragment changed); "
+        elif path.read_text(encoding="utf-8") != text:
+            errors.append(f"{rel}: stale (VERSION, a hook, LICENSE or the fragment changed); "
                           "run `python3 scripts/brainrc.py plugin`")
     return errors
 
@@ -103,12 +156,17 @@ def cmd_plugin() -> int:
         print(f"ERROR {e}")
         return 1
     changed = False
+    for rel in (*OBSOLETE, *_stray(manifests)):  # the plugin folder is generated whole
+        if (config.REPO / rel).is_file():
+            (config.REPO / rel).unlink()
+            print(f"DELETED {rel}")
+            changed = True
     for rel, text in manifests.items():
         path = config.REPO / rel
-        if path.is_file() and path.read_text() == text:
+        if path.is_file() and path.read_text(encoding="utf-8") == text:
             continue
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(text)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
         print(f"WROTE {rel}")
         changed = True
     if not changed:

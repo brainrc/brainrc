@@ -9,7 +9,7 @@ consumer accounts on 2026-06-18; [Antigravity CLI](#antigravity-cli) replaced it
 
 | Harness | Package and install | Rules without a clone | Hooks | Agents | Packs |
 |---|---|---|---|---|---|
-| Claude Code | `.claude-plugin/` ([shipped](plugins.md#claude-code)); `/plugin install` | `SessionStart` hook output (10,000-char cap) | yes: allow, ask, deny | yes, as `<plugin>:<name>` (`gatework:brainrc-work`) | plugin `dependencies` with semver ranges |
+| Claude Code | `.claude-plugin/marketplace.json`, plugin in `plugins/brainrc/` ([shipped](plugins.md#claude-code)); `/plugin install` | `SessionStart` hook output (10,000-char cap) | yes: allow, ask, deny | yes, as `<plugin>:<name>` (`gatework:brainrc-work`) | plugin `dependencies` with semver ranges |
 | Codex | `.codex-plugin/` **or `.claude-plugin/`** (verified); `codex plugin marketplace add owner/repo` | no plugin route: `~/.codex/AGENTS.md` or config `developer_instructions` | yes: `PreToolUse`, `SessionStart` | TOML roles in config; not shippable in a plugin | separate plugin; no dependencies found |
 | Antigravity CLI | root `plugin.json` ([shipped](plugins.md#antigravity-cli), unverified); `agy plugin install <git url>` | plugin `rules/*.md` with `trigger:` frontmatter | yes: `PreToolUse` ask or deny; no known "no opinion" reply | markdown, `agents/` | separate plugin; no dependencies found |
 | OpenCode | JS plugin (npm or `~/.config/opencode/plugins/`): hooks and tools only | `instructions[]` config or `AGENTS.md` | blocks by throwing; no ask | markdown files with a different frontmatter | `plugin[]`, `instructions[]`, `skills.paths` |
@@ -40,8 +40,10 @@ here): `codex-rs/core-plugins/`, `codex-rs/hooks/`, `codex-rs/agent-roles/`.
 - Reads `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` as well as its own
   `.codex-plugin/`. **Verified** with Codex 0.161.0: `codex plugin marketplace add <repo>` and
   `codex plugin add brainrc@brainrc` install our plugin unchanged. Gatework's plugin
-  (brainrc/gatework) works the same way. The install copy **drops symlinks**
-  (`skills/brainrc-gatework/roles`), so Gatework falls back to `../../agents/`.
+  (brainrc/gatework) works the same way. Since #175 core's marketplace points at `plugins/brainrc/`,
+  so an install copies only the hooks: that Codex follows a subfolder source is **unconfirmed**.
+  The install copy **drops symlinks** (`skills/brainrc-gatework/roles`), so Gatework falls back to
+  `../../agents/`.
 - Skills come from the manifest's `skills` field when it has one, and only from there, so Gatework's names
   `./skills/` as one string, the form Codex's docs give. Core's own plugin has no skills.
 - Skills: native, `~/.agents/skills` (`~/.codex/skills` deprecated). Custom prompts are deprecated
@@ -116,7 +118,8 @@ community [`cursor-hooks`](https://www.npmjs.com/package/cursor-hooks) package.
 
 ## What this means
 
-1. **One generated `.claude-plugin/` serves Claude Code and Codex; Cursor gets `.cursor-plugin/`.**
+1. **One generated Claude plugin (`.claude-plugin/` marketplace, `plugins/brainrc/`) serves Claude Code
+   and Codex; Cursor gets `.cursor-plugin/`.**
    Antigravity needs a root `plugin.json`; OpenCode needs a config dir plus a JS hook plugin.
 2. **Commands should become skills**, or be generated per harness: Codex skips `$ARGUMENTS`
    commands and Antigravity has no commands.

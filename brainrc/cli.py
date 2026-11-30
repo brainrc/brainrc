@@ -839,7 +839,7 @@ def _parser() -> argparse.ArgumentParser:
             "BRAINRC_HOME, then apply; refuses a non-empty target")
     p.add_argument("--dry-run", action="store_true", help="only print the move")
     add("tokens", "estimate the context cost of every skill, agent and command")
-    add("plugin", "write the plugin manifests (.claude-plugin/, plugin.json)", hidden=True)
+    add("plugin", "write the plugin manifests and plugins/brainrc/", hidden=True)
     p = add("capabilities", "print the capability matrix from harnesses.toml", hidden=True)
     p.add_argument("--write", action="store_true", help=f"rewrite its table in {capabilities.PAGE}")
     p = add("release", "fold changelog.d/ into CHANGELOG.md, bump VERSION, rewrite the manifests",

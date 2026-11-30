@@ -1,6 +1,6 @@
 {
   "name": "brainrc",
-  "version": "0.8.41",
+  "version": "0.8.45",
   "description": "Guard hooks for AI coding harnesses. Gatework, the spec-driven skills and agents, is its own plugin: brainrc/gatework.",
   "author": {
     "name": "brainrc contributors"
@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/overrides/claude/hooks/guard_outward.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
+            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/hooks/guard_outward.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
             "timeout": 5
           }
         ]
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/overrides/claude/hooks/guard_secrets.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
+            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/hooks/guard_secrets.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
             "timeout": 5
           }
         ]
@@ -35,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/overrides/claude/hooks/check_mcp_pins.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
+            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/hooks/check_mcp_pins.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
             "timeout": 10
           }
         ]

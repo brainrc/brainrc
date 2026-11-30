@@ -12,6 +12,18 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.47 (2026-11-30)
+
+- Pack tiers and signatures: each pack index entry has a `tier` (`official`, `verified` or
+  `community`). `brainrc add` checks an official or verified pack's keyless Sigstore signature with
+  `cosign verify-blob`, against the signing workflow at the release tag and GitHub Actions' OIDC
+  issuer; without cosign or a bundle it refuses unless you pass `--no-verify`, and a check that
+  fails always stops it. An entry whose tier doesn't fit the pack can't be added, and `add` refuses
+  a pack whose `pack.toml` claims an official id the index doesn't list as official. Community
+  packs get a warning,
+  and `search` shows each pack's tier. The signed statement and identities are in
+  `docs/packs/pack-index.md#tiers-and-signatures` (#319).
+
 ## 0.8.46 (2026-11-30)
 
 - `brainrc search` and `brainrc add <pack>` read `packs.json` from the pack index (brainrc/index by

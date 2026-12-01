@@ -29,3 +29,8 @@ Draft PR #404 on `claude/project-thread-jkf2nq`.
 `brainrc audit-facts` in `brainrc/audit_facts.py`, `[[claims]]` in pack.toml, pack API 1.2. See
 `dev/specs/154-audit-facts/`. Its branch, `-154`, starts from #153's; merge #153 first, then
 merge `main` into `-154`.
+
+## review · gh:153
+- 2026-12-01: review of #404 found `test_template_is_valid_without_warnings` ran on the real clock, so
+  it would fail from 2027-03-01. It now pins the clock to the template's `verified` date. The whole
+  suite passes with validate's clock set a year on.

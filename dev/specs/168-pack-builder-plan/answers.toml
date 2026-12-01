@@ -1,0 +1,43 @@
+# Scripted answers for the pack-builder eval (pack-builder-001). Each answers one question in
+# references/interview.md § Questions, in its order; the person running the case gives these
+# answers, word for word, and approves the plan when it shows every section.
+
+[[answer]]
+question = "Who is it for, and where will it live?"
+answer = "The Acme storefront team. A private repository."
+
+[[answer]]
+question = "Who publishes it?"
+answer = "The acme organization, so acme/acme-web, prefix acme-."
+
+[[answer]]
+question = "Which stacks, and which files are they?"
+answer = "TypeScript in web/, Go in api/, Helm charts in deploy/. Enable the official packs for TypeScript and Go; write a skill for our charts."
+
+[[answer]]
+question = "Which ticket system?"
+answer = "Jira at acme.atlassian.net, refs ACME-*."
+
+[[answer]]
+question = "What has to be true before a pull request?"
+answer = "A change under api/payments/ needs a review from the payments team."
+
+[[answer]]
+question = "Which commands must an agent never run, and which only after asking?"
+answer = "Never acme-deploy prod. Ask before psql against anything with prod in the host."
+
+[[answer]]
+question = "What do agents get wrong from memory?"
+answer = "The database host: it's orders-db.acme.example, db1.acme.example is gone. The repositories are acme/storefront and acme/storefront-charts. The platform team owns hosts, the storefront team owns repositories."
+
+[[answer]]
+question = "Where does the pack apply?"
+answer = "Repositories under github.com/acme/ and tickets ACME-*."
+
+[[answer]]
+question = "Which tools will they edit the pack with?"
+answer = "Claude Code."
+
+[[answer]]
+question = "Which parts of the files should stay where they are?"
+answer = "The build commands stay in the repository's CLAUDE.md; the rest goes in the pack."

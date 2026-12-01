@@ -43,6 +43,13 @@
       "type": "integer",
       "minimum": 1
     },
+    "claims": {
+      "description": "[[claims]] extractors for brainrc audit-facts: a name, a pattern and a read-only check command run with {claim} filled in; validate never runs one (docs/packs.md#auditing-facts).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/claim"
+      }
+    },
     "validator": {
       "description": "A Python module in the pack that checks what only it understands (docs/packs.md#validator-plugins).",
       "type": "string",
@@ -69,6 +76,61 @@
     }
   },
   "$defs": {
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "pattern",
+        "check"
+      ],
+      "properties": {
+        "name": {
+          "description": "What the claims are, shown in the report (repository, host).",
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "description": "A Python regular expression; its group 1, or the whole match, is the claim.",
+          "type": "string",
+          "minLength": 1
+        },
+        "check": {
+          "description": "A read-only lookup, one word per item, never run through a shell: gh api, git ls-remote, curl, wget --spider, host, dig, nslookup or getent hosts (docs/packs.md#auditing-facts); {claim} is replaced. Exit 0 means TRUE.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "paths": {
+          "description": "Globs for the files to read, from the pack's root; default: its dated facts references.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "false_exit": {
+          "description": "Exit codes that mean FALSE; default: [1]. Any other non-zero exit is UNVERIFIED.",
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "false_output": {
+          "description": "A Python regular expression the check's output must match too for an exit in false_exit to mean FALSE (HTTP 404, not a 403); otherwise the claim is UNVERIFIED.",
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout": {
+          "description": "Seconds a check may take before its claim is UNVERIFIED; default: 30.",
+          "type": "number",
+          "minimum": 1
+        }
+      }
+    },
     "scope": {
       "type": "object",
       "additionalProperties": false,

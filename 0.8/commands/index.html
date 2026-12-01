@@ -1545,6 +1545,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-audit-facts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc audit-facts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-scope" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2151,6 +2162,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-audit-facts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc audit-facts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-scope" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2258,7 +2280,7 @@ there is.</p>
 <a href="#brainrc-new-skill">new skill</a> · <a href="#brainrc-new-agent">new agent</a> · <a href="#brainrc-new-rule">new rule</a> ·
 <a href="#brainrc-new-command">new command</a> ·
 <strong>Install</strong>: <a href="#brainrc-status">status</a> · <a href="#brainrc-apply">apply</a> · <a href="#brainrc-update">update</a> · <a href="#brainrc-search">search</a> · <a href="#brainrc-add">add</a> · <a href="#brainrc-install">install</a> · <a href="#brainrc-uninstall">uninstall</a> ·
-<strong>Check</strong>: <a href="#brainrc-check">check</a> · <a href="#brainrc-audit">audit</a> · <a href="#brainrc-scope">scope</a> · <a href="#brainrc-doctor">doctor</a> · <a href="#brainrc-validate">validate</a> · <a href="#brainrc-tokens">tokens</a> ·
+<strong>Check</strong>: <a href="#brainrc-check">check</a> · <a href="#brainrc-audit">audit</a> · <a href="#brainrc-audit-facts">audit-facts</a> · <a href="#brainrc-scope">scope</a> · <a href="#brainrc-doctor">doctor</a> · <a href="#brainrc-validate">validate</a> · <a href="#brainrc-tokens">tokens</a> ·
 <strong>Other</strong>: <a href="#brainrc-pin-mcp">pin-mcp</a> · <a href="#brainrc-migrate">migrate</a></p>
 <h2 id="brainrc-init">brainrc init<a class="headerlink" href="#brainrc-init" title="Permanent link">&para;</a></h2>
 <p>First run: pick the tools to manage, adopt your existing instruction files, and choose how much
@@ -2792,6 +2814,37 @@ each MCP server's pinned tools. No network, writes nothing (<a href="../guardrai
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>--json</code></td>
+<td>print it as JSON</td>
+</tr>
+</tbody>
+</table>
+<h2 id="brainrc-audit-facts">brainrc audit-facts<a class="headerlink" href="#brainrc-audit-facts" title="Permanent link">&para;</a></h2>
+<p>Check the claims in packs' facts: each <code>[[claims]]</code> extractor in <code>pack.toml</code> names a pattern and a
+read-only check command, and the audit sorts the claims it finds into TRUE, FALSE and UNVERIFIED
+(<a href="../packs/#auditing-facts">auditing facts</a>). It runs only when you run it: a check must be a
+read-only lookup (<code>gh api</code>, <code>git ls-remote</code>, <code>curl</code>, <code>wget --spider</code>, <code>host</code>, <code>dig</code>, <code>nslookup</code>,
+<code>getent</code>), runs from an empty folder and never through a shell, and one the guard would ask about
+is refused.
+It checks the enabled packs you trust (a default pack, or <code>run_validator = true</code>), or <code>--pack</code>.
+Exits 1 when a claim is FALSE.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--pack PATH</code></td>
+<td>audit this pack instead of the enabled ones</td>
+</tr>
+<tr>
+<td><code>--list</code></td>
+<td>list the claims and their commands without running any</td>
+</tr>
 <tr>
 <td><code>--json</code></td>
 <td>print it as JSON</td>

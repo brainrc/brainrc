@@ -12,6 +12,14 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.48 (2026-12-01)
+
+- **[pack contract]** Facts, built in (#153): a pack's facts skill keeps a thin `SKILL.md` and one
+  reference per topic, each with `verified: YYYY-MM-DD` and `owner:` frontmatter. `validate` warns,
+  never fails, when a dated fact is older than the pack's new `max_fact_age_days` (default 90); a
+  `verified` that isn't a date fails. Pack API 1.1 adds both, so `^1` pins keep working.
+  `brainrc new pack` writes the dated layout, and `examples/pack-acme` has an `acme-facts` skill.
+
 ## 0.8.47 (2026-11-30)
 
 - Pack tiers and signatures: each pack index entry has a `tier` (`official`, `verified` or

@@ -96,7 +96,7 @@
           "minLength": 1
         },
         "check": {
-          "description": "The command, one word per item, never run through a shell; {claim} is replaced, and a first word of {python} is the Python running brainrc. Exit 0 means TRUE.",
+          "description": "A read-only lookup, one word per item, never run through a shell: gh api, git ls-remote, curl, wget --spider, host, dig, nslookup or getent hosts (docs/packs.md#auditing-facts); {claim} is replaced. Exit 0 means TRUE.",
           "type": "array",
           "minItems": 1,
           "items": {

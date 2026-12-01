@@ -9,7 +9,7 @@
     "kind commands",
     "kind skills",
     "layout agents/<prefix>*.md: frontmatter name (= file stem), description; optional model, tools",
-    "layout claims: [[claims]] check words get {claim}, a first word {python} is brainrc's Python; exit 0 TRUE, false_exit (and false_output) FALSE",
+    "layout claims: [[claims]] check is a read-only lookup (gh api, git ls-remote, curl, wget --spider, host, dig, nslookup, getent) with {claim}; names unique; exit 0 TRUE, false_exit (and false_output) FALSE",
     "layout commands/<prefix>*.md: frontmatter description",
     "layout extensions.md: rendered from [extensions.*] and validator render_extensions",
     "layout mcp/servers.toml",

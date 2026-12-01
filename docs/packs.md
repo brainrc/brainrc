@@ -522,20 +522,39 @@ false_output = "HTTP 404"                           # optional: FALSE only when 
 ```
 
 The audit reads the pack's dated references (or the files its `paths` globs name), and runs each
-check once per claim from the pack's root, never through a shell; a first word of `{python}` is
-the Python running brainrc. Exit 0 is **TRUE**; an exit in `false_exit` (default `[1]`) is
-**FALSE**, if the output matches `false_output` when it is set; anything else (another exit, a
-timeout of `timeout` seconds, default 30, or a missing program) is **UNVERIFIED**. The report
-names each claim's file, line, `verified` date and owner; `--json` prints it as JSON, `--list`
-lists the claims and commands without running any, and a FALSE claim exits 1.
+check once per claim from an empty temporary folder, never through a shell. Exit 0 is **TRUE**; an
+exit in `false_exit` (default `[1]`) is **FALSE**, if the output matches `false_output` when it is
+set; anything else (another exit, a timeout of `timeout` seconds, default 30, or a missing program)
+is **UNVERIFIED**. The report names each claim's file, line, `verified` date and owner; `--json`
+prints it as JSON, `--list` lists the claims and commands without running any, and a FALSE claim
+exits 1.
 
-A check never writes: one that core's guard would ask about, that any pack's `[[guard.deny]]` or
-`[[guard.ask]]` matches (whatever its scope), or that runs a program that writes files (`rm`, `cp`,
-`tee`, `curl -d`, `sed -i`, ...) is refused, and its claim stays UNVERIFIED. `validate` reports
-such a check, a `pattern` that isn't a regular expression and a check without `{claim}`, without
-running anything. The audit runs checks for a pack you name with `--pack`, a default pack, or an
-enabled pack with `run_validator = true` in `packs.local.toml`; for any other, its claims are
-UNVERIFIED. [examples/pack-acme](../examples/pack-acme/pack.toml) checks its repositories and hosts.
+A check is a lookup, and nothing else runs. Its first word must name one of these programs on
+`PATH` (not a path, not a file in the pack, not a batch file), and every other word must be one
+that program reads with:
+
+| Program | Runs |
+|---|---|
+| `gh` | `gh api ENDPOINT` with GET: `--silent`, `--include`, `--paginate`, `--jq`, `--template`, `--hostname` |
+| `git` | `git ls-remote REPOSITORY [PATTERN...]` with `--heads`, `--tags`, `--refs`, `--exit-code`, `--quiet`, `--symref` |
+| `curl` | http(s) URLs with `-f`, `-s`, `-S`, `-I`, `-L`, `-4`, `-6`, `--max-time`, `--connect-timeout`, `--retry` |
+| `wget` | `--spider` on http(s) URLs, with `-q`, `-S`, `--timeout`, `--tries` |
+| `host`, `dig`, `nslookup` | a name, and optionally a server or a record type |
+| `getent` | `getent hosts NAME` (or `ahosts`) |
+
+A shell, an interpreter or a script can do anything, so none of them runs, not even the pack's
+own. On top of that list, a check core's guard would ask about, or one that any pack's
+`[[guard.deny]]` or `[[guard.ask]]` matches (whatever its scope), is refused. A refused check's
+claim stays UNVERIFIED. A pack rule sees the check's own words only, which is enough because no
+program on the list runs another command; `git ls-remote` can still start `ssh` for an ssh URL,
+under your own ssh config.
+
+`validate` reports such a check, two `[[claims]]` with one `name`, a `pattern` that isn't a
+regular expression and a check without `{claim}`, without running anything. The audit runs checks
+for a pack you name with `--pack`, a default pack, or an enabled pack with `run_validator = true`
+in `packs.local.toml`; for any other, its claims are UNVERIFIED.
+[examples/pack-acme](../examples/pack-acme/pack.toml) checks its repositories with `gh api` and its
+hosts with `host`.
 
 ## tripwires.toml
 

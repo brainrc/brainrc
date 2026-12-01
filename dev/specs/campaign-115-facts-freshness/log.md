@@ -34,3 +34,8 @@ merge `main` into `-154`.
 - 2026-12-01: review of #404 found `test_template_is_valid_without_warnings` ran on the real clock, so
   it would fail from 2027-03-01. It now pins the clock to the template's `verified` date. The whole
   suite passes with validate's clock set a year on.
+
+## review · gh:154
+- 2026-12-01: checks are now an allowlist of read-only lookups run from an empty folder (the
+  refusal list let shells and interpreters write); claim names must be unique and each claim keeps
+  its extractor; pack API 1.2 re-frozen (unreleased).

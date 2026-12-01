@@ -247,7 +247,7 @@ are folders of [brainrc/packs](https://github.com/brainrc/packs), enabled with `
 | `brainrc/node-ts` | Node and TypeScript: tsc and ESLint ([node-ts](https://github.com/brainrc/packs/tree/main/node-ts)) | [#184](https://github.com/brainrc/brainrc/issues/184) |
 | `brainrc/rust` | Rust: rustfmt, Clippy and cargo test ([rust](https://github.com/brainrc/packs/tree/main/rust)) | [#185](https://github.com/brainrc/brainrc/issues/185) |
 | `brainrc/security-baseline` | the default guard policy, secret protection and a sandbox profile ([security-baseline](https://github.com/brainrc/packs/tree/main/security-baseline)) | [#323](https://github.com/brainrc/brainrc/issues/323) |
-| `brainrc/pack-builder` | a skill that builds a pack of your own from the instruction files you have and a short interview; not a default pack ([pack-builder](https://github.com/brainrc/packs/tree/main/pack-builder)) | [#122](https://github.com/brainrc/brainrc/issues/122) |
+| `brainrc/pack-builder` | a skill that builds a pack of your own from the instruction files you have and a short interview; not a default pack ([pack-builder](https://github.com/brainrc/packs/tree/main/pack-builder)) | [#168](https://github.com/brainrc/brainrc/issues/168) |
 
 `brainrc/go`, `brainrc/terraform-aws` and `brainrc/kubernetes` hold the domain skills Gatework
 shipped up to 0.8, under the same names (#318). Gatework 0.9 no longer ships them, so enable the

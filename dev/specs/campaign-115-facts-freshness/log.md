@@ -21,3 +21,6 @@ Plan gates with it. Merging, tagging, releasing and closing issues stay with the
 Facts references (`skills/*/references/*.md` with `verified:` and `owner:`), `max_fact_age_days`
 (default 90) and the stale-fact warning in `brainrc/facts.py`, pack API 1.1. See
 `dev/specs/153-facts-pattern/`.
+- 2026-12-01: review of #404 found `test_template_is_valid_without_warnings` ran on the real clock, so
+  it would fail from 2027-03-01. It now pins the clock to the template's `verified` date. The whole
+  suite passes with validate's clock set a year on.

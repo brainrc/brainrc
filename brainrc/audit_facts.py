@@ -187,9 +187,20 @@ def claim_errors(src: Source) -> list[str]:
         if isinstance(check, list) and check and all(isinstance(w, str) for w in check):
             if not any(CLAIM in w for w in check):
                 errors.append(f"{where}: `check` never uses {CLAIM}")
-            elif reason := refusal(_argv(check, "x"), guard.rules([src])):
+            elif reason := _refused_for_every_claim(check, guard.rules([src])):
                 errors.append(f"{where}: the audit would refuse `check`: {reason}")
     return errors
+
+
+# Claims validate tries a check with: a plain word, and a URL, for a check whose claim is the whole
+# URL (curl {claim}). The run still checks each real claim's command before it runs.
+STAND_INS = ("x", "https://x.example/x")
+
+
+def _refused_for_every_claim(check: list[str], pack_rules: list[dict]) -> str | None:
+    """Why the audit would refuse `check` whatever the claim, or None if some claim gets it run."""
+    reasons = [refusal(_argv(check, claim), pack_rules) for claim in STAND_INS]
+    return None if None in reasons else reasons[0]
 
 
 def _files(src: Source, entry: dict) -> list[Path]:

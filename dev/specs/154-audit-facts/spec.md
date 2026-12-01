@@ -37,3 +37,6 @@ checked by a command. Nothing runs those checks.
   index, and validate rejects a repeated name.
 - Pack guard rules see the check's words only; documented, and the allowlist has no program that
   runs another command.
+- Re-review: validate tried each check with `x` for the claim, so `curl {claim}` with URL claims
+  failed. It now tries a URL too and reports a check only if no claim would get it run; the run
+  still checks each real claim's command first.

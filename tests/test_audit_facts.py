@@ -278,6 +278,30 @@ class ValidateTest(AcmeFixture):
                 self.assertEqual(code, 1, out)
                 self.assertIn(want, out)
 
+    def test_a_claim_that_is_the_whole_url_validates(self):
+        for check in ('["curl", "--head", "--fail", "--silent", "{claim}"]', '["wget", "--spider", "-q", "{claim}"]'):
+            with self.subTest(check=check):
+                self.declare(f'\n[[claims]]\nname = "page"\npattern = \'<(https://[^>]+)>\'\ncheck = {check}\n')
+                code, out = self.validate()
+                self.assertEqual(code, 0, out)
+                code, out = self.audit("--list")
+                self.assertIn("acme: 0 claims", out)
+                (self.pack / "README.md").write_text("Docs: <https://docs.acme.example.net>.\n")
+                self.declare(f'\n[[claims]]\nname = "page"\npattern = \'<(https://[^>]+)>\'\ncheck = {check}\n'
+                             'paths = ["README.md"]\n')
+                code, out = self.audit("--list")
+                self.assertIn("page `https://docs.acme.example.net` at README.md:1", out)
+
+    def test_the_run_still_refuses_a_claim_that_isnt_a_url(self):
+        for check in ('["curl", "--head", "--fail", "--silent", "{claim}"]', '["wget", "--spider", "-q", "{claim}"]'):
+            with self.subTest(check=check):
+                self.declare(f'\n[[claims]]\nname = "page"\npattern = \'`(acme/api)`\'\ncheck = {check}\n')
+                self.assertEqual(self.validate()[0], 0)  # some claim would run it
+                code, out = self.audit()
+                self.assertEqual(code, 0, out)
+                self.assertIn("UNVERIFIED page `acme/api`", out)
+                self.assertIn("reads http(s) URLs only", out)
+
     def test_the_acme_example_validates(self):
         code, out = quiet(brainrc.cmd_validate, str(ACME))
         self.assertEqual(code, 0, out)

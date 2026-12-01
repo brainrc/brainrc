@@ -39,3 +39,5 @@ merge `main` into `-154`.
 - 2026-12-01: checks are now an allowlist of read-only lookups run from an empty folder (the
   refusal list let shells and interpreters write); claim names must be unique and each claim keeps
   its extractor; pack API 1.2 re-frozen (unreleased).
+- 2026-12-01: re-review of #405: validate refused `curl {claim}` and `wget --spider {claim}` when
+  the claim is the URL; it now also tries a URL-shaped stand-in. The run stays strict.

@@ -1862,8 +1862,9 @@ of brainrc and out of public repositories, in a private pack every colleague tur
 for <code>ACME-*</code> refs. Use <code>--ticket github</code> for GitHub issues, or leave it out. Push the folder to a
 private repository; its CI workflow checks it on every push (<a href="../validate-in-ci/">validate in CI</a>).</p>
 <h2 id="2-fill-in-the-facts-not-the-rules">2. Fill in the facts, not the rules<a class="headerlink" href="#2-fill-in-the-facts-not-the-rules" title="Permanent link">&para;</a></h2>
-<p>Put hosts, repositories, tools and teams in <code>skills/acme-facts/SKILL.md</code>. It loads only when a
-task needs it. Keep <code>rules/</code> for the few things every session must follow, written as a narrower
+<p>Put hosts, repositories, tools and teams in <code>skills/acme-facts/references/</code>, one topic per file,
+each with the day it was <code>verified</code> and its <code>owner</code> (<a href="../#facts">facts</a>). The skill loads
+only when a task needs it. Keep <code>rules/</code> for the few things every session must follow, written as a narrower
 case of brainrc's rules ("in Acme repos, also ..."): rules load into every session on every
 machine with the pack (<a href="../#rules">rules</a>, <a href="../#context-cost">context cost</a>).</p>
 <h2 id="3-add-what-your-team-checks-before-a-pr">3. Add what your team checks before a PR<a class="headerlink" href="#3-add-what-your-team-checks-before-a-pr" title="Permanent link">&para;</a></h2>
@@ -1874,8 +1875,8 @@ machine with the pack (<a href="../#rules">rules</a>, <a href="../#context-cost"
 <span class="n">deliver_checks</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"Deploy plan reviewed by the owning team"</span><span class="p">]</span>
 </code></pre></div>
 <h2 id="4-stop-stale-facts-coming-back">4. Stop stale facts coming back<a class="headerlink" href="#4-stop-stale-facts-coming-back" title="Permanent link">&para;</a></h2>
-<p>When a tool is retired or a host renamed, change the facts skill and add a tripwire for the old
-name, so <code>validate</code> fails if anyone writes it again (<a href="../#tripwirestoml">tripwires</a>):</p>
+<p>When a tool is retired or a host renamed, change the facts skill, move its <code>verified</code> date, and add
+a tripwire for the old name, so <code>validate</code> fails if anyone writes it again (<a href="../#tripwirestoml">tripwires</a>):</p>
 <div class="highlight"><pre><span></span><code><span class="k">[[tripwire]]</span>
 <span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"retired-deploy-tool"</span>
 <span class="n">pattern</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'(?i)\bshipit\b'</span>

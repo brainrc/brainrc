@@ -38,6 +38,11 @@
       "type": "number",
       "minimum": 0
     },
+    "max_fact_age_days": {
+      "description": "Days a facts reference stays fresh after its `verified` date, past which validate warns; default: 90 (docs/packs.md#facts).",
+      "type": "integer",
+      "minimum": 1
+    },
     "validator": {
       "description": "A Python module in the pack that checks what only it understands (docs/packs.md#validator-plugins).",
       "type": "string",

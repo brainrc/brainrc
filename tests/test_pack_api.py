@@ -56,7 +56,7 @@ class FrozenContractTest(unittest.TestCase):
         with mock.patch.object(packapi, "LAYOUT", (*packapi.LAYOUT, "hooks.toml")):
             problems = packapi.check()
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("the pack contract changed but PACK_API is still 1.0", problems[0])
+        self.assertIn(f"the pack contract changed but PACK_API is still {packapi.PACK_API}", problems[0])
         self.assertIn("added ['layout hooks.toml']", problems[0])
         self.assertIn("python3 scripts/pack_api.py --write", problems[0])
 
@@ -135,7 +135,7 @@ class RequiresApiTest(TempRepoCase):
         self.pin('requires_api = "^2"')
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 1)
-        self.assertIn("acme:pack.toml: requires_api `^2` is not satisfied by pack API 1.0", out)
+        self.assertIn(f"acme:pack.toml: requires_api `^2` is not satisfied by pack API {packapi.PACK_API}", out)
 
     def test_a_malformed_pin_fails(self):
         self.pin('requires_api = "one"')

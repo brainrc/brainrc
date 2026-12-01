@@ -1,11 +1,14 @@
 """The pack template (gh:151): examples/pack-template is `new pack` output, and it validates."""
 
+import datetime
 import importlib.util
+import re
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_brainrc import REPO, TempRepoCase, brainrc, quiet  # noqa: E402
@@ -59,7 +62,11 @@ class ValidTest(TempRepoCase):
         shutil.copy2(REPO / "CHANGELOG.md", self.repo / "CHANGELOG.md")
 
     def test_template_is_valid_without_warnings(self):
-        code, out = quiet(brainrc.cmd_validate, str(TEMPLATE))
+        # on the day its facts were verified, as `new pack` would date them: later they warn
+        hosts = TEMPLATE / "skills/mypack-facts/references/hosts.md"
+        verified = datetime.date.fromisoformat(re.search(r"^verified: (\S+)$", hosts.read_text(), re.M)[1])
+        with mock.patch.object(brainrc.facts, "today", return_value=verified):
+            code, out = quiet(brainrc.cmd_validate, str(TEMPLATE))
         self.assertEqual(code, 0, out)
         self.assertNotIn("WARN", out)
         self.assertIn("(packs: gatework, mypack)", out)

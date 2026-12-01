@@ -1,0 +1,26 @@
+# Campaign gh:115 · facts and freshness (E13)
+
+## 2026-11-30T14:15:00Z · engine · Campaign gate · dry run
+`/brainrc-work --campaign gh:115 --shape ordered --dry-run`, worked by hand: the skill ships in
+brainrc/gatework, which isn't installed in the build environment.
+
+- Members, both open on GitHub at the start: #153 (the facts pattern), then #154 (`brainrc
+  audit-facts`). No dependency links (`dependency_source: none`); the order is the epic's, and
+  the epic says the audit reads the `verified` dates #153 adds.
+- Shape: `ordered`, as the epic body names. No other campaign or PR was open on `main` (6c7fea3,
+  v0.8.47).
+- Delivery: stacked branches, each draft PR against `main` (`claude/project-thread-jkf2nq` for
+  #153, `-154` for #154), merged in order with `main` merged into #154's branch first.
+
+## engine · Campaign gate · approved
+The coordinator's brief passes on the maintainer's decision, "Run E13 first", with the plan:
+#153 then #154, draft PRs only. Recorded as approved on that basis, and the children's Spec and
+Plan gates with it. Merging, tagging, releasing and closing issues stay with the maintainer.
+
+## engine · gh:153 · built
+Facts references (`skills/*/references/*.md` with `verified:` and `owner:`), `max_fact_age_days`
+(default 90) and the stale-fact warning in `brainrc/facts.py`, pack API 1.1. See
+`dev/specs/153-facts-pattern/`.
+- 2026-12-01: review of #404 found `test_template_is_valid_without_warnings` ran on the real clock, so
+  it would fail from 2027-03-01. It now pins the clock to the template's `verified` date. The whole
+  suite passes with validate's clock set a year on.

@@ -10,6 +10,7 @@ template itself, so a patch release doesn't make it stale. --write rewrites it a
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib
 import re
 import sys
@@ -19,6 +20,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
+from brainrc import newpack  # noqa: E402
 from brainrc.newpack import Answers, spec_for  # noqa: E402
 from brainrc.scaffold import render_pack  # noqa: E402
 
@@ -27,6 +29,7 @@ sources = importlib.import_module("brainrc.sources")  # the package also has a s
 TEMPLATE = REPO / "examples" / "pack-template"
 NAME = "mypack"
 PIN = re.compile(r"^\s*rev: v(\d+)\.(\d+)\.(\d+)\s*$", re.M)
+VERIFIED = re.compile(r"^verified: (\d{4}-\d{2}-\d{2})$", re.M)
 INTRO = """\
 # mypack
 
@@ -47,9 +50,11 @@ Or skip the template: `brainrc new pack acme` writes the same files with your na
 """
 
 
-def files(version: tuple[int, ...]) -> dict[str, str]:
-    """The template's files at a brainrc version: what `new pack` writes, with INTRO on top."""
-    with mock.patch.object(sources, "core_version", return_value=version):
+def files(version: tuple[int, ...], day: datetime.date | None = None) -> dict[str, str]:
+    """The template's files at a brainrc version: what `new pack` writes, with INTRO on top. Its
+    facts are dated `day` (default: today)."""
+    with mock.patch.object(sources, "core_version", return_value=version), \
+            mock.patch.object(newpack, "today", return_value=day or newpack.today()):
         out = render_pack(spec_for(Answers(NAME, harnesses=["claude", "gemini"])))
     readme = out["README.md"]
     assert readme.startswith(f"# {NAME}\n\n"), "README.md starts with the pack's name"
@@ -63,6 +68,16 @@ def pinned(template: Path = TEMPLATE) -> tuple[int, ...] | None:
     return tuple(map(int, m.groups())) if m else None
 
 
+def verified(template: Path = TEMPLATE) -> datetime.date | None:
+    """The day the template's facts say they were verified, so a new day doesn't make it stale."""
+    refs = template / "skills" / f"{NAME}-facts" / "references"
+    for path in sorted(refs.glob("*.md")) if refs.is_dir() else []:
+        m = VERIFIED.search(path.read_text(encoding="utf-8"))
+        if m:
+            return datetime.date.fromisoformat(m[1])
+    return None
+
+
 def on_disk(template: Path = TEMPLATE) -> dict[str, str]:
     return {p.relative_to(template).as_posix(): p.read_text(encoding="utf-8")
             for p in sorted(template.rglob("*")) if p.is_file() and "__pycache__" not in p.parts}
@@ -73,7 +88,7 @@ def differences(template: Path = TEMPLATE) -> list[str]:
     version = pinned(template)
     if version is None:
         return [f"{template.name}/.pre-commit-config.yaml: no `rev: vX.Y.Z` line"]
-    want, have = files(version), on_disk(template)
+    want, have = files(version, verified(template)), on_disk(template)
     out = [f"missing {rel}" for rel in want if rel not in have]
     out += [f"extra {rel}" for rel in have if rel not in want]
     out += [f"differs {rel}" for rel in want if rel in have and have[rel] != want[rel]]

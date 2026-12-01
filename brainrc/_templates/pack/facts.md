@@ -1,21 +1,13 @@
 # {{facts}}
 
-Facts about {{name}} that an agent would otherwise guess. One line each; link to the source of
-truth instead of copying it, and never a secret. When a fact goes stale, replace it here and add
-a tripwire for the old one in `tripwires.toml`.
+Facts beat memory: read the reference for the topic, even when you think you know the answer, and
+quote what it says. Each reference names its `owner` and the day it was last `verified`.
 
-## Repositories
+| Topic | Read |
+|---|---|
+| Repositories | [references/repositories.md](references/repositories.md) |
+| Hosts and environments | [references/hosts.md](references/hosts.md) |
+| Tools | [references/tools.md](references/tools.md) |
+| Teams and contacts | [references/teams.md](references/teams.md) |
 
-- None yet.
-
-## Hosts and environments
-
-- None yet.
-
-## Tools
-
-- None yet.
-
-## Teams and contacts
-
-- None yet.
+If a fact is wrong, say so, and tell its owner; don't work around it.

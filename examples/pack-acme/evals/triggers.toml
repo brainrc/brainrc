@@ -9,3 +9,12 @@ expect = ["acme-deploy"]
 prompt = "Fix the typo in the Acme API's README."
 expect = []
 forbid = ["acme-deploy"]
+
+[[case]]
+prompt = "Which host is Acme's staging environment on?"
+expect = ["acme-facts"]
+
+[[case]]
+prompt = "Explain what a staging environment is for."
+expect = []
+forbid = ["acme-facts"]

@@ -12,6 +12,18 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.49 (2026-12-01)
+
+- **[pack contract]** `brainrc audit-facts` (#154) checks the claims in a pack's dated facts, on
+  demand. A pack declares `[[claims]]` extractors in `pack.toml` (a pattern and a read-only lookup
+  with `{claim}`); the audit runs each check once, from an empty folder and never through a shell,
+  and sorts the claims into TRUE, FALSE and UNVERIFIED, with `--json` and `--list`. A check must be
+  a lookup on a short list (`gh api` GET, `git ls-remote`, `curl` and `wget --spider` on http(s)
+  URLs, `host`, `dig`, `nslookup`, `getent hosts`); shells, interpreters and scripts never run,
+  and the guard and pack guard rules hold on top. `validate` checks the declarations, including
+  that claim names are unique, and never runs one. Pack API 1.2 adds `[[claims]]`;
+  `examples/pack-acme` declares two.
+
 ## 0.8.48 (2026-12-01)
 
 - **[pack contract]** Facts, built in (#153): a pack's facts skill keeps a thin `SKILL.md` and one

@@ -121,6 +121,7 @@ Generated from [`pack.toml.schema.json`](schemas/pack.toml.schema.json) by
 | `requires_core` | string | Deprecated: pin requires_api instead. Core versions the pack works with, e.g. ">=0.8, &lt;0.9"; ignored when requires_api is set ([compatibility](#compatibility)). |
 | `max_always_tokens` | number | Budget for the tokens the pack loads into every session: rules plus descriptions ([context cost](#context-cost)). |
 | `max_fact_age_days` | integer | Days a facts reference stays fresh after its `verified` date, past which validate warns; default: 90 ([facts](#facts)). |
+| `claims` | array of anys | [[claims]] extractors for brainrc audit-facts: a name, a pattern and a read-only check command run with {claim} filled in; validate never runs one ([auditing facts](#auditing-facts)). |
 | `validator` | string | A Python module in the pack that checks what only it understands ([validator plugins](#validator-plugins)). |
 | `test` | string | The pack's own unittest tests, a directory or a .py file in the pack; validate --pack runs them ([pack tests](#pack-tests)). |
 | `scope` | table | Where the pack applies: any glob matching means it does; none means everywhere ([scope](#scope)). |
@@ -504,8 +505,56 @@ skills/acme-facts/
 the pack's `max_fact_age_days` (default 90): check it, then move `verified` to that day. A
 `verified` that isn't a date fails. References without `verified` aren't checked, so a pack with
 no dated facts validates as before. When a fact changes, add a [tripwire](#tripwirestoml) for the
-old value. `brainrc new pack` writes this layout, and
+old value; [`brainrc audit-facts`](#auditing-facts) checks the ones a command can check. `brainrc new pack` writes this layout, and
 [examples/pack-acme](../examples/pack-acme/skills/acme-facts/SKILL.md) has a dated one.
+
+### Auditing facts
+
+`brainrc audit-facts` checks the facts a command can check, when you run it and never in
+`validate`, `apply` or CI. A pack declares claim extractors in `pack.toml`:
+
+```toml
+[[claims]]
+name = "repository"                                 # shown in the report
+pattern = '`(acme/[a-z0-9-]+)`'                     # group 1, or the whole match, is the claim
+check = ["gh", "api", "repos/{claim}", "--silent"]  # read-only; one word per item
+false_output = "HTTP 404"                           # optional: FALSE only when the output says so
+```
+
+The audit reads the pack's dated references (or the files its `paths` globs name), and runs each
+check once per claim from an empty temporary folder, never through a shell. Exit 0 is **TRUE**; an
+exit in `false_exit` (default `[1]`) is **FALSE**, if the output matches `false_output` when it is
+set; anything else (another exit, a timeout of `timeout` seconds, default 30, or a missing program)
+is **UNVERIFIED**. The report names each claim's file, line, `verified` date and owner; `--json`
+prints it as JSON, `--list` lists the claims and commands without running any, and a FALSE claim
+exits 1.
+
+A check is a lookup, and nothing else runs. Its first word must name one of these programs on
+`PATH` (not a path, not a file in the pack, not a batch file), and every other word must be one
+that program reads with:
+
+| Program | Runs |
+|---|---|
+| `gh` | `gh api ENDPOINT` with GET: `--silent`, `--include`, `--paginate`, `--jq`, `--template`, `--hostname` |
+| `git` | `git ls-remote REPOSITORY [PATTERN...]` with `--heads`, `--tags`, `--refs`, `--exit-code`, `--quiet`, `--symref` |
+| `curl` | http(s) URLs with `-f`, `-s`, `-S`, `-I`, `-L`, `-4`, `-6`, `--max-time`, `--connect-timeout`, `--retry` |
+| `wget` | `--spider` on http(s) URLs, with `-q`, `-S`, `--timeout`, `--tries` |
+| `host`, `dig`, `nslookup` | a name, and optionally a server or a record type |
+| `getent` | `getent hosts NAME` (or `ahosts`) |
+
+A shell, an interpreter or a script can do anything, so none of them runs, not even the pack's
+own. On top of that list, a check core's guard would ask about, or one that any pack's
+`[[guard.deny]]` or `[[guard.ask]]` matches (whatever its scope), is refused. A refused check's
+claim stays UNVERIFIED. A pack rule sees the check's own words only, which is enough because no
+program on the list runs another command; `git ls-remote` can still start `ssh` for an ssh URL,
+under your own ssh config.
+
+`validate` reports such a check, two `[[claims]]` with one `name`, a `pattern` that isn't a
+regular expression and a check without `{claim}`, without running anything. The audit runs checks
+for a pack you name with `--pack`, a default pack, or an enabled pack with `run_validator = true`
+in `packs.local.toml`; for any other, its claims are UNVERIFIED.
+[examples/pack-acme](../examples/pack-acme/pack.toml) checks its repositories with `gh api` and its
+hosts with `host`.
 
 ## tripwires.toml
 
@@ -528,7 +577,7 @@ Packs pin the **pack API**, the version of what packs can rely on, not brainrc's
 requires_api = "^1"
 ```
 
-The pack API version is `PACK_API` in `brainrc/packapi.py` (now `1.1`). Core releases that change
+The pack API version is `PACK_API` in `brainrc/packapi.py` (now `1.2`). Core releases that change
 only content (skills, rules, docs, fixes) leave it alone, so a pin survives them. `requires_api`
 takes comma-separated clauses of `>=`, `>`, `<=`, `<`, `==`, `!=` or `^` and a version (missing
 parts are zero, a bare version means `>=`, and `^1` means `>=1.0, <2`).
@@ -545,7 +594,8 @@ parts are zero, a bare version means `>=`, and `^1` means `>=1.0, <2`).
 schemas; the [layout](#layout) and the frontmatter each file needs; item kinds and agent models; the
 [naming](#naming) patterns; and the names a [validator plugin](#validator-plugins) may define,
 with the arguments core passes each function. [docs/schemas/pack-api/1.0.json](schemas/pack-api/1.0.json) is the frozen list;
-1.1 adds [facts](#facts) (`max_fact_age_days`, and `verified` and `owner` in a skill's references).
+1.1 adds [facts](#facts) (`max_fact_age_days`, and `verified` and `owner` in a skill's references), and
+1.2 the `[[claims]]` extractors for [auditing facts](#auditing-facts).
 Core's tests build the live contract (the schemas, the kinds, models, naming patterns and
 validator calls from the code, and a written list of the layout) and fail when it differs from
 the frozen list for `PACK_API`; `python3 scripts/pack_api.py --write` freezes a new version.

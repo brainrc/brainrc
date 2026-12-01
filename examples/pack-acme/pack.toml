@@ -23,6 +23,21 @@ reason = "acme-deploy prod deploys to production, which only the release pipelin
 tool = "mcp__acme-jira__*transition*"
 reason = "moves an Acme ticket to another status"
 
+# Claims in the dated facts that `brainrc audit-facts` can check, on demand only: a pattern, and a
+# read-only lookup with {claim} filled in; exit 0 is TRUE, 1 is FALSE (docs/packs.md#auditing-facts).
+[[claims]]
+name = "repository"
+pattern = '`(acme/[a-z0-9-]+)`'
+check = ["gh", "api", "repos/{claim}", "--silent"]
+false_output = "HTTP 404"          # FALSE only for a repository that isn't there, not a 403
+
+[[claims]]
+name = "host"
+pattern = '`((?:[a-z0-9-]+\.)*acme\.example\.net)`'
+check = ["host", "{claim}"]
+false_output = "NXDOMAIN"          # FALSE only for a name that doesn't exist, not a DNS timeout
+timeout = 10
+
 # Extensions for Gatework, the default pack, under its own table (docs/packs.md#extensions).
 [extensions.gatework]
 # Listed at the Deliver gate as done / not applicable / not run.

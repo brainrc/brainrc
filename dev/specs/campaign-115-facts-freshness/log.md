@@ -21,6 +21,23 @@ Plan gates with it. Merging, tagging, releasing and closing issues stay with the
 Facts references (`skills/*/references/*.md` with `verified:` and `owner:`), `max_fact_age_days`
 (default 90) and the stale-fact warning in `brainrc/facts.py`, pack API 1.1. See
 `dev/specs/153-facts-pattern/`.
+
+## engine · gh:153 · delivered
+Draft PR #404 on `claude/project-thread-jkf2nq`.
+
+## engine · gh:154 · built
+`brainrc audit-facts` in `brainrc/audit_facts.py`, `[[claims]]` in pack.toml, pack API 1.2. See
+`dev/specs/154-audit-facts/`. Its branch, `-154`, starts from #153's; merge #153 first, then
+merge `main` into `-154`.
+
+## review · gh:153
 - 2026-12-01: review of #404 found `test_template_is_valid_without_warnings` ran on the real clock, so
   it would fail from 2027-03-01. It now pins the clock to the template's `verified` date. The whole
   suite passes with validate's clock set a year on.
+
+## review · gh:154
+- 2026-12-01: checks are now an allowlist of read-only lookups run from an empty folder (the
+  refusal list let shells and interpreters write); claim names must be unique and each claim keeps
+  its extractor; pack API 1.2 re-frozen (unreleased).
+- 2026-12-01: re-review of #405: validate refused `curl {claim}` and `wget --spider {claim}` when
+  the claim is the URL; it now also tries a URL-shaped stand-in. The run stays strict.

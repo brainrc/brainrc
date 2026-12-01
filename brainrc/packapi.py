@@ -19,13 +19,14 @@ from pathlib import Path
 
 from . import config
 
-PACK_API = "1.1"
+PACK_API = "1.2"
 
 # Digest of each frozen docs/schemas/pack-api/<version>.json. A released version never changes:
 # change the contract, then add a version here (and its file) instead of editing one.
 FROZEN = {
     "1.0": "c83b5273bac4ed44e484c7a102716ee11dab866e9ea404729fcd8b3e2a52a6b9",
     "1.1": "e567e8fd2cc1069443b7971d73c0c9559c7996f97f76fc77653a3cb017513349",
+    "1.2": "8d20a62dd51ff8e3426502b62fbfc4fbcae2a6de10e9c77d5e20ff4a67953406",
 }
 
 SCHEMAS = {"pack.toml": "pack.toml.schema.json", "mcp/servers.toml": "mcp-servers.toml.schema.json"}
@@ -36,6 +37,7 @@ LAYOUT = (
     "pack.toml",
     "skills/<prefix>*/SKILL.md: frontmatter name (= folder), description",
     "skills/<prefix>*/references/*.md: optional frontmatter verified (YYYY-MM-DD), owner; a stale fact warns",
+    "claims: [[claims]] check is a read-only lookup (gh api, git ls-remote, curl, wget --spider, host, dig, nslookup, getent) with {claim}; names unique; exit 0 TRUE, false_exit (and false_output) FALSE",
     "agents/<prefix>*.md: frontmatter name (= file stem), description; optional model, tools",
     "commands/<prefix>*.md: frontmatter description",
     "rules/NN-*.md: frontmatter trigger, alwaysApply: true; rendered after core's rules",

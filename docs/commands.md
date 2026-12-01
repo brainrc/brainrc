@@ -12,7 +12,7 @@ there is.
 [new skill](#brainrc-new-skill) · [new agent](#brainrc-new-agent) · [new rule](#brainrc-new-rule) ·
 [new command](#brainrc-new-command) ·
 **Install**: [status](#brainrc-status) · [apply](#brainrc-apply) · [update](#brainrc-update) · [search](#brainrc-search) · [add](#brainrc-add) · [install](#brainrc-install) · [uninstall](#brainrc-uninstall) ·
-**Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [tokens](#brainrc-tokens) ·
+**Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [audit-facts](#brainrc-audit-facts) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [tokens](#brainrc-tokens) ·
 **Other**: [pin-mcp](#brainrc-pin-mcp) · [migrate](#brainrc-migrate)
 
 ## brainrc init
@@ -247,6 +247,23 @@ each MCP server's pinned tools. No network, writes nothing ([guardrails](guardra
 
 | Option | Does |
 |---|---|
+| `--json` | print it as JSON |
+
+## brainrc audit-facts
+
+Check the claims in packs' facts: each `[[claims]]` extractor in `pack.toml` names a pattern and a
+read-only check command, and the audit sorts the claims it finds into TRUE, FALSE and UNVERIFIED
+([auditing facts](packs.md#auditing-facts)). It runs only when you run it: a check must be a
+read-only lookup (`gh api`, `git ls-remote`, `curl`, `wget --spider`, `host`, `dig`, `nslookup`,
+`getent`), runs from an empty folder and never through a shell, and one the guard would ask about
+is refused.
+It checks the enabled packs you trust (a default pack, or `run_validator = true`), or `--pack`.
+Exits 1 when a claim is FALSE.
+
+| Option | Does |
+|---|---|
+| `--pack PATH` | audit this pack instead of the enabled ones |
+| `--list` | list the claims and their commands without running any |
 | `--json` | print it as JSON |
 
 ## brainrc scope

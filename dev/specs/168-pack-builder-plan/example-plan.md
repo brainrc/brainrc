@@ -3,10 +3,10 @@ Status: proposed, not approved
 
 ## Identity
 - Name: acme-web · Prefix: acme- · ID: acme/acme-web · Folder: acme-web
-- Description: The Acme storefront team's pack: chart checks, dated facts and deploy guard rules
+- Description: The Acme storefront team pack: chart checks, dated facts and deploy guard rules
 - Audience and visibility: team, private
 - Edited with: claude
-- Naming check: `brainrc new pack acme-web --to acme-web --id acme/acme-web --prefix acme- --description "The Acme storefront team's pack: chart checks, dated facts and deploy guard rules" --harness claude --ticket jira --refs 'ACME-*' --host acme.atlassian.net --yes --dry-run` → no errors
+- Naming check: `brainrc new pack acme-web --to acme-web --id acme/acme-web --prefix acme- --description 'The Acme storefront team pack: chart checks, dated facts and deploy guard rules' --harness claude --ticket jira --refs 'ACME-*' --host acme.atlassian.net --yes --dry-run` → no errors
 
 ## Sources
 | File | Becomes | Stays where it is |

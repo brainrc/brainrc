@@ -2295,8 +2295,8 @@ and installs the lot into every tool. This page is the reference: every file, ke
   <a href="employer-pack/">an employer</a>, <a href="team-pack/">a team</a>, <a href="personal-pack/">yourself</a>
   or <a href="stack-pack/">a stack</a>, or <a href="from-a-plugin/">from a Claude Code plugin</a>.</li>
 <li><strong>Understand</strong>: <a href="why-packs/">why packs, and what you trust when you enable one</a>.</li>
-<li><strong>Copy</strong>: <a href="https://github.com/brainrc/brainrc/blob/v0.8.49/examples/pack-acme/README.md">examples/pack-acme</a> (every feature but hooks) and
-  <a href="https://github.com/brainrc/brainrc/blob/v0.8.49/examples/pack-homelab/README.md">examples/pack-homelab</a> (a guard hook).</li>
+<li><strong>Copy</strong>: <a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/pack-acme/README.md">examples/pack-acme</a> (every feature but hooks) and
+  <a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/pack-homelab/README.md">examples/pack-homelab</a> (a guard hook).</li>
 </ul>
 <h2 id="layout">Layout<a class="headerlink" href="#layout" title="Permanent link">&para;</a></h2>
 <p>Every folder is optional.</p>
@@ -2470,7 +2470,7 @@ wrong ones from a first line naming the schema, which <code>brainrc import</code
 <div class="highlight"><pre><span></span><code><span class="c1">#:schema https://raw.githubusercontent.com/brainrc/brainrc/main/docs/schemas/pack.toml.schema.json</span>
 <span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"acme"</span>
 </code></pre></div>
-<p>In a checkout of this repo, <a href="https://github.com/brainrc/brainrc/blob/v0.8.49/.taplo.toml"><code>.taplo.toml</code></a> maps each file to its schema. Files
+<p>In a checkout of this repo, <a href="https://github.com/brainrc/brainrc/blob/v0.8.50/.taplo.toml"><code>.taplo.toml</code></a> maps each file to its schema. Files
 outside it (a pack's own repo, <code>~/.config/brainrc/harnesses.local.toml</code>) take the <code>#:schema</code> line.</p>
 <h2 id="mcpserverstoml">mcp/servers.toml<a class="headerlink" href="#mcpserverstoml" title="Permanent link">&para;</a></h2>
 <p>Each <code>[servers.&lt;name&gt;]</code> table is one MCP server, named with the pack's prefix
@@ -2568,7 +2568,7 @@ brainrc<span class="w"> </span>validate<span class="w"> </span>--pack<span class
 system (<code>github</code>, <code>jira</code> or <code>local</code>), which becomes an <code>[extensions.gatework.ticket]</code> table. It
 checks the <a href="#naming">naming rules</a> before it writes anything, never writes into a folder with files
 in it but <code>.git</code> (<code>--force</code> replaces an earlier pack and keeps its <code>.git</code>), and <code>--enable</code> adds the pack to <code>packs.local.toml</code>.</p>
-<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.49/examples/pack-template/README.md">examples/pack-template</a> holds the same files for a pack
+<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/pack-template/README.md">examples/pack-template</a> holds the same files for a pack
 called <code>mypack</code>, with steps for renaming it: the contents of a GitHub template repository, for
 anyone who would rather start from <strong>Use this template</strong> than install brainrc first.
 <code>scripts/pack_template.py</code> keeps it in step with <code>new pack</code>, and CI validates it.</p>
@@ -2689,6 +2689,11 @@ are folders of <a href="https://github.com/brainrc/packs">brainrc/packs</a>, ena
 <td><code>brainrc/security-baseline</code></td>
 <td>the default guard policy, secret protection and a sandbox profile (<a href="https://github.com/brainrc/packs/tree/main/security-baseline">security-baseline</a>)</td>
 <td><a href="https://github.com/brainrc/brainrc/issues/323">#323</a></td>
+</tr>
+<tr>
+<td><code>brainrc/pack-builder</code></td>
+<td>a skill that builds a pack of your own from the instruction files you have and a short interview; not a default pack (<a href="https://github.com/brainrc/packs/tree/main/pack-builder">pack-builder</a>)</td>
+<td><a href="https://github.com/brainrc/brainrc/issues/168">#168</a></td>
 </tr>
 </tbody>
 </table>
@@ -2900,7 +2905,7 @@ test needs no scaffolding of its own. A string is a Bash command; a dict is the 
 <p><code>assert_allows</code> passes when the hook allows or has no opinion, and <code>assert_no_opinion</code> only when it
 stays out, so Claude Code's own permission check still decides; <code>assert_denies</code> counts exit code 2
 as a deny. Each lists every case that came out wrong, and a missing, failing or hung hook fails.
-<code>run_hook(hook, payload)</code> returns the decision itself. <a href="https://github.com/brainrc/brainrc/blob/v0.8.49/examples/pack-homelab/tests/test_guard.py">pack-homelab</a>
+<code>run_hook(hook, payload)</code> returns the decision itself. <a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/pack-homelab/tests/test_guard.py">pack-homelab</a>
 has a full example.</p>
 <h2 id="facts">Facts<a class="headerlink" href="#facts" title="Permanent link">&para;</a></h2>
 <p>Agents guess repository names, hosts and IDs from memory, and the guesses go stale quietly. A
@@ -2928,7 +2933,7 @@ the pack's <code>max_fact_age_days</code> (default 90): check it, then move <cod
 <code>verified</code> that isn't a date fails. References without <code>verified</code> aren't checked, so a pack with
 no dated facts validates as before. When a fact changes, add a <a href="#tripwirestoml">tripwire</a> for the
 old value; <a href="#auditing-facts"><code>brainrc audit-facts</code></a> checks the ones a command can check. <code>brainrc new pack</code> writes this layout, and
-<a href="https://github.com/brainrc/brainrc/blob/v0.8.49/examples/pack-acme/skills/acme-facts/SKILL.md">examples/pack-acme</a> has a dated one.</p>
+<a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/pack-acme/skills/acme-facts/SKILL.md">examples/pack-acme</a> has a dated one.</p>
 <h3 id="auditing-facts">Auditing facts<a class="headerlink" href="#auditing-facts" title="Permanent link">&para;</a></h3>
 <p><code>brainrc audit-facts</code> checks the facts a command can check, when you run it and never in
 <code>validate</code>, <code>apply</code> or CI. A pack declares claim extractors in <code>pack.toml</code>:</p>
@@ -2992,7 +2997,7 @@ under your own ssh config.</p>
 regular expression and a check without <code>{claim}</code>, without running anything. The audit runs checks
 for a pack you name with <code>--pack</code>, a default pack, or an enabled pack with <code>run_validator = true</code>
 in <code>packs.local.toml</code>; for any other, its claims are UNVERIFIED.
-<a href="https://github.com/brainrc/brainrc/blob/v0.8.49/examples/pack-acme/pack.toml">examples/pack-acme</a> checks its repositories with <code>gh api</code> and its
+<a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/pack-acme/pack.toml">examples/pack-acme</a> checks its repositories with <code>gh api</code> and its
 hosts with <code>host</code>.</p>
 <h2 id="tripwirestoml">tripwires.toml<a class="headerlink" href="#tripwirestoml" title="Permanent link">&para;</a></h2>
 <p>Stale facts that must not come back, checked by <code>validate</code>:</p>
@@ -3017,7 +3022,7 @@ parts are zero, a bare version means <code>&gt;=</code>, and <code>^1</code> mea
 <li>Policy: a change that only adds to the contract bumps the pack API's MINOR; one that removes or
   changes anything in it bumps MAJOR, so <code>^N</code> never breaks. Something deprecated keeps working,
   and <code>validate --pack</code> warns about it, for at least one core minor release before a MAJOR bump
-  may remove it. <a href="https://github.com/brainrc/brainrc/blob/v0.8.49/CHANGELOG.md">CHANGELOG.md</a> tags such changes <strong>[pack contract]</strong>.</li>
+  may remove it. <a href="https://github.com/brainrc/brainrc/blob/v0.8.50/CHANGELOG.md">CHANGELOG.md</a> tags such changes <strong>[pack contract]</strong>.</li>
 </ul>
 <p><strong>What pack API 1 freezes.</strong> The keys, types and limits in the
 <a href="../schemas/pack.toml.schema.json">pack.toml</a> and <a href="../schemas/mcp-servers.toml.schema.json">mcp/servers.toml</a>

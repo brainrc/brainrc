@@ -12,6 +12,12 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.50 (2026-12-02)
+
+- `brainrc/pack-builder` is an official pack ID (#168): the pack-builder skill, which reads your
+  instruction files, interviews you and writes a pack plan to approve, ships as a folder of
+  brainrc/packs. It is not a default pack, so nothing changes until you enable it.
+
 ## 0.8.49 (2026-12-01)
 
 - **[pack contract]** `brainrc audit-facts` (#154) checks the claims in a pack's dated facts, on

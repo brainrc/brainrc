@@ -1,0 +1,43 @@
+{
+  "ref": "gh:122",
+  "shape": "ordered",
+  "dependency_source": "none",
+  "started_at": "2026-12-01T04:56:00Z",
+  "delivery": "sequential",
+  "gates": {
+    "campaign": {
+      "presented_at": "2026-12-01T05:08:08Z",
+      "approved_at": "2026-12-01T04:54:21Z",
+      "approved_from": "the coordinator's brief: the maintainer's \"Start E14\", sent before this dry run; the plan itself has not been shown to them"
+    }
+  },
+  "members": [
+    {
+      "ref": "gh:168",
+      "order": 1,
+      "depends_on": [],
+      "status": "delivered",
+      "slug": "168-pack-builder-plan",
+      "branch": "claude/project-thread-f9xi42",
+      "pr": 406
+    },
+    {
+      "ref": "gh:169",
+      "order": 2,
+      "depends_on": [],
+      "status": "waiting",
+      "slug": "169-pack-builder-generate",
+      "branch": "claude/project-thread-f9xi42",
+      "pr": null
+    },
+    {
+      "ref": "gh:170",
+      "order": 3,
+      "depends_on": [],
+      "status": "waiting",
+      "slug": "170-pack-builder-eval",
+      "branch": "claude/project-thread-f9xi42",
+      "pr": null
+    }
+  ]
+}

@@ -125,7 +125,7 @@ Generated from [`pack.toml.schema.json`](schemas/pack.toml.schema.json) by
 | `validator` | string | A Python module in the pack that checks what only it understands ([validator plugins](#validator-plugins)). |
 | `test` | string | The pack's own unittest tests, a directory or a .py file in the pack; validate --pack runs them ([pack tests](#pack-tests)). |
 | `scope` | table | Where the pack applies: any glob matching means it does; none means everywhere ([scope](#scope)). |
-| `guard` | table | [[guard.deny]] and [[guard.ask]] rules core's guard hook enforces, with match or tool, reason and scope; deny rules may name a path or host for the OS sandbox instead ([guard rules](#guard-rules)). |
+| `guard` | table | [[guard.deny]], [[guard.ask]] and [[guard.allow]] rules core's guard hook enforces, with match or tool, reason and scope; deny rules may name a path or host for the OS sandbox instead ([guard rules](#guard-rules)). |
 | `extensions` | table | Tables other packs read, one per namespace, e.g. [extensions.gatework]; the pack that owns a namespace checks it ([extensions](#extensions)). |
 <!-- end generated -->
 
@@ -322,7 +322,23 @@ directory the command runs in, or the rule's own `scope` when it sets one.
 `$BRAINRC_HOME/guard-rules.json`, and core's `guard_outward.py` checks them on every Bash and MCP
 call. Commands inside `sh -c`, `eval`, `$(…)` and backticks are unwrapped as for core's own rules.
 A pack's deny wins over any ask; a pack's ask is shown when core has nothing to ask. Without the
-file (no rules, or before the first `apply`), the guard behaves as before. `validate` checks each
+file (no rules, or before the first `apply`), the guard uses its defaults.
+
+`[[guard.allow]]` (pack API 1.3) takes the same `match` or `tool` and lets a command or tool run with
+no prompt, where core would ask at tier 2 (an MCP write, a non-draft PR, a push to another remote) or
+the tool would prompt on its own. A deny beats an ask beats an allow, so an allow never opens what a
+pack denies or asks about, and it never covers a hard stop (force pushes, pushes to the default
+branch, `reset --hard`, `terraform apply`, `kubectl` and `helm` writes, publishing, secret reads):
+`validate` refuses an allow whose `match` would match one, or that names a shell, and the hook
+ignores it there anyway. A command is allowed only when each of its simple commands is allowed,
+tier 1 or harmless (`cd`, `git add`, `git commit`, …) and nothing in it substitutes a command or
+redirects to a file ([guardrails](guardrails.md#tiers-and-allow-rules)).
+
+```toml
+[[guard.allow]]
+match = "acme-deploy staging"
+reason = "staging deploys are routine"
+``` `validate` checks each
 rule. Claude Code, Cursor, OpenCode, Codex and Antigravity all enforce them through core's guard,
 judging the scope where each runs the command; where a tool can't ask, a pack's ask blocks the call
 and tells the model to ask you to run it ([guardrails](guardrails.md#gaps-by-tool)).
@@ -578,7 +594,7 @@ Packs pin the **pack API**, the version of what packs can rely on, not brainrc's
 requires_api = "^1"
 ```
 
-The pack API version is `PACK_API` in `brainrc/packapi.py` (now `1.2`). Core releases that change
+The pack API version is `PACK_API` in `brainrc/packapi.py` (now `1.3`). Core releases that change
 only content (skills, rules, docs, fixes) leave it alone, so a pin survives them. `requires_api`
 takes comma-separated clauses of `>=`, `>`, `<=`, `<`, `==`, `!=` or `^` and a version (missing
 parts are zero, a bare version means `>=`, and `^1` means `>=1.0, <2`).
@@ -596,7 +612,8 @@ schemas; the [layout](#layout) and the frontmatter each file needs; item kinds a
 [naming](#naming) patterns; and the names a [validator plugin](#validator-plugins) may define,
 with the arguments core passes each function. [docs/schemas/pack-api/1.0.json](schemas/pack-api/1.0.json) is the frozen list;
 1.1 adds [facts](#facts) (`max_fact_age_days`, and `verified` and `owner` in a skill's references), and
-1.2 the `[[claims]]` extractors for [auditing facts](#auditing-facts).
+1.2 the `[[claims]]` extractors for [auditing facts](#auditing-facts), and 1.3 `[[guard.allow]]`
+[guard rules](#guard-rules).
 Core's tests build the live contract (the schemas, the kinds, models, naming patterns and
 validator calls from the code, and a written list of the layout) and fail when it differs from
 the frozen list for `PACK_API`; `python3 scripts/pack_api.py --write` freezes a new version.

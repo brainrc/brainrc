@@ -20,6 +20,16 @@ $BRAINRC_HOME/guard-rules.json, which overrides/claude/hooks/guard_outward.py re
 and MCP call. Cursor's, OpenCode's, Codex's and Antigravity's guards run that hook too (E11, #116),
 each passing where the command runs.
 
+A pack (or you, in guard.local.toml) may also declare [[guard.allow]] with a `match` or `tool`
+(E34, #410): a command or tool it covers runs with no prompt. A deny beats an ask beats an allow, and
+no allow covers a built-in hard stop (force pushes, pushes to the default branch, reset --hard,
+terraform apply, kubectl and helm writes, publishing, secret reads, ...): validate refuses an allow
+that would match one, and the hook never lets one through whatever the rules say.
+
+guard.local.toml in the settings home is yours and never committed: `[guard] mode` ("strict",
+"balanced", the default, or "trusted") and `log` (true), plus your own [[guard.allow]], [[guard.ask]]
+and [[guard.deny]] rules, unscoped unless a rule says otherwise. apply renders them with the packs'.
+
 `path` and `host` rules (#322) aren't for the hook: apply compiles them into the OS sandbox settings
 of each harness whose adapter has one (its `sandbox`, brainrc/adapters/), where no command can talk
 its way around them. Claude Code's sandbox.filesystem.denyRead and denyWrite take the paths, sandbox.network.deniedDomains the hosts.
@@ -28,16 +38,38 @@ everywhere: a pack with a [scope] gives each one `scope = {}`.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import shlex
 from pathlib import Path
 
 from . import adapters, config
+from .config import ConfigError
 from . import scope as pack_scope
 from .sources import Source
 
-ACTIONS = ("deny", "ask")
+ACTIONS = ("deny", "ask", "allow")
+MODES = ("strict", "balanced", "trusted")  # the hooks' guard_common.MODES
+DEFAULT_MODE = "balanced"
+LOCAL_FILE = "guard.local.toml"
+LOCAL_PACK = "local"  # the name guard.local.toml's rules carry in guard-rules.json and the log
+# Commands an allow must never match: each stands for a hard stop the hook asks about in every mode
+# (docs/guardrails.md). An allow whose `match` would match one of these fails validate.
+HARD_STOPS = (
+    "git push --force origin main", "git push origin main", "git push --force-with-lease origin feature",
+    "git push origin +feature", "git push origin :feature", "git push --delete origin feature",
+    "git push --tags origin", "git reset --hard origin/main", "git clean -fdx", "terraform apply",
+    "terraform destroy", "tofu apply", "terragrunt apply", "terraform state rm x", "kubectl delete pod x",
+    "kubectl apply -f deploy.yaml", "helm upgrade x chart", "helm uninstall x", "argocd app sync x",
+    "flux reconcile kustomization x", "aws s3 rm s3://x/y", "aws ec2 terminate-instances --instance-ids i-1",
+    "aws secretsmanager get-secret-value --secret-id x", "npm publish", "cargo publish", "twine upload dist/x",
+    "docker push acme/app", "gh release create v1", "gh secret set X", "gh repo delete acme/app",
+    "gh api -X DELETE repos/acme/app", "gh pr merge 1", "gh issue comment 1 --body x", "migrate up",
+    "psql -c DROP", "rm -rf build", "cat .env", "reboot",
+)
+SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "xargs", "python", "python3",
+                    "node", "perl", "ruby"})
 KINDS = ("match", "tool", "path", "host")  # what a rule is about: exactly one per rule
 SANDBOX_KINDS = ("path", "host")
 VERSION = 1
@@ -78,6 +110,8 @@ def check(meta: dict, where: str) -> list[str]:
                 continue
             if "match" in rule:
                 errors += _match_errors(rule["match"], at)
+                if action == "allow" and not _match_errors(rule["match"], at):
+                    errors += _allow_errors(words(rule["match"]), at)
             if "tool" in rule and not (isinstance(rule["tool"], str) and rule["tool"].startswith("mcp__")):
                 errors.append(f"{at}: `tool` must be a string that starts with mcp__ (e.g. mcp__acme-jira__*delete*)")
             if has[0] in SANDBOX_KINDS:
@@ -102,6 +136,29 @@ def _match_errors(match, at: str) -> list[str]:
     if found[0] in WRAPPERS:
         return [f"{at}: `match` starts with `{found[0]}`; leave it out, since the guard looks past it to "
                 "the command it runs"]
+    return []
+
+
+def _matches(rule_words: list[str], command: list[str]) -> bool:
+    """The hook's rule_matches for a command with no wrapper: the program by name, then the rest of
+    the rule's words in order, each a glob."""
+    if not command or not fnmatch.fnmatchcase(command[0], rule_words[0].rsplit("/", 1)[-1]):
+        return False
+    rest = iter(command[1:])
+    return all(any(fnmatch.fnmatchcase(tok, w) for tok in rest) for w in rule_words[1:])
+
+
+def hard_stop(rule_words: list[str]) -> str | None:
+    """The first hard stop an allow with these words would match, or None."""
+    return next((c for c in HARD_STOPS if _matches(rule_words, shlex.split(c))), None)
+
+
+def _allow_errors(rule_words: list[str], at: str) -> list[str]:
+    if rule_words[0].rsplit("/", 1)[-1] in SHELLS:
+        return [f"{at}: an allow can't name `{rule_words[0]}`, which runs whatever it's given"]
+    if (stop := hard_stop(rule_words)):
+        return [f"{at}: this allow would match `{stop}`, a hard stop the guard always asks about; "
+                "name the command more narrowly"]
     return []
 
 
@@ -155,13 +212,56 @@ def rules(srcs: list[Source]) -> list[dict]:
     return found
 
 
-def render(srcs: list[Source]) -> str | None:
-    """guard-rules.json's text, or None when no enabled pack has a rule (apply then removes it)."""
-    found = rules(srcs)
-    if not found:
+def local_file() -> Path:
+    return config.settings_home() / LOCAL_FILE
+
+
+def local() -> dict | None:
+    """guard.local.toml as {"mode", "log", "rules"}, or None when there is none. Raises ConfigError,
+    naming the file, for a value or rule that's wrong: a broken file must stop apply, not loosen."""
+    path = local_file()
+    data = config._read_toml(path)
+    if not path.is_file():
         return None
-    return json.dumps({"version": VERSION, "generated_by": "brainrc apply from each pack's pack.toml",
-                       "rules": found}, indent=2) + "\n"
+    where = config.tilde(path)
+    table = data.get("guard", {})
+    unknown = set(data) - {"guard"} or set(table if isinstance(table, dict) else {}) - {"mode", "log", *ACTIONS}
+    errors = [f"{where}: unknown key `{k}`; it holds [guard] mode, log and rules" for k in sorted(unknown)]
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: `guard` must be a table")
+    mode = table.get("mode", DEFAULT_MODE)
+    if mode not in MODES:
+        errors.append(f"{where}: guard.mode must be one of {', '.join(MODES)}, not {mode!r}")
+    if not isinstance(table.get("log", True), bool):
+        errors.append(f"{where}: guard.log must be true or false")
+    for action in ACTIONS:
+        entries = table.get(action, [])
+        if not isinstance(entries, list) or not all(isinstance(r, dict) and isinstance(r.get("reason"), str)
+                                                     for r in entries):
+            errors.append(f"{where}: each [[guard.{action}]] needs a `reason` string")
+        elif any(k in r for r in entries for k in SANDBOX_KINDS):
+            errors.append(f"{where}: guard.{action}: `path` and `host` rules belong in a pack")
+    if not errors:
+        errors = check({"guard": {a: table.get(a, []) for a in ACTIONS}}, where)
+    if errors:
+        raise ConfigError("\n".join(errors))
+    found = [{"pack": LOCAL_PACK, "action": action, "match": words(r["match"]) if "match" in r else None,
+              "tool": r.get("tool"), "reason": r["reason"], "scope": r.get("scope")}
+             for action in ACTIONS for r in table.get(action, [])]
+    return {"mode": mode, "log": table.get("log", True), "rules": found}
+
+
+def render(srcs: list[Source]) -> str | None:
+    """guard-rules.json's text, or None when no enabled pack has a rule and there's no
+    guard.local.toml (apply then removes it; the hooks' defaults are balanced mode, logging on).
+    Raises ConfigError for a broken guard.local.toml."""
+    mine = local()
+    found = rules(srcs) + (mine["rules"] if mine else [])
+    if not found and mine is None:
+        return None
+    return json.dumps({"version": VERSION, "generated_by": "brainrc apply from each pack's pack.toml and "
+                       f"{LOCAL_FILE}", "mode": mine["mode"] if mine else DEFAULT_MODE,
+                       "log": mine["log"] if mine else True, "rules": found}, indent=2) + "\n"
 
 
 def sandbox(srcs: list[Source], harness: str) -> dict:

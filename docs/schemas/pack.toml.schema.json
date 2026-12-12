@@ -66,7 +66,7 @@
       "$ref": "#/$defs/scope"
     },
     "guard": {
-      "description": "[[guard.deny]] and [[guard.ask]] rules core's guard hook enforces, with match or tool, reason and scope; deny rules may name a path or host for the OS sandbox instead (docs/packs.md#guard-rules).",
+      "description": "[[guard.deny]], [[guard.ask]] and [[guard.allow]] rules core's guard hook enforces, with match or tool, reason and scope; deny rules may name a path or host for the OS sandbox instead (docs/packs.md#guard-rules).",
       "type": "object",
       "$ref": "#/$defs/guard"
     },
@@ -229,6 +229,13 @@
         },
         "ask": {
           "description": "Commands and MCP tools the guard asks about first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/guard_rule"
+          }
+        },
+        "allow": {
+          "description": "Commands and MCP tools the guard lets run with no prompt (pack API 1.3). It never covers a hard stop, and a deny or ask that matches wins.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/guard_rule"

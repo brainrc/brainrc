@@ -104,7 +104,12 @@ def _render_findings(srcs: list[Source]) -> list[Finding]:
     except ConfigError:  # a validator that won't load: doctor_findings reports it
         extensions = None
     found = []
-    for path, exists in stale_renders(srcs, extensions, rendered_agents(srcs), guard.render(srcs)):
+    try:
+        guard_rules = guard.render(srcs)
+    except ConfigError as e:  # guard.local.toml: apply refuses it until it's fixed
+        guard_rules = None
+        found.append(("FAIL", str(e).splitlines()[0], "fix guard.local.toml, then brainrc apply"))
+    for path, exists in stale_renders(srcs, extensions, rendered_agents(srcs), guard_rules):
         rel = tilde(path) if not path.is_relative_to(config.REPO) else path.relative_to(config.REPO).as_posix()
         found.append(("FAIL", f"{rel} is stale (sources changed since the last apply)" if exists
                       else f"{rel} has not been rendered", command("apply")))

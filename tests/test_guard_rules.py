@@ -83,7 +83,8 @@ class GuardRulesTest(TempRepoCase):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("a hard stop the guard always asks about" in e for e in errors), errors)
-        for match in ("ssh build-*", "python3.12", "node", "pwsh -c"):
+        for match in ("ssh build-*", "python3.12", "node", "pwsh -c", "npx prettier", "uvx ruff", "bunx x",
+                      "pipx run x", "npm exec prettier", "pnpm dlx x", "uv tool run ruff"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
@@ -99,6 +100,9 @@ class GuardRulesTest(TempRepoCase):
                          '[[guard.allow]]\nmatch = "terraform plan"\nreason = "r"\n'
                          '[[guard.allow]]\nmatch = "kubectl get pods"\nreason = "r"\n'
                          '[[guard.allow]]\nmatch = "make test"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "npm run test"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "go test"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "uv run pytest"\nreason = "r"\n'
                          '[[guard.allow]]\ntool = "mcp__acme-jira__get*"\nreason = "r"\n')
         self.assertEqual(pack_toml_findings(near)[0], [])
         errors = pack_toml_findings(self.pack('[[guard.allow]]\npath = "~/.acme"\nreason = "r"\nscope = {}\n'))[0]

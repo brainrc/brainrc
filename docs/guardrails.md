@@ -115,16 +115,22 @@ scope = { remotes = ["github.com/acme/*"] }
 An allow's words match the command's from the start, one for one, each a glob: `gh pr create`
 covers `gh pr create --title x` but not `gh pr edit 12 --title create`, and later words are open,
 so name the command up to the part you trust. After a target runner (`make`, `npm`, `just`, …)
-only a short list of options that change output or speed may follow (`make -j4 -k -s`,
-`npm --silent --if-present`); any other option, or anything after `--`, needs the allow to spell
-it out, so `make test` covers neither `make test deploy` nor `make test -f other.mk` nor
-`npm run test --node-options=...`, though it still trusts what the `test` target runs. An allow
-never covers a program that runs a command it's handed (`ssh`, `bash`, `xargs`, `python3`, …).
-A `tool` allow names one MCP server (`mcp__acme-jira__get*`), and no allow covers a tool whose
-name merges, deletes, publishes, sends, reviews or reaches people (reply, comment, message,
-email, mention, invite, share, react, …), or a calendar event with guests. A whole-server allow
-(`mcp__acme-jira__*`) still covers every other write, so prefer naming the reads (`get*`,
-`list*`, `search*`). A scoped allow is checked in the folder the command runs in, after any
+(also `uv`, `go`, `cargo`, `poetry`) only a short list of options that change output or speed may
+follow (`make -j4 -k -s`, `npm --silent --if-present`, `go test -count=1`); any other option, any
+other word, or anything after `--` needs the allow to spell it out. So `make test` covers neither
+`make test deploy` nor `make test -f other.mk`, `npm run test` covers neither
+`npm run test --node-options=...` nor `npm run test -- --watch` (allow
+`npm run test -- --watch` for that), and `go test` doesn't cover `go test /tmp/x`, though each still
+trusts what the repo's own `test` target runs. An allow never covers a program that runs a command
+or package it's handed (`ssh`, `bash`, `xargs`, `python3`, `npx`, `uvx`, `pipx`, `npm exec`,
+`pnpm dlx`, …).
+
+A `tool` allow names one MCP server, and one that names its tools by glob (`mcp__acme-jira__*`,
+`mcp__acme-jira__get*`) covers only reads: tools whose name starts with get, list, search, read
+and the like. Name each write tool you trust (`mcp__acme-jira__create_issue`). No allow covers a
+tool whose name merges, deletes, publishes, sends, reviews or reaches people (reply, comment,
+message, email, mention, call, invite, share, react, …), or a calendar call that mails guests:
+one that names guests, or changes an event without `notificationLevel = "NONE"`. A scoped allow is checked in the folder the command runs in, after any
 `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
 
 `apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`

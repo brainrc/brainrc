@@ -10,12 +10,13 @@ bump: patch
   settings home (`[guard] mode`, `log` and your own rules) let a command or MCP tool run with no
   prompt. An allow's words match the command's from the start, one for one; a scoped allow is
   checked where the command runs and never covers `--repo` or `--context` elsewhere; a `tool` allow
-  names one MCP server and never covers a tool that merges, deletes, publishes, sends, reviews or
-  reaches people, or a calendar event with guests. After `make`, `npm` and other target runners an
-  allow covers only options that change output or speed. A deny beats an ask beats an allow;
-  `validate` refuses an allow that would match a hard stop, names a program by glob or one that
-  runs what it's handed (`ssh`, a shell, an interpreter), and the hook never lets one cover a
-  hard stop (#410).
+  names one MCP server, covers only read tools when it names them by glob, and never covers a tool
+  that merges, deletes, publishes, sends, reviews or reaches people, or a calendar call that mails
+  guests. After `make`, `npm`, `go`, `cargo`, `uv` and other target runners an allow covers only
+  options that change output or speed, and never `npx`, `uvx`, `pipx` or `npm exec`. A deny beats
+  an ask beats an allow; `validate` refuses an allow that would match a hard stop, names a program
+  by glob or one that runs what it's handed (`ssh`, a shell, an interpreter, `npx`), and the hook
+  never lets one cover a hard stop (#410).
 - `git push` and `gh pr create` are parsed: a plain push of your own branch to `origin` (not
   origin's default branch, read from git, or a protected name) and `gh pr create --draft` run with
   no prompt in balanced mode, the default. Force pushes, `--force-with-lease`, `+refspec`,

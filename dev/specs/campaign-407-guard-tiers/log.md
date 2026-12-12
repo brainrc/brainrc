@@ -40,3 +40,11 @@ and share tools) and four nits, fixed on the same branch.
 Every earlier fix held. Two gaps (MCP review, message and invite tools under a server allow;
 code-running options after a target runner) and one nit (a read word hid a later step), fixed on
 the same branch.
+
+## 2026-12-12T19:34:35Z · CI finished at dd7185f, the third review's fixes
+19 checks passed and 2 were skipped.
+
+## 2026-12-12T19:57:53Z · fourth review back
+Every earlier fix held. Three gaps (Google Calendar guest fields and update mail, package runners
+like `npx` and `go run`, write tools under a whole-server MCP allow) and two nits, fixed on the
+same branch.

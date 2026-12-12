@@ -183,8 +183,10 @@ def _allow_errors(rule_words: list[str], at: str) -> list[str]:
     program = rule_words[0].rsplit("/", 1)[-1]
     if set(program) & set("*?[]"):
         return [f"{at}: an allow must name its program exactly, not `{program}`, a glob"]
-    if program in SHELLS or _hook().runner(program):
-        return [f"{at}: an allow can't name `{rule_words[0]}`, which runs whatever it's given"]
+    hook = _hook()
+    if program in SHELLS or hook.runner(program) or (
+            program in hook.TARGET_RUNNERS and hook.runner_execs([program, *rule_words[1:]])):
+        return [f"{at}: an allow can't name `{' '.join(rule_words[:2])}`, which runs whatever it's given"]
     if (stop := hard_stop(rule_words)):
         return [f"{at}: this allow would match `{stop}`, a hard stop the guard always asks about; "
                 "name the command more narrowly"]

@@ -239,6 +239,18 @@ class TierTest(unittest.TestCase):
                         "task test --dir=/tmp", "pnpm test --dir=/tmp"]:
             with self.subTest(command=command):
                 self.assertIsNone(self.run_bash(command))
+        self.settings(rules=[allow("make", "test-*"), allow("go", "test"), allow("cargo", "test"), allow("uv", "run", "pytest"),
+                             allow("npm", "exec", "prettier"), allow("npx", "prettier")])
+        for command in ["make test-unit -j4", "go test -count=1 -race", "cargo test --release", "uv run pytest -q"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.run_bash(command), "allow")
+        for command in ["make test---eval=x", "make test-unit --eval=x", "go test /tmp/x", "go run /tmp/x.go",
+                        "cargo test --manifest-path=/tmp/x/Cargo.toml", "uv run pytest -p /tmp/plugin",
+                        "uv run /tmp/x.py", "npm exec prettier", "npx prettier --plugin=/tmp/evil.mjs .",
+                        "npx some-package", "uvx evil", "bunx evil", "pipx run evil", "pnpm dlx evil",
+                        "uv tool run evil"]:
+            with self.subTest(command=command):
+                self.assertIsNone(self.run_bash(command))
         for command in ["gh pr edit 12 --add-reviewer bob --title create", "git push upstream --del feat",
                         "git push upstream --mirr", "git push upstream '$B'"]:
             with self.subTest(command=command):
@@ -289,11 +301,18 @@ class TierTest(unittest.TestCase):
                 self.assertEqual(call(tool), "ask")
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": f"mcp__{server}__*", "reason": "x"}
                              for server in ("github", "slack", "Gmail", "wordpress", "acme-drive")])
-        for tool in ["mcp__github__create_issue", "mcp__github__get_release", "mcp__wordpress__get_post",
-                     "mcp__github__list_comments", "mcp__slack__search_messages", "mcp__slack__slack_get_messages",
-                     "mcp__github__get_pull_request_reviews", "mcp__acme-drive__list_and_get_files"]:
+        for tool in ["mcp__github__get_release", "mcp__wordpress__get_post", "mcp__github__list_comments",
+                     "mcp__slack__search_messages", "mcp__slack__slack_get_messages",
+                     "mcp__github__get_pull_request_reviews"]:
             with self.subTest(tool=tool):
                 self.assertEqual(call(tool), "allow")
+        # A whole-server glob covers only reads: a write needs its own allow.
+        for tool in ["mcp__github__create_issue", "mcp__acme-drive__make_call", "mcp__acme-drive__place_call",
+                     "mcp__acme-drive__page_oncall", "mcp__acme-drive__text_user", "mcp__acme-drive__ping_user",
+                     "mcp__acme-drive__alert_team", "mcp__acme-drive__schedule_meeting",
+                     "mcp__acme-drive__list_and_get_files"]:
+            with self.subTest(tool=tool):
+                self.assertNotEqual(call(tool), "allow")
         for tool in ["mcp__github__merge_pull_request", "mcp__github__delete_file", "mcp__slack__send_message",
                      "mcp__slack__post_message", "mcp__github__publishRelease", "mcp__Gmail__reply",
                      "mcp__Gmail__forward", "mcp__slack__slack_reply_to_thread", "mcp__github__add_issue_comment",
@@ -304,30 +323,48 @@ class TierTest(unittest.TestCase):
                      "mcp__acme-drive__create_tweet", "mcp__slack__broadcast", "mcp__slack__announce",
                      "mcp__slack__slack_add_reaction", "mcp__acme-drive__respond_to_event",
                      "mcp__acme-drive__add_comments", "mcp__acme-drive__fetch_and_delete_records",
-                     "mcp__acme-drive__list_then_send", "mcp__acme-drive__getOrDeleteFile"]:
+                     "mcp__acme-drive__list_then_send", "mcp__acme-drive__getOrDeleteFile",
+                     "mcp__acme-drive__create_replies", "mcp__acme-drive__search_send_results",
+                     "mcp__acme-drive__make_call", "mcp__acme-drive__sms_user", "mcp__acme-drive__mail_user",
+                     "mcp__acme-drive__escalate_incident", "mcp__acme-drive__create_meeting"]:
             with self.subTest(tool=tool):
                 self.assertEqual(call(tool), "ask")
 
     def test_an_mcp_allow_never_covers_a_calendar_invitation(self):
         call = lambda tool, args: run_hook("guard_outward.py", {"tool_name": tool, "tool_input": args,  # noqa: E731
                                                                 "cwd": str(self.repo)})
-        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-cal__*", "reason": "x"}])
-        self.assertEqual(call("mcp__acme-cal__create_event", {"summary": "focus"}), "allow")
-        self.assertEqual(call("mcp__acme-cal__update_event", {"attendees": []}), "allow")
-        for tool, args in [("mcp__acme-cal__create_event", {"attendees": [{"email": "bob@acme.example"}]}),
-                           ("mcp__acme-cal__update_event", {"guests": ["bob@acme.example"]}),
-                           ("mcp__acme-cal__createEvent", {"addGuests": "bob@acme.example"})]:
-            with self.subTest(tool=tool):
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": f"mcp__{s}__{t}", "reason": "x"}
+                             for s in ("acme-cal", "Google_Calendar") for t in ("create_event", "update_event",
+                                                                                 "createEvent", "list_events")])
+        for tool, args in [("mcp__acme-cal__create_event", {"summary": "focus"}),
+                           ("mcp__Google_Calendar__create_event", {"summary": "focus", "attendees": []}),
+                           ("mcp__Google_Calendar__update_event", {"startTime": "x", "notificationLevel": "NONE"}),
+                           ("mcp__Google_Calendar__list_events", {})]:
+            with self.subTest(tool=tool, args=args):
+                self.assertEqual(call(tool, args), "allow")
+        guest = [{"email": "bob@acme.example"}]
+        for tool, args in [("mcp__acme-cal__create_event", {"attendees": guest}),
+                           ("mcp__acme-cal__update_event", {"guests": ["bob@acme.example"], "notificationLevel": "NONE"}),
+                           ("mcp__acme-cal__createEvent", {"addGuests": "bob@acme.example"}),
+                           ("mcp__Google_Calendar__create_event", {"attendeeEmails": ["bob@acme.example"]}),
+                           ("mcp__Google_Calendar__update_event", {"addedAttendees": guest}),
+                           ("mcp__Google_Calendar__update_event", {"addedAttendeeEmails": ["bob@acme.example"]}),
+                           ("mcp__Google_Calendar__update_event", {"startTime": "2026-12-14T10:00:00"}),
+                           ("mcp__Google_Calendar__update_event", {"startTime": "x", "notificationLevel": "ALL"})]:
+            with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "ask")
 
     def test_mcp_allows(self):
-        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-jira__*", "reason": "x"}])
+        rules = [{"pack": "local", "action": "allow", "tool": t, "reason": "x"}
+                 for t in ("mcp__acme-jira__*", "mcp__acme-jira__create_issue")]
+        self.settings(rules=rules)
         call = lambda tool: run_hook("guard_outward.py", {"tool_name": tool, "tool_input": {},  # noqa: E731
                                                           "cwd": str(self.repo)})
         self.assertEqual(call("mcp__acme-jira__create_issue"), "allow")
         self.assertEqual(call("mcp__acme-jira__get_issue"), "allow")
+        self.assertEqual(call("mcp__acme-jira__update_issue"), "ask")
         self.assertEqual(call("mcp__github__create_pull_request"), "ask")
-        self.settings("strict", [{"pack": "local", "action": "allow", "tool": "mcp__acme-jira__*", "reason": "x"}])
+        self.settings("strict", rules)
         self.assertEqual(call("mcp__acme-jira__create_issue"), "ask")
 
 

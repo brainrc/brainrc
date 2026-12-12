@@ -130,15 +130,38 @@ MCP_HARD_WORDS = {"merge", "delete", "remove", "destroy", "drop", "purge", "publ
                   "sms", "escalate", "mail", "meeting"}
 # Hard words that are only ever verbs: a read word before one doesn't make the tool a read
 # (search_send_results sends).
-MCP_HARD_VERBS = {"send", "delete", "remove", "destroy", "drop", "purge", "publish", "approve", "deploy",
-                  "forward", "notify", "broadcast", "announce", "respond", "dm", "escalate"}
+# Words used as nouns too (get_deploy_status, list_drop_zones) stay out.
+MCP_HARD_VERBS = {"send", "delete", "remove", "destroy", "publish", "approve", "forward", "notify",
+                  "broadcast", "announce", "respond", "dm", "escalate"}
 # A tool that names one of these before any other hard word only reads (get_release, list_comments),
 # until a word like "and" starts another step (fetch_and_delete_records).
 MCP_READ_WORDS = {"get", "list", "search", "read", "fetch", "view", "query", "describe", "find", "show"}
 MCP_STEP_WORDS = {"and", "then", "or", "plus"}
-# Calendar arguments that add, remove or list guests, who get mail about the event.
-MCP_GUEST_KEYS = ("attendees", "attendeeEmails", "addedAttendees", "addedAttendeeEmails", "removedAttendeeEmails",
-                  "guests", "invitees", "add_attendees", "addGuests")
+# A whole-server allow (mcp__acme__*) covers a tool only when it starts with one of these and no
+# word anywhere in its name can change anything, even as a noun (get_update, list_set_flags): name
+# those tools in their own allow. query is left out: it can run any SQL.
+MCP_SERVER_READ_WORDS = MCP_READ_WORDS - {"query"}
+MCP_CHANGE_WORDS = MCP_WRITE_WORDS | MCP_HARD_VERBS | {
+    "replace", "insert", "upsert", "patch", "modify", "execute", "exec", "apply", "save", "clear", "reset",
+    "toggle", "enable", "disable", "grant", "revoke", "kill", "restart", "install", "uninstall", "revert",
+    "rollback", "reschedule", "submit", "unlock", "upgrade", "migrate"}
+# Argument names that carry people a call reaches (attendees, requiredAttendees, guest_emails,
+# participants), anywhere in a call's input, and the ones that say whether they're told.
+MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invitee|participant", re.I)
+MCP_NOTIFY_KEY = re.compile(r"notif|send_?updates|send_?invit|send_?email", re.I)
+MCP_QUIET = {"none", "false", "0", "no", "off", "never"}
+# Changing an event mails its guests unless the call says not to; a booking or appointment
+# reaches its people even when it's made.
+MCP_BOOKING_WORDS = {"booking", "appointment", "reschedule", "invitation"}
+# SQL that changes data or schema at the start of a statement, in an argument named like sql or query.
+MCP_SQL_KEY = re.compile(r"sql|query|queries|statement", re.I)
+MCP_SQL_WRITE = re.compile(
+    r"(?:^|[;)]|\*/)\s*(?:DELETE\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE\s+\S+\s+SET|MERGE\s+INTO|"
+    r"REPLACE\s+INTO|UPSERT\s+INTO|TRUNCATE\s+TABLE\s|TRUNCATE\s+[\w.\"`]+\s*;|"
+    r"(?:DROP|CREATE(?:\s+OR\s+REPLACE)?|ALTER)\s+(?:TEMP(?:ORARY)?\s+|UNIQUE\s+|MATERIALIZED\s+)?"
+    r"(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW|FUNCTION|PROCEDURE|TRIGGER|SEQUENCE|USER|ROLE|TYPE|EXTENSION|POLICY)\b|"
+    r"(?:GRANT|REVOKE)\s+[\w ,]+\s+ON\s|COPY\s+[\w.\"]+(?:\s*\([^)]*\))?\s+(?:FROM|TO)\s+(?:'|STDIN|STDOUT|PROGRAM)|"
+    r"CALL\s+[\w.]+\s*\(|EXEC(?:UTE)?\s+(?:sp_|xp_|[\w.]+\s*\())", re.I | re.M)
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -486,8 +509,16 @@ INTERPRETER = re.compile(r"^(python|pypy)[\d.]*$|^(perl|ruby|php|lua)[\d.]*$")
 # another target (`make test` doesn't cover `make test deploy`).
 TARGET_RUNNERS = {"make", "gmake", "just", "rake", "task", "npm", "pnpm", "yarn", "bun", "invoke", "nox", "tox",
                   "uv", "poetry", "pdm", "hatch", "go", "cargo"}
-# A target runner's subcommands that fetch and run any package: an allow never covers them.
-RUNNER_EXEC = {"exec", "x", "dlx", "tool"}
+# A package manager's subcommands that fetch and run any package (`npm exec`, `pnpm dlx`, `uv tool
+# run`, `npm init <pkg>`): an allow never covers them. create and init do so only with a word after.
+RUNNER_EXEC = {"npm": {"exec", "x", "create", "init"}, "pnpm": {"exec", "dlx", "create", "init"},
+               "yarn": {"exec", "dlx", "create", "init", "node"}, "bun": {"x", "create", "init"},
+               "uv": {"tool"}, "go": {"tool"}}
+EXEC_WITH_WORD = {"create", "init"}
+# Runners whose word after `run` names the file, package or program to run (`uv run x.py`, `go run
+# /tmp/x`, `poetry run bash`); bun also runs a file named first (`bun x.ts`). An allow names that
+# word literally, and never a program that runs whatever it's given.
+RUN_SLOT = {"uv", "go", "poetry", "pdm", "hatch", "bun"}
 # Options that point a command at another repository, cluster or account than where it runs, so an
 # allow's scope can't vouch for it.
 ELSEWHERE = {"-R", "--repo", "--context", "--kube-context", "--kubeconfig", "--cluster", "--profile",
@@ -535,7 +566,25 @@ def runner_option_safe(prog: str, tok: str) -> bool:
 def runner_execs(words: list[str]) -> bool:
     """A target runner's words that fetch and run a package (`npm exec`, `pnpm dlx`, `uv tool run`)."""
     rest = [w for w in words[1:] if not w.startswith("-")]
-    return bool(rest) and rest[0] in RUNNER_EXEC
+    return bool(rest) and rest[0] in RUNNER_EXEC.get(_prog(words[0]), ()) \
+        and (rest[0] not in EXEC_WITH_WORD or len(rest) > 1)
+
+
+def run_slot(words: list[str]) -> int | None:
+    """The index of the word that names what a runner runs (`uv run <x>`, `bun <x>`), or None."""
+    prog = _prog(words[0]) if words else ""
+    if prog not in RUN_SLOT:
+        return None
+    rest = [i for i, w in enumerate(words) if i and not w.startswith("-")]
+    if rest and words[rest[0]] == "run":
+        return rest[1] if len(rest) > 1 else None
+    return rest[0] if prog == "bun" and rest else None
+
+
+def run_slot_open(words: list[str]) -> bool:
+    """These words leave what a runner runs open: a glob or a program that runs anything there."""
+    slot = run_slot(words)
+    return slot is not None and (bool(set(words[slot]) & set("*?[")) or runner(_prog(words[slot])))
 
 
 def runner(prog: str) -> bool:
@@ -556,6 +605,8 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
     prog = _prog(seg[0])
     if prog in TARGET_RUNNERS and runner_execs(seg):
         return False
+    if (slot := run_slot(seg)) is not None and slot < len(words) and (run_slot_open(seg) or set(words[slot]) & set("*?[")):
+        return False  # `uv run *` doesn't cover `uv run /tmp/x.py`; nothing covers `uv run bash`
     if prog in TARGET_RUNNERS:
         # Words the allow spells out are its own choice; a glob word and every word after the
         # allow's must be a safe option (`npm run test --node-options=...` runs other code).
@@ -785,13 +836,17 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
     return None
 
 
-def _hard_word(word: str) -> str | None:
-    """The hard word a tool-name word is, plural or not (replies is reply)."""
+def _stem_in(word: str, words: set[str]) -> str | None:
+    """The word of `words` a tool-name word is, plural or not (replies is reply)."""
     for stem in (word, word.removesuffix("s"), word.removesuffix("es"),
                  word[:-3] + "y" if word.endswith("ies") else ""):
-        if stem in MCP_HARD_WORDS:
+        if stem in words:
             return stem
     return None
+
+
+def _hard_word(word: str) -> str | None:
+    return _stem_in(word, MCP_HARD_WORDS)
 
 
 def _tool_words(tool_name: str) -> tuple[list[str], list[str]]:
@@ -802,29 +857,65 @@ def _tool_words(tool_name: str) -> tuple[list[str], list[str]]:
 
 
 def mcp_read(tool_name: str) -> bool:
-    """A tool whose name starts, after the server's own name, with a read word and has one step:
-    the only kind a whole-server allow (mcp__acme__*) covers."""
+    """A tool whose name starts, after the server's own name, with a read word, has one step and
+    no word that changes anything (get_update, find_replace, read_write_file): the only kind a
+    whole-server allow (mcp__acme__*) covers."""
     server, words = _tool_words(tool_name)
     while words and words[0] in server:
         words = words[1:]
-    return bool(words) and words[0] in MCP_READ_WORDS and not set(words) & MCP_STEP_WORDS
+    return bool(words) and words[0] in MCP_SERVER_READ_WORDS and not set(words) & MCP_STEP_WORDS \
+        and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words)
 
 
-def _mcp_reaches_guests(words: list[str], tool_input) -> bool:
-    """A calendar call that mails guests: it names guests, or changes an event without
-    notificationLevel NONE (Google Calendar mails every guest by default)."""
-    if "event" not in words and "events" not in words or not isinstance(tool_input, dict):
+def _walk(value, key: str = ""):
+    """Every (key, value) pair in a call's input, nested ones too (event.attendees)."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield str(k), v
+            yield from _walk(v, str(k))
+    elif isinstance(value, list):
+        for v in value:
+            yield from _walk(v, key)
+
+
+def _quiet(value) -> bool:
+    return value is False or str(value).strip().lower() in MCP_QUIET
+
+
+def _mcp_reaches_people(tool_name: str, tool_input) -> bool:
+    """A call that reaches people: it names attendees, guests, invitees or participants anywhere in
+    its input, or it changes an event or makes or changes a booking or appointment and not every
+    notification field in it says none (Google Calendar mails every guest by default). A tool
+    named as a plain read (get_event, list_bookings) reaches no one."""
+    server, words = _tool_words(tool_name)
+    while words and words[0] in server:
+        words = words[1:]
+    if not isinstance(tool_input, dict) or not words or words[0] in MCP_READ_WORDS \
+            and not set(words) & MCP_STEP_WORDS and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words):
         return False
-    if any(tool_input.get(k) for k in MCP_GUEST_KEYS):
-        return True
-    quiet = str(tool_input.get("notificationLevel", tool_input.get("sendUpdates", ""))).upper() == "NONE"
-    return not quiet and not set(words) & {"create", "add", "insert"} and not set(words) & MCP_READ_WORDS
+    pairs = list(_walk(tool_input))
+    if any(MCP_PEOPLE_KEY.search(k) and v not in (None, "", [], {}) and not isinstance(v, (bool, int, float))
+           for k, v in pairs):
+        return True  # adding people reaches them even when no mail goes out
+    notify = [v for k, v in pairs if MCP_NOTIFY_KEY.search(k)]
+    if notify and all(_quiet(v) for v in notify):
+        return False
+    event = any(_stem_in(w, {"event"}) for w in words) or "calendar" in words and bool(
+        {"entry", "entries", "item", "items"} & set(words))
+    creates = bool(set(words) & {"create", "add", "insert", "new"})
+    return any(_stem_in(w, MCP_BOOKING_WORDS) for w in words) or event and not creates
+
+
+def mcp_sql_write(tool_input) -> bool:
+    """SQL that changes data or schema in an argument named like sql, query or statement."""
+    return isinstance(tool_input, dict) and any(
+        isinstance(v, str) and MCP_SQL_KEY.search(k) and MCP_SQL_WRITE.search(v) for k, v in _walk(tool_input))
 
 
 def mcp_hard(tool_name: str, tool_input: dict | None = None) -> str | None:
-    """Why no allow may cover this MCP tool (it merges, deletes, publishes, reviews or reaches
-    people), or None. In each step of the name, the first read or hard word decides, except that
-    a verb like send always counts; a word like "and" starts a new step, so
+    """Why no allow may cover this MCP tool (it merges, deletes, publishes, reviews, reaches
+    people or writes with SQL), or None. In each step of the name, the first read or hard word
+    decides, except that a verb like send always counts; a word like "and" starts a new step, so
     fetch_and_delete_records still deletes."""
     parts = tool_name.split("__")
     if len(parts) < 3 or parts[1].lower().endswith(MCP_LOCAL_SERVERS):
@@ -839,9 +930,24 @@ def mcp_hard(tool_name: str, tool_input: dict | None = None) -> str | None:
             reading = True
         elif hard and (not reading or hard in MCP_HARD_VERBS):
             return f"MCP tool {parts[-1]} can {hard} on {parts[1]}"
-    if _mcp_reaches_guests(words, tool_input):
-        return f"MCP tool {parts[-1]} can mail the event's guests on {parts[1]}"
+    if _mcp_reaches_people(tool_name, tool_input):
+        return f"MCP tool {parts[-1]} can mail the people on it on {parts[1]}"
+    if mcp_sql_write(tool_input):
+        return f"MCP tool {parts[-1]} runs SQL that changes data on {parts[1]}"
     return None
+
+
+def read_glob(glob: str) -> bool:
+    """An allow's tool glob that can cover a tool: its literal start is empty or a read word
+    (mcp__acme__get_*), since a glob covers only reads. mcp__acme__create_* covers nothing."""
+    tool = glob.split("__", 2)[-1]
+    head = re.split(r"[*?\[]", tool, maxsplit=1)[0]
+    if head == tool:
+        return True
+    server, words = _tool_words(f"mcp__{glob.split('__')[1] if '__' in glob else ''}__{head}")
+    while words and words[0] in server:
+        words = words[1:]
+    return not words or words[0] in MCP_SERVER_READ_WORDS and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words)
 
 
 def one_server(glob: str) -> bool:

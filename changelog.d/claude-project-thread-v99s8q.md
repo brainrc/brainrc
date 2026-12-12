@@ -11,9 +11,11 @@ bump: patch
   prompt. An allow's words match the command's from the start, one for one; a scoped allow is
   checked where the command runs and never covers `--repo` or `--context` elsewhere; a `tool` allow
   names one MCP server, covers only read tools when it names them by glob, and never covers a tool
-  that merges, deletes, publishes, sends, reviews or reaches people, or a calendar call that mails
-  guests. After `make`, `npm`, `go`, `cargo`, `uv` and other target runners an allow covers only
-  options that change output or speed, and never `npx`, `uvx`, `pipx` or `npm exec`. A deny beats
+  that merges, deletes, publishes, sends, reviews or reaches people, a call that names attendees
+  or guests anywhere in its input, an event or booking change that may mail them, or write SQL.
+  After `make`, `npm`, `go`, `cargo`, `uv` and other target runners an allow covers only options
+  that change output or speed, never `npx`, `uvx`, `pipx`, `npm exec` or `npm create`, and names
+  what `uv run`, `go run`, `poetry run` or `bun` runs exactly. A deny beats
   an ask beats an allow; `validate` refuses an allow that would match a hard stop, names a program
   by glob or one that runs what it's handed (`ssh`, a shell, an interpreter, `npx`), and the hook
   never lets one cover a hard stop (#410).

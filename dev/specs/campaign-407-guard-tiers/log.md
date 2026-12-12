@@ -48,3 +48,13 @@ the same branch.
 Every earlier fix held. Three gaps (Google Calendar guest fields and update mail, package runners
 like `npx` and `go run`, write tools under a whole-server MCP allow) and two nits, fixed on the
 same branch.
+
+## 2026-12-12T20:50:19Z · CI finished at d0ab6fe, the fourth review's fixes
+19 checks passed and 2 were skipped.
+
+## 2026-12-12T21:00:12Z · fifth review back
+Every earlier fix held. Three gaps (a glob in the slot that names what `uv run`, `go run`, `bun`
+or `npm create` runs; write words after a read word under a whole-server MCP allow, and `query`
+with write SQL; attendee fields other than Google Calendar's, nested ones, and booking tools) and
+two nits, fixed on the same branch by class: the run slot, change words anywhere in a read name,
+people keys anywhere in any call's input.

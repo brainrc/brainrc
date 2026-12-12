@@ -123,15 +123,23 @@ other word, or anything after `--` needs the allow to spell it out. So `make tes
 `npm run test -- --watch` for that), and `go test` doesn't cover `go test /tmp/x`, though each still
 trusts what the repo's own `test` target runs. An allow never covers a program that runs a command
 or package it's handed (`ssh`, `bash`, `xargs`, `python3`, `npx`, `uvx`, `pipx`, `npm exec`,
-`pnpm dlx`, …).
+`pnpm dlx`, `npm create <pkg>`, `npm init <pkg>`, `yarn node`, …), and it names what `uv run`,
+`go run`, `poetry run`, `hatch run`, `pdm run` and `bun` run exactly: `uv run pytest`, never
+`uv run *` (which would cover `uv run /tmp/x.py`) or `poetry run bash`. `npm run *`, `make *` and
+`just *` are fine, since they run the repo's own scripts and targets.
 
 A `tool` allow names one MCP server, and one that names its tools by glob (`mcp__acme-jira__*`,
 `mcp__acme-jira__get*`) covers only reads: tools whose name starts with get, list, search, read
-and the like. Name each write tool you trust (`mcp__acme-jira__create_issue`). No allow covers a
-tool whose name merges, deletes, publishes, sends, reviews or reaches people (reply, comment,
-message, email, mention, call, invite, share, react, …), or a calendar call that mails guests:
-one that names guests, or changes an event without `notificationLevel = "NONE"`. A scoped allow is checked in the folder the command runs in, after any
-`cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
+and the like and has no word anywhere that can change something (`get_update`, `find_replace`,
+`read_write_file` and `query`, which can run any SQL, aren't reads). Name each write tool you
+trust (`mcp__acme-jira__create_issue`); `validate` refuses a glob like `mcp__acme__create_*`,
+which covers nothing. No allow covers a tool whose name merges, deletes, publishes, sends,
+reviews or reaches people (reply, comment, message, email, mention, call, invite, share, react,
+…), a call whose input names attendees, guests, invitees or participants anywhere (nested too), a
+change to an event or a booking or appointment unless every notification field in the call says
+none (`notificationLevel`, `sendUpdates`, `sendNotifications`), or SQL that changes data or schema
+in an argument like `sql` or `query`. A scoped allow is checked in the folder the command runs in,
+after any `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
 
 `apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`
 rather than loosening anything. A deny beats an ask beats an allow; the message and the log name

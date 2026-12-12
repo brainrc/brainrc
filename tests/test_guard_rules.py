@@ -84,10 +84,20 @@ class GuardRulesTest(TempRepoCase):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("a hard stop the guard always asks about" in e for e in errors), errors)
         for match in ("ssh build-*", "python3.12", "node", "pwsh -c", "npx prettier", "uvx ruff", "bunx x",
-                      "pipx run x", "npm exec prettier", "pnpm dlx x", "uv tool run ruff"):
+                      "pipx run x", "npm exec prettier", "pnpm dlx x", "uv tool run ruff", "npm create x",
+                      "npm init *", "yarn create *", "pnpm create x", "bun x evil", "yarn node"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("uv run *", "go run *", "bun *", "bun run *", "poetry run *", "hatch run *", "pdm run *",
+                      "uv run bash", "poetry run python", "uv run --frozen *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("which could run any file or program" in e for e in errors), errors)
+        for tool in ("mcp__acme__create_*", "mcp__acme__update*", "mcp__acme__get_update*", "mcp__acme__query*"):
+            with self.subTest(tool=tool):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\ntool = "{tool}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("covers no tools" in e for e in errors), errors)
         for match in ("*", "acme-*", "python*"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
@@ -103,6 +113,13 @@ class GuardRulesTest(TempRepoCase):
                          '[[guard.allow]]\nmatch = "npm run test"\nreason = "r"\n'
                          '[[guard.allow]]\nmatch = "go test"\nreason = "r"\n'
                          '[[guard.allow]]\nmatch = "uv run pytest"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "npm run *"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "make *"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "just *"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "npm init"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "make tool"\nreason = "r"\n'
+                         '[[guard.allow]]\ntool = "mcp__acme__*"\nreason = "r"\n'
+                         '[[guard.allow]]\ntool = "mcp__acme__create_issue"\nreason = "r"\n'
                          '[[guard.allow]]\ntool = "mcp__acme-jira__get*"\nreason = "r"\n')
         self.assertEqual(pack_toml_findings(near)[0], [])
         errors = pack_toml_findings(self.pack('[[guard.allow]]\npath = "~/.acme"\nreason = "r"\nscope = {}\n'))[0]

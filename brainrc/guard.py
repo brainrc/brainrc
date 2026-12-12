@@ -187,6 +187,10 @@ def _allow_errors(rule_words: list[str], at: str) -> list[str]:
     if program in SHELLS or hook.runner(program) or (
             program in hook.TARGET_RUNNERS and hook.runner_execs([program, *rule_words[1:]])):
         return [f"{at}: an allow can't name `{' '.join(rule_words[:2])}`, which runs whatever it's given"]
+    if hook.run_slot_open([program, *rule_words[1:]]):
+        slot = hook.run_slot([program, *rule_words[1:]])
+        return [f"{at}: an allow must name what `{' '.join(rule_words[:slot])}` runs exactly, not "
+                f"`{rule_words[slot]}`, which could run any file or program"]
     if (stop := hard_stop(rule_words)):
         return [f"{at}: this allow would match `{stop}`, a hard stop the guard always asks about; "
                 "name the command more narrowly"]
@@ -198,6 +202,9 @@ def _tool_allow_errors(tool, at: str) -> list[str]:
     if not hook.one_server(str(tool)):
         return [f"{at}: an allow's `tool` must name one MCP server exactly (mcp__acme-jira__get*), "
                 "not a glob over servers"]
+    if not hook.read_glob(str(tool)):
+        return [f"{at}: `{tool}` covers no tools: a tool glob covers only reads (mcp__acme__get_*), "
+                "so name each write tool exactly"]
     return []
 
 

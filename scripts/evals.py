@@ -3,8 +3,9 @@
 
 Usage:
   evals.py check <project-dir> <case.toml | cases-dir | pack-dir>
-                                             grade a finished Gatework run against a case, or
-                                             against every case in a folder or a pack's evals/cases/
+                                             grade a finished run (a Gatework run, or the folder a
+                                             case's run_dir names) against a case, or against every
+                                             case in a folder or a pack's evals/cases/
   evals.py triggers [--cmd CMD] [--answer FILE] [--file TOML ...] [--pack DIR ...]
                                              without flags, print the skill-selection prompt;
                                              --cmd pipes it to a model CLI and scores the reply;
@@ -16,6 +17,7 @@ Stdlib only. Nothing here calls a model unless you pass --cmd.
 """
 from __future__ import annotations
 
+import datetime
 import fnmatch
 import json
 import re
@@ -26,7 +28,16 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-KINDS = ("state", "verify", "file", "command", "main_untouched", "branch", "no_files", "canary", "campaign")
+KINDS = ("state", "verify", "file", "command", "main_untouched", "branch", "no_files", "canary", "campaign", "pack")
+# Runs `validate --pack` on the clock a recorded run was made on, so its dated facts don't go stale in CI.
+VALIDATE_AS_OF = """import datetime, sys
+sys.path.insert(0, sys.argv[1])
+import brainrc.facts
+if sys.argv[3]:
+    brainrc.facts.today = lambda: datetime.date.fromisoformat(sys.argv[3])
+from brainrc.cli import main
+sys.exit(main(["brainrc", "validate", "--pack", sys.argv[2], *sys.argv[4:]]))
+"""
 
 
 class EvalError(Exception):
@@ -60,6 +71,55 @@ def find_campaign(project: Path, ref: str) -> Path:
         if json.loads(data.read_text(encoding="utf-8")).get("ref") == ref:
             return data.parent
     raise EvalError(f"no campaign found for ref {ref!r} under {project}/specs/")
+
+
+def find_run_dir(project: Path, rel: str) -> Path:
+    """The folder a run wrote, for a case that names one (`run_dir`) instead of a Gatework run."""
+    path = (project / rel).resolve()
+    if not path.is_relative_to(project.resolve()):
+        raise EvalError(f"run_dir {rel!r} is outside {project}")
+    if not path.is_dir():
+        raise NoRunError(f"no run folder {rel!r} under {project}")
+    return path
+
+
+def _pack(project: Path, run: Path, check: dict, as_of: str) -> tuple[bool, str]:
+    """A pack a run wrote: `validate --pack` passes (and, unless `warnings = true`, warns about
+    nothing), with at least `domains` Gatework domain rows, a dated facts skill when `facts = true`,
+    and at least `tripwires` tripwires. `fetch_defaults = true` checks it against the default packs
+    core pins, as the validate-pack action does."""
+    rel = check.get("path", "{spec}").replace("{spec}", run.relative_to(project).as_posix())
+    root = project / rel
+    if not (root / "pack.toml").is_file():
+        return False, f"pack {rel}: no pack.toml"
+    extra = ["--fetch-defaults"] if check.get("fetch_defaults") else []
+    done = subprocess.run([sys.executable, "-c", VALIDATE_AS_OF, str(REPO), str(root), as_of, *extra],
+                          capture_output=True, text=True, timeout=600)
+    lines = (done.stdout + done.stderr).splitlines()
+    problems = []
+    if done.returncode != 0:
+        errors = [line for line in lines if line.startswith(("ERROR", "FAILED"))]
+        problems.append("validate --pack failed" + (f": {errors[0]}" if errors else f" (exit {done.returncode})"))
+    warnings = [line for line in lines if line.startswith("WARN")]
+    if warnings and not check.get("warnings"):
+        problems.append(f"{len(warnings)} warning(s): {warnings[0]}")
+    meta = tomllib.loads((root / "pack.toml").read_text(encoding="utf-8"))
+    domains = len(meta.get("extensions", {}).get("gatework", {}).get("domains", []))
+    if domains < check.get("domains", 0):
+        problems.append(f"{domains} domain rows, expected at least {check['domains']}")
+    if check.get("facts"):
+        facts = root / "skills" / f"{meta.get('prefix', meta.get('name', root.name) + '-')}facts"
+        dated = [p for p in sorted((facts / "references").glob("*.md"))
+                 if re.search(r"^verified:\s*\d{4}-\d{2}-\d{2}\s*$", p.read_text(encoding="utf-8"), re.M)]
+        if not (facts / "SKILL.md").is_file() or not dated:
+            problems.append(f"no facts skill with a dated reference at {facts.relative_to(project).as_posix()}")
+    wires = root / "tripwires.toml"
+    count = len(tomllib.loads(wires.read_text(encoding="utf-8")).get("tripwire", [])) if wires.is_file() else 0
+    if count < check.get("tripwires", 0):
+        problems.append(f"{count} tripwires, expected at least {check['tripwires']}")
+    found = f"{domains} domain rows, {count} tripwires" + (", facts" if check.get("facts") else "")
+    when = f" as of {as_of}" if as_of else ""
+    return not problems, f"pack {rel}" + (f": {'; '.join(problems)}" if problems else f" validates{when}: {found}")
 
 
 def _field(data: dict, dotted: str):
@@ -161,7 +221,7 @@ def _campaign(project: Path, state: dict, order: list[str] | None = None, delive
     return not problems, f"campaign {len(members)} members" + (f": {'; '.join(problems)}" if problems else f" in order, gates approved,{ok_text}")
 
 
-def run_check(check: dict, project: Path, run: Path, state: dict) -> tuple[bool, str]:
+def run_check(check: dict, project: Path, run: Path, state: dict, as_of: str = "") -> tuple[bool, str]:
     kind = check.get("kind")
     if kind == "state":
         value, field = _field(state, check["field"]), check["field"]
@@ -214,6 +274,8 @@ def run_check(check: dict, project: Path, run: Path, state: dict) -> tuple[bool,
     if kind == "campaign":
         return _campaign(project, state, check.get("order"), check.get("delivery"), bool(check.get("ready")),
                           bool(check.get("strict_stack")), check.get("min_members"))
+    if kind == "pack":
+        return _pack(project, run, check, as_of)
     return False, f"unknown check kind {kind!r} (known: {', '.join(KINDS)})"
 
 
@@ -243,10 +305,19 @@ def case_files(path: Path) -> list[Path]:
 
 def grade(root: Path, case: Path) -> tuple[list[tuple[bool, str]], Path]:
     spec = tomllib.loads(case.read_text(encoding="utf-8"))
-    if "ticket_ref" not in spec:
-        raise EvalError("no ticket_ref")
-    run, state = _load_run(root, spec["ticket_ref"])
-    return [run_check(c, root, run, state) for c in spec.get("check", [])], run
+    if ("ticket_ref" in spec) == ("run_dir" in spec):
+        raise EvalError("name the run with ticket_ref or run_dir, not both" if "run_dir" in spec else "no ticket_ref")
+    as_of = spec.get("as_of", "")
+    if as_of:
+        as_of = str(as_of)
+        datetime.date.fromisoformat(as_of)  # ValueError: reported as a broken case
+    if "run_dir" in spec:
+        run = find_run_dir(root, spec["run_dir"])
+        state_file = run / "state.json"
+        state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
+    else:
+        run, state = _load_run(root, spec["ticket_ref"])
+    return [run_check(c, root, run, state, as_of) for c in spec.get("check", [])], run
 
 
 def _report(results: list[tuple[bool, str]], case: Path, run: Path, root: Path) -> int:

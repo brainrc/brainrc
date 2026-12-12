@@ -1,6 +1,6 @@
 # Spec: pack-builder, interview and pack plan
 
-Ticket: gh:168 · Size: standard · Status: presented in draft PR #406 (campaign gh:122); not yet approved
+Ticket: gh:168 · Size: standard · Status: delivered (campaign gh:122): brainrc/brainrc#406, released in v0.8.50, and brainrc/packs#4, both merged
 
 ## Problem
 Building a pack means knowing brainrc's layout, naming rules, facts format, guard rules and

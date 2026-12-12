@@ -29,3 +29,31 @@ The pack `brainrc/pack-builder` in brainrc/packs: the skill reads the instructio
 importers read, interviews, writes a plan from a template with every section filled or not
 applicable, checks the name with `brainrc new pack --dry-run`, and stops for approval. See
 `dev/specs/168-pack-builder-plan/`.
+
+## engine · gh:168 · delivered
+Draft PRs brainrc/brainrc#406 (the official ID) and brainrc/packs#4 (the pack). They opened while
+#169 and #170 were still being built locally, so review could start; the next child's PRs open
+once these merge.
+
+## engine · gh:169 · built
+`references/generate.md`: from the approved plan, `brainrc new pack`, `import` into `.import`,
+rules, domain skills, facts, tripwires, guard rules with tests, gates, then `validate --pack` until
+clean. Followed by hand on the acme-web plan, it gave a pack that validates with no warnings. See
+`dev/specs/169-pack-builder-generate/`.
+
+## 2026-12-02T01:39:42Z · engine · gh:168 · merged
+The maintainer merged brainrc/brainrc#406 (released in v0.8.50) and said yes to brainrc/packs#4,
+which merged once its CI pinned v0.8.50. #168 closed with a note naming both.
+
+## 2026-12-02T01:41:02Z · engine · gh:169 · delivered
+Draft PR brainrc/packs#5, restarted from `main`. Review asked for the plan to record Gatework's
+state, for the approval stop to say what approving writes, and for every command in a bash block;
+fixed, and the re-review was clean.
+
+## 2026-12-12T02:18:12Z · engine · gh:169 · merged
+Merged on the maintainer's word, released in brainrc/packs v0.2.2. #169 closed with a note.
+
+## engine · gh:170 · built
+`evals.py check` grades a folder a run wrote (`run_dir`) with a `pack` check, on a fixed day
+(`as_of`). The pack ships `pack-builder-001`, the recorded acme-web pack. See
+`dev/specs/170-pack-builder-eval/`.

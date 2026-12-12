@@ -19,22 +19,22 @@
       "status": "delivered",
       "slug": "168-pack-builder-plan",
       "branch": "claude/project-thread-f9xi42",
-      "pr": 406
+      "pr": "https://github.com/brainrc/brainrc/pull/406"
     },
     {
       "ref": "gh:169",
       "order": 2,
       "depends_on": [],
-      "status": "waiting",
+      "status": "delivered",
       "slug": "169-pack-builder-generate",
       "branch": "claude/project-thread-f9xi42",
-      "pr": null
+      "pr": "https://github.com/brainrc/packs/pull/5"
     },
     {
       "ref": "gh:170",
       "order": 3,
       "depends_on": [],
-      "status": "waiting",
+      "status": "in_progress",
       "slug": "170-pack-builder-eval",
       "branch": "claude/project-thread-f9xi42",
       "pr": null

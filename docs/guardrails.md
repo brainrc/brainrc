@@ -62,6 +62,11 @@ longer installs. The hook starts its own copy of each pinned server next to Clau
 All three are stdlib Python, tested in `tests/test_hooks.py` and `tests/test_mcp_pins.py`.
 Harness permission modes still apply.
 
+A step is approved once. Core's rules (`rules/10-git.md`, `rules/30-guardrails.md`) tell the model
+not to ask in chat for a step the hook will ask about, or that an active Gatework run's gate
+approved, so a push outside a run is approved once, by the hook. Messages
+to people and public posts, which no hook sees, are still asked about in chat.
+
 ### Decision log
 
 Every deny and ask the two guards make, in any tool, goes to `$BRAINRC_HOME/guard-log.jsonl`, one

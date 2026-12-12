@@ -12,6 +12,14 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.51 (2026-12-12)
+
+- `evals.py check` grades a folder a run wrote, not only a Gatework run (#170): a case names it
+  with `run_dir`, a `pack` check passes when `validate --pack` does with no warnings and the pack
+  has the domain rows, tripwires and dated facts the case asks for, and `as_of` grades on a fixed
+  day so a recorded run's facts don't go stale. brainrc/packs' `pack-builder` uses it for its
+  recorded run (#169, #170).
+
 ## 0.8.50 (2026-12-02)
 
 - `brainrc/pack-builder` is an official pack ID (#168): the pack-builder skill, which reads your

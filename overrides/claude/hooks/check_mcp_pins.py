@@ -4,7 +4,9 @@
 `brainrc pin-mcp` records a hash of each tool definition (name, description, input schema, ...)
 of the stdio servers brainrc installs, in $BRAINRC_HOME/mcp-pins.json. At session start this
 hook starts each pinned server, lists its tools over MCP's stdio JSON-RPC, and warns, in the
-session and to the model, about every tool that was changed, added or removed since (#290).
+session and to the model, about every tool that was changed, added or removed since (#290). The pin
+also keeps each tool's annotation hints (readOnlyHint, ...), which the guard decides from (#413), so
+a changed hint is named as such.
 
 Fail-open and bounded: a missing or unreadable pin file, a server that won't start, or one that
 doesn't answer within BUDGET seconds warns nothing and blocks nothing. It has no network code;
@@ -33,6 +35,7 @@ SHOWN = 10  # tool names shown per server; the rest are counted
 SAFE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 PROTOCOL = "2025-06-18"
 PINS, LAST = "mcp-pins.json", "mcp-pins.last.json"
+HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
 
 
 def settings_home() -> Path:
@@ -48,6 +51,12 @@ def tool_hash(tool: dict) -> str:
     body = {k: v for k, v in tool.items() if k != "_meta"}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def hints(tool: dict) -> dict[str, bool]:
+    """A tool's annotation hints that are true or false; {} when it gives none."""
+    found = tool.get("annotations")
+    return {k: found[k] for k in HINTS if isinstance(found, dict) and isinstance(found.get(k), bool)}
 
 
 def _stop(proc: subprocess.Popen) -> None:
@@ -138,10 +147,13 @@ def list_tools(command: str, args: list[str], timeout: float) -> list[dict]:
         _stop(proc)
 
 
-def compare(pinned: dict[str, str], tools: list[dict]) -> list[str]:
-    """`changed X`, `added X`, `removed X` for each tool that differs from its pin."""
+def compare(pinned: dict[str, str], tools: list[dict], marks: dict | None = None) -> list[str]:
+    """`changed X`, `added X`, `removed X` for each tool that differs from its pin, `annotations X`
+    for one whose hints differ from the pinned marks (None: a pin from before they were kept)."""
     now = {t["name"]: tool_hash(t) for t in tools}
-    out = [f"changed {n}" for n in sorted(set(now) & set(pinned)) if now[n] != pinned[n]]
+    flips = {t["name"] for t in tools if marks is not None and hints(t) != marks.get(t["name"], {})}
+    out = [f"{'annotations' if n in flips else 'changed'} {n}" for n in sorted(set(now) & set(pinned))
+           if now[n] != pinned[n]]
     out += [f"added {n}" for n in sorted(set(now) - set(pinned))]
     return out + [f"removed {n}" for n in sorted(set(pinned) - set(now))]
 
@@ -152,7 +164,8 @@ def check(servers: dict, budget: float) -> dict[str, list[str] | str]:
 
     def one(name: str, pin: dict) -> None:
         try:
-            results[name] = compare(pin.get("tools", {}), list_tools(pin["command"], pin.get("args", []), budget))
+            marks = pin.get("annotations") if isinstance(pin.get("annotations"), dict) else None
+            results[name] = compare(pin.get("tools", {}), list_tools(pin["command"], pin.get("args", []), budget), marks)
         except TimeoutError:
             results[name] = "timeout"
         except Exception:  # fail open: anything else is "not checked", never a warning
@@ -172,6 +185,7 @@ def _shown(change: str) -> str:
     """`changed <name>` with a name the server chose: shown only if it is a plain identifier,
     since it lands in the model's context under brainrc's warning."""
     verb, _, name = change.partition(" ")
+    verb = "changed the annotations of" if verb == "annotations" else verb
     return f"{verb} {name}" if SAFE_NAME.fullmatch(name) else f"{verb} a tool with an unusual name"
 
 

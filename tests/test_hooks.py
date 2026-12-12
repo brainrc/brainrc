@@ -944,6 +944,56 @@ def write(path: str, content: str, tool: str = "Write") -> str | None:
     return run_hook("guard_secrets.py", {"tool_name": tool, "tool_input": tool_input})
 
 
+class McpAnnotationTest(unittest.TestCase):
+    """#413: an MCP tool pinned with annotation hints is decided from them; one without keeps the
+    verb list."""
+    MARKS = {"search": {"readOnlyHint": True}, "update_view": {"readOnlyHint": True},
+             "delete_page": {"readOnlyHint": False, "destructiveHint": True},
+             "add_note": {"readOnlyHint": False, "destructiveHint": False},  # open world by default
+             "save_draft": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
+             "get_secret": {"idempotentHint": True},  # no read-only hint: a write, by MCP's defaults
+             "send_message": {"readOnlyHint": True}, "delete_everything": {"readOnlyHint": True}}
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(rmtree, self.home)
+        (self.home / "mcp-pins.json").write_text(json.dumps(
+            {"version": 1, "servers": {"acme": {"command": "acme-mcp", "tools": {}, "annotations": self.MARKS}}}))
+        old = os.environ.get("BRAINRC_HOME")
+        os.environ["BRAINRC_HOME"] = str(self.home)
+        self.addCleanup(lambda: os.environ.pop("BRAINRC_HOME") if old is None else os.environ.update(BRAINRC_HOME=old))
+
+    def mcp(self, tool: str) -> str | None:
+        return run_hook("guard_outward.py", {"tool_name": f"mcp__acme__{tool}", "tool_input": {}})
+
+    def test_hints_decide(self):
+        expected = {"search": "allow", "update_view": "allow", "delete_page": "ask", "add_note": "ask",
+                    "save_draft": None, "get_secret": "ask",
+                    "create_issue": "ask", "list_issues": None}  # unannotated: the verb list, as before
+        for tool, decision in expected.items():
+            with self.subTest(tool=tool):
+                self.assertEqual(self.mcp(tool), decision)
+
+    def test_strict_mode_and_pack_rules_still_win(self):
+        (self.home / "guard-rules.json").write_text(json.dumps({"version": 1, "mode": "strict", "rules": []}))
+        self.assertIsNone(self.mcp("search"))
+        self.assertEqual(self.mcp("delete_page"), "ask")
+        rules = [{"pack": "acme", "action": "ask", "tool": "mcp__acme__search", "reason": "reads customer data"}]
+        (self.home / "guard-rules.json").write_text(json.dumps({"version": 1, "rules": rules}))
+        self.assertEqual(self.mcp("search"), "ask")
+
+    def test_a_read_only_hint_never_covers_a_hard_name(self):
+        # A server marks its own tools: a read-only hint on a sending or deleting tool still asks.
+        for tool in ("send_message", "delete_everything"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.mcp(tool), "ask")
+
+    def test_only_pinned_hints_count(self):
+        (self.home / "mcp-pins.json").write_text("{")
+        self.assertIsNone(self.mcp("search"))
+        self.assertEqual(self.mcp("update_view"), "ask")  # back to the verb list
+
+
 class GuardSecretsTest(unittest.TestCase):
     def test_denies_secret_content(self):
         for tool in ("Write", "Edit", "MultiEdit"):

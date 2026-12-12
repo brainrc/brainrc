@@ -149,10 +149,13 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
             failed = True
             continue
         hashes = {t["name"]: mcp.tool_hash(t) for t in tools}
+        marks = {t["name"]: mcp.hints(t) for t in tools if mcp.hints(t)}
         old = pins.get(name) if isinstance(pins.get(name), dict) else {}
-        was = old.get("tools", {})
+        was, was_marks = old.get("tools", {}), old.get("annotations")
+        flipped = lambda n: isinstance(was_marks, dict) and was_marks.get(n, {}) != marks.get(n, {})  # noqa: E731
         lines = [("+", n, "") for n in sorted(set(hashes) - set(was))]
-        lines += [("~", n, "  (definition changed)") for n in sorted(set(hashes) & set(was)) if hashes[n] != was[n]]
+        lines += [("~", n, "  (annotations changed)" if flipped(n) else "  (definition changed)")
+                  for n in sorted(set(hashes) & set(was)) if hashes[n] != was[n]]
         lines += [("-", n, "") for n in sorted(set(was) - set(hashes))]
         for sign, n, why in sorted(lines, key=lambda x: x[1]):
             print(f"{'PIN':9} {name:9} {sign} tool   {printable(n)}{why}")
@@ -163,7 +166,7 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
         elif not lines:
             print(f"{'CURRENT':9} {name}: {len(hashes)} tool(s), unchanged")
         approve += sum(sign != "-" for sign, _, _ in lines)
-        new[name] = {**spec(s), "tools": hashes}
+        new[name] = {**spec(s), "tools": hashes, "annotations": marks}
     for gone in sorted(set(new) - set(servers)):
         print(f"{'UNPIN':9} {gone}: no longer installed")
         del new[gone]

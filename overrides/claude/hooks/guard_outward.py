@@ -9,8 +9,10 @@ Everything else produces no output, leaving the normal permission flow unchanged
 Covers git/GitHub, package and image publishing, Terraform/OpenTofu/Terragrunt, Kubernetes,
 Helm, Argo CD, Flux, AWS CLI writes and secret reads, database migrations and SQL against
 non-local databases, and host reboot/poweroff. Commands wrapped in
-`sh -c '...'`, `eval`, `$(...)`, or backticks are checked too. MCP tools whose name contains a
-write verb (create, update, send, merge, ...) are asked about, except on local-only servers.
+`sh -c '...'`, `eval`, `$(...)`, or backticks are checked too. An MCP tool pinned with annotation
+hints (`brainrc pin-mcp`, #413) is decided from them: read-only runs with no prompt, a destructive
+or open-world one asks. Any other MCP tool whose name holds a write verb (create, update, send,
+merge, ...) is asked about, except on local-only servers.
 Dry runs and clearly local-only operations pass through without a prompt.
 
 Packs add rules of their own as [[guard.deny]] and [[guard.ask]] in pack.toml (#141): `brainrc
@@ -1186,6 +1188,37 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
     return None
 
 
+def pinned_hints(tool_name: str) -> dict | None:
+    """The annotation hints `brainrc pin-mcp` recorded for this tool, after the user approved its
+    server's tools; None when it has none (or the pins can't be read), so the verb list decides."""
+    parts = tool_name.split("__")
+    if len(parts) != 3:
+        return None
+    try:
+        data = json.loads((guard_common.settings_home() / "mcp-pins.json").read_text(encoding="utf-8"))
+        marks = data["servers"][parts[1]]["annotations"][parts[2]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return marks if isinstance(marks, dict) and marks else None
+
+
+def _mcp_why(tool_name: str) -> tuple[str | None, str | None, bool]:
+    """(rule, reason, read_only) for an MCP tool: from its pinned hints, else from its name. MCP's
+    defaults hold for a missing hint: a write is destructive and open-world unless it says not."""
+    hints = pinned_hints(tool_name)
+    if hints is None:
+        why = mcp_reason(tool_name)
+        return ("mcp-write" if why else None), why, False
+    server, tool = tool_name.split("__")[1:]
+    if hints.get("readOnlyHint") is True:
+        return None, None, True
+    if hints.get("destructiveHint", True) is not False:
+        return "mcp-destructive", f"MCP tool {tool} can delete or overwrite data in {server}, by its annotations", False
+    if hints.get("openWorldHint", True) is not False:
+        return "mcp-open-world", f"MCP tool {tool} writes to systems outside {server}, by its annotations", False
+    return None, None, False
+
+
 def _stem_in(word: str, words: set[str]) -> str | None:
     """The word of `words` a tool-name word is, plural or not (replies is reply)."""
     for stem in (word, word.removesuffix("s"), word.removesuffix("es"),
@@ -1434,19 +1467,22 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path,
     if "deny" in found:
         pack, reason, words = found["deny"]
         return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
+    rule, why, read_only = _mcp_why(tool_name)
     if "ask" in found:
-        pack, why, words = found["ask"]
-        why = mcp_reason(tool_name) or f"{why} ({pack} pack)"
-        return "ask", f"pack:{pack}", words, f"brainrc guard: {why}. Confirm this is approved."
+        pack, own, words = found["ask"]
+        return "ask", f"pack:{pack}", words, f"brainrc guard: {why or f'{own} ({pack} pack)'}. Confirm this is approved."
     if (hard := mcp_hard(tool_name, tool_input)):
         return "ask", "mcp-hard", tool_name, f"brainrc guard: {hard}. Confirm this is approved."
-    why = mcp_reason(tool_name)
-    allowed = found.get("allow") if conf["mode"] != "strict" else None
+    strict = conf["mode"] == "strict"
+    allowed = found.get("allow") if not strict else None
     if allowed:
         pack, reason, words = allowed
         return "allow", f"allow:{pack}", words, f"brainrc guard: allowed by the {pack} rules ({reason})."
     if why:
-        return "ask", "mcp-write", tool_name, f"brainrc guard: {why}. Confirm this is approved."
+        return "ask", rule, tool_name, f"brainrc guard: {why}. Confirm this is approved."
+    if read_only and not strict:
+        return "allow", "mcp-read-only", tool_name, \
+            f"brainrc guard: MCP tool {tool_name.split('__')[-1]} is read-only by its pinned annotations, allowed."
     return None
 
 

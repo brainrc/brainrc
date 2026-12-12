@@ -16,8 +16,11 @@ Layered, so no single layer has to be perfect.
 - git push, `reset --hard`, `clean -f`, `branch -D`, including with global options
   (`git -C dir push`); `gh` writes (PRs, issues, releases, repo, secrets, workflow runs,
   `gh api` writes, GraphQL mutations)
-- MCP tools whose name contains a write verb (`create_pull_request`, `addCommentToJiraIssue`,
-  `slack_send_message`, …), except local-only servers (memory, sequential-thinking, context7)
+- MCP tools pinned with annotations ([pin-mcp](mcp.md#pin-their-tools)) by their hints: read-only
+  runs with no prompt, destructive or open-world asks, and a hint never covers a tool whose name
+  sends, deletes or reaches people (`send_message` asks even when marked read-only). Others: when the name contains a write verb
+  (`create_pull_request`, `addCommentToJiraIssue`, `slack_send_message`, …), except on local-only
+  servers (memory, sequential-thinking, context7)
 - package/image publishing, `docker login`
 - `terraform|tofu|terragrunt` apply/destroy/import/taint/force-unlock, state surgery, workspace delete
 - `kubectl` mutations (apply, delete, patch, scale, exec, rollout restart, …), `helm`
@@ -234,8 +237,9 @@ prompt-injected ticket) set on getting around them. Matching text can't close th
 - **Aliases and wrappers**: `k delete …`, `tf apply`, a `Makefile` target, a shell function.
 - **Indirect execution**: a script, test, or build step that mutates internally
   (`python deploy.py`, `go run ./cmd/migrate`, a `boto3` or Kubernetes client call).
-- **MCP tools with no verb in the name** (`batch`, `run`, `execute`), and MCP servers that
-  are themselves write-capable.
+- **MCP tools with no verb in the name** (`batch`, `run`, `execute`) and no pinned annotations,
+  and MCP servers that are themselves write-capable. A server's annotations are its own claim: the
+  guard trusts the ones you pinned, and the session-start check names any that change.
 - **Credentials already in the environment**: if the shell has an admin AWS profile, a kube
   context with cluster-admin, or a Terraform backend it can write, one missed pattern is
   enough to change real infrastructure.

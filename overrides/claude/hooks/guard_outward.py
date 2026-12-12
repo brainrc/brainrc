@@ -22,6 +22,8 @@ Each finding has a tier (guard_tiers.py, E34): a hard stop always asks; tier 2 a
 or guard.local.toml's [[guard.allow]] covers it; tier 1 (your own branch pushed to origin, a draft
 PR) runs with no prompt in balanced mode. The hook says "allow" only when every simple command in
 the call is covered or harmless; otherwise it asks, or leaves the call to the tool's own prompts.
+A step approved at a Gatework gate with `brainrc gate approve` (guard_gate.py) is covered once, in
+any mode; a hard stop never is.
 """
 from __future__ import annotations
 
@@ -35,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits beside this hook
 import guard_common  # noqa: E402
+import guard_gate  # noqa: E402
 import guard_tiers  # noqa: E402
 from guard_tiers import HARD, TIER1  # noqa: E402
 
@@ -82,6 +85,9 @@ RULES: list[tuple[str, str, str]] = [
     ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bsecretsmanager\s+get-secret-value\b", "reveals secret values"),
     ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bssm\s+get-parameters?\b" + SAME_CMD + r"--with-decryption",
      "reveals secret values"),
+    # gate approvals (#412): the person checks every step the command names
+    ("gate-approve", r"\bbrainrc\b" + SAME_CMD + r"\bgate\s+approve\b|\bbrainrc\.gate\b",
+     "brainrc gate approve lets each step it names run once with no further prompt; check every one"),
     # hosts (Proxmox and Talos rules: examples/pack-homelab)
     ("host-power", r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
 ]
@@ -1134,21 +1140,27 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
     plain = guard_tiers.plain_command(command)
     items = findings(plain if plain is not None else command, cwd)
     ask = lambda f: ("ask", f.rule, f.words, f"brainrc guard: {f.reason}. Confirm this is approved.")  # noqa: E731
-    if (hard := next((f for f in items if f.tier == HARD), None)):
-        return ask(hard)
+    hard = [f for f in items if f.tier == HARD]
+    if hard:  # an approval's own prompt names it, whatever else matched
+        return ask(next((f for f in hard if f.rule == "gate-approve"), hard[0]))
     if "ask" in found:
         pack, why, words = found["ask"]
         return "ask", f"pack:{pack}", words, f"brainrc guard: {why} ({pack} pack). Confirm this is approved."
     strict = conf["mode"] == "strict"
     allows = [] if strict else [r for r in rules if r.get("action") == "allow"]
     cache, credit = {}, None
+    gate, taken = (guard_gate.load() if items else None), []
     for f in items:
         if f.tier == TIER1 and not strict:
             continue
-        if not (rule := _allowed_by(f.seg, allows, f.where, cache)):
+        if (rule := _allowed_by(f.seg, allows, f.where, cache)):
+            credit = credit or rule
+            continue
+        step = gate.find(f.seg, f.where, taken) if gate and f.seg and _plain(f.seg) else None
+        if step is None:
             return ask(f)
-        credit = credit or rule
-    if strict or plain is None:
+        taken.append(step)
+    if plain is None or (strict and not taken):
         return None
     risky = [f.seg for f in items]
     segments = _segments(_tokens(plain))
@@ -1157,6 +1169,13 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         if not (rule or seg in risky or _inert(seg)):
             return None
         credit = credit or rule
+    if taken:
+        if not gate.use(taken):  # unrecorded, a step could run twice
+            return ask(items[0])
+        f = items[0]
+        steps = ", ".join(str(i + 1) for i in sorted(taken))
+        return "allow", "gate-approved", f.words, \
+            f"brainrc guard: {f.reason}, approved at the gate (step {steps} of {len(gate.steps)}, once)."
     if credit:
         pack = str(credit.get("pack", "a"))
         return "allow", f"allow:{pack}", " ".join(map(str, credit["match"])), \

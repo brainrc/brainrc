@@ -936,15 +936,16 @@ class PluginTest(TempRepoCase):
         folder = sorted(rel for rel in manifests if rel.startswith("plugins/brainrc/"))
         self.assertEqual(folder, ["plugins/brainrc/.claude-plugin/plugin.json", "plugins/brainrc/LICENSE",
                                   "plugins/brainrc/hooks/check_mcp_pins.py", "plugins/brainrc/hooks/guard_common.py",
-                                  "plugins/brainrc/hooks/guard_outward.py", "plugins/brainrc/hooks/guard_secrets.py",
+                                  "plugins/brainrc/hooks/guard_gate.py", "plugins/brainrc/hooks/guard_outward.py", "plugins/brainrc/hooks/guard_secrets.py",
                                   "plugins/brainrc/hooks/guard_tiers.py"])
         hooks = self.repo / "overrides" / "claude" / "hooks"
-        for name in ("check_mcp_pins.py", "guard_common.py", "guard_outward.py", "guard_secrets.py", "guard_tiers.py"):
+        for name in ("check_mcp_pins.py", "guard_common.py", "guard_gate.py", "guard_outward.py", "guard_secrets.py",
+                     "guard_tiers.py"):
             self.assertEqual(manifests[f"plugins/brainrc/hooks/{name}"], (hooks / name).read_text(encoding="utf-8"), name)
         commands = json.dumps(self.manifest()["hooks"])
         for rel in folder:
             name = rel.rsplit("/", 1)[1]
-            if name in ("guard_common.py", "guard_tiers.py"):  # a helper: a hook the manifest runs imports it
+            if name in ("guard_common.py", "guard_gate.py", "guard_tiers.py"):  # a helper: a hook the manifest runs imports it
                 self.assertIn("import " + name[:-3], manifests["plugins/brainrc/hooks/guard_outward.py"])
             elif "/hooks/" in rel:
                 self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/" + name, commands)

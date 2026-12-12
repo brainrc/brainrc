@@ -20,7 +20,7 @@ HARD_RULES = frozenset({
     "git-reset-hard", "git-clean", "gh-issue", "gh-release", "gh-repo", "gh-secret", "gh-workflow",
     "gh-api-write", "publish", "terraform-apply", "terraform-state", "terraform-workspace", "argocd-app",
     "argocd-config", "flux", "aws-secret-read", "aws-write", "kubectl-write", "helm-write", "db-migration",
-    "sql-write", "host-power", "rm-rf", "git-push-risky", "gh-pr-risky", "unparsed",
+    "sql-write", "host-power", "rm-rf", "gate-approve", "git-push-risky", "gh-pr-risky", "unparsed",
 })
 PROTECTED = ("main", "master", "trunk", "develop", "development", "production", "prod", "staging",
              "stable", "release", "release/*", "releases/*", "hotfix/*")

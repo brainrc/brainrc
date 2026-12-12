@@ -186,6 +186,23 @@ the allow that let a step through (`allow:local`). `trusted` works like `balance
 [#414](https://github.com/brainrc/brainrc/issues/414) gives it its own rule (tier 2 allowed inside
 a run with a live gate approval).
 
+### Gate approvals
+
+A Gatework run lists the outward steps it will take at its Deliver gate (push this branch, open
+this draft PR) and asks you to approve them with
+[`brainrc gate approve`](commands.md#brainrc-gate-approve), which names every step. The guard
+always asks about that command, in every mode. Your yes there records the steps in the run's
+`state.json` with an HMAC signature under `gate.key` in the settings home, and the hook lets each
+step through once, exactly as written, inside the run's checkout, for 24 hours, in any mode. So
+three asks become one.
+
+Anything else still goes through the tiers above: a step that isn't on the list or was already used,
+a hard stop (never covered), a record that is missing, older than 24 hours or can't be read, or one
+whose signature doesn't verify, such as an approval the agent wrote into `state.json` itself. The
+secrets guard refuses any tool call that reads or writes `gate.key` or `gate-used.json`, or names
+the settings home in `Bash` or `Grep`. That stops an agent's file tools, not a program it writes:
+like every hook, this is a check on the agent's tool calls, not a sandbox.
+
 ### Decision log
 
 Every deny, ask and allow the two guards make, in any tool, goes to `$BRAINRC_HOME/guard-log.jsonl`, one

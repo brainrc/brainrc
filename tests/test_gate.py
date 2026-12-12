@@ -1,0 +1,209 @@
+"""#412: steps approved at a Gatework gate with `brainrc gate approve` pass the guard once each; an
+unlisted, stale, hand-edited or hard-stop step still asks, and tool calls can't reach the key."""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import rmtree  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+from brainrc import gate, testing  # noqa: E402
+
+HOOKS = REPO / "overrides" / "claude" / "hooks"
+sys.path.insert(0, str(HOOKS))
+import guard_gate  # noqa: E402
+
+PUSH, PR = "git push -u origin 042-x", "gh pr create --draft --fill"
+
+
+class GateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(rmtree, self.tmp)
+        self.home, self.repo = self.tmp / "home", self.tmp / "repo"
+        git = self.repo / ".git"
+        for d in ("refs/heads", "refs/remotes/origin"):
+            (git / d).mkdir(parents=True)
+        (git / "HEAD").write_text("ref: refs/heads/042-x\n")
+        (git / "refs/heads/042-x").write_text("0" * 40 + "\n")
+        (git / "refs/remotes/origin/HEAD").write_text("ref: refs/remotes/origin/main\n")
+        (git / "config").write_text('[remote "origin"]\n\turl = git@github.com:acme/app.git\n')
+        self.run_dir = self.repo / "dev" / "specs" / "042-x"
+        self.run_dir.mkdir(parents=True)
+        self.state = self.run_dir / "state.json"
+        self.state.write_text(json.dumps({"version": 1, "gates": {"deliver": "approved"}}))
+        self.home.mkdir()
+        (self.home / "active-run").write_text(f"{self.run_dir}\n")
+        self.set_mode("strict")  # nothing passes on its tier alone
+        old = os.environ.get("BRAINRC_HOME")
+        os.environ["BRAINRC_HOME"] = str(self.home)
+        self.addCleanup(lambda: os.environ.pop("BRAINRC_HOME") if old is None else os.environ.update(BRAINRC_HOME=old))
+
+    def set_mode(self, mode: str) -> None:
+        (self.home / "guard-rules.json").write_text(json.dumps({"version": 1, "mode": mode, "log": False, "rules": []}))
+
+    def approve(self, *steps: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = gate.cmd_approve(list(steps))
+        return code, out.getvalue(), err.getvalue()
+
+    def bash(self, command: str, cwd: Path | None = None) -> str | None:
+        return testing.run_hook(HOOKS / "guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": command},
+                                                             "cwd": str(cwd or self.repo)})
+
+    def record(self) -> dict:
+        return json.loads(self.state.read_text())["approvals"]
+
+    def test_approved_steps_pass_once_each_and_print_every_step(self):
+        self.assertEqual(self.bash(PUSH), "ask")
+        code, out, _ = self.approve(PUSH, PR)
+        self.assertEqual(code, 0)
+        self.assertIn(f"1. {PUSH}", out)
+        self.assertIn(f"2. {PR}", out)
+        self.assertEqual(json.loads(self.state.read_text())["gates"], {"deliver": "approved"})  # the rest kept
+        self.assertEqual(self.bash(PUSH), "allow")
+        self.assertEqual(self.bash(PUSH), "ask")  # once
+        self.assertEqual(self.bash(f"cd dev && {PR}"), "allow")
+        self.assertEqual(self.bash(PR), "ask")
+
+    def test_an_unlisted_step_still_asks(self):
+        self.approve(PUSH)
+        for command in ("gh pr create --draft --title x", "git push origin 042-x", "git push -u origin 042-x --quiet",
+                        f"sh -c '{PUSH}'", f"FOO=1 {PUSH}"):
+            with self.subTest(command=command):
+                self.assertEqual(self.bash(command), "ask")
+        self.assertEqual(self.bash(PUSH), "allow")  # untouched by the asks
+
+    def test_hard_stops_ask_even_when_approved(self):
+        self.approve("git push origin main", "git push --force origin 042-x", "gh pr merge 3")
+        for mode in ("strict", "balanced", "trusted"):
+            self.set_mode(mode)
+            for command in ("git push origin main", "git push --force origin 042-x", "gh pr merge 3"):
+                with self.subTest(mode=mode, command=command):
+                    self.assertEqual(self.bash(command), "ask")
+
+    def test_only_inside_the_runs_checkout(self):
+        self.approve(PUSH)
+        other = self.tmp / "other"
+        (other / ".git").mkdir(parents=True)
+        self.assertEqual(self.bash(PUSH, cwd=other), "ask")
+        self.assertEqual(self.bash(f"cd {other} && {PUSH}"), "ask")
+
+    def test_a_missing_stale_or_unreadable_state_asks(self):
+        self.approve(PUSH)
+        rec = self.record()
+        cases = {
+            "no state": lambda: self.state.unlink(),
+            "bad json": lambda: self.state.write_text("{"),
+            "no pointer": lambda: (self.home / "active-run").unlink(),
+            "no key": lambda: (self.home / "gate.key").unlink(),
+            "stale": lambda: self.resign(rec, at="2026-01-01T00:00:00Z"),
+            "unreadable used list": lambda: (self.home / "gate-used.json").mkdir(),
+        }
+        for name, breaks in cases.items():
+            with self.subTest(case=name):
+                self.approve(PUSH)
+                breaks()
+                self.assertEqual(self.bash(PUSH), "ask")
+                rmtree(self.home / "gate-used.json") if (self.home / "gate-used.json").is_dir() else None
+                self.state.write_text("{}")
+                (self.home / "active-run").write_text(f"{self.run_dir}\n")
+
+    def resign(self, rec: dict, **changes) -> None:
+        key = (self.home / "gate.key").read_text().strip().encode()
+        rec = {**rec, **changes}
+        rec["sig"] = gate.sign(key, rec["run"], rec["steps"], rec["at"])
+        self.state.write_text(json.dumps({"approvals": rec}))
+
+    def test_a_record_not_written_by_gate_approve_is_ignored(self):
+        self.approve(PUSH)
+        rec = self.record()
+        forged = {
+            "added step": {**rec, "steps": [PUSH, PR]},
+            "other key": {**rec, "sig": gate.sign(b"0" * 64, rec["run"], [PUSH, PR], rec["at"])},
+            "other run": {**rec, "run": str(self.tmp / "elsewhere")},
+            "no sig": {k: v for k, v in rec.items() if k != "sig"},
+        }
+        for name, record in forged.items():
+            with self.subTest(case=name):
+                self.state.write_text(json.dumps({"approvals": record}))
+                self.assertEqual(self.bash(PR), "ask")
+
+    def test_the_hook_and_the_command_sign_the_same_bytes(self):
+        args = (b"k" * 64, "/r/specs/1", ["git push"], "2026-12-12T00:00:00Z")
+        self.assertEqual(gate.sign(*args), guard_gate.sign(*args))
+
+    def test_approve_refuses_compound_steps_and_no_run(self):
+        for step in ("git push && gh pr merge 1", "git push; rm x", "git push $(echo x)", "git push > out", "'open"):
+            with self.subTest(step=step):
+                code, _, err = self.approve(step)
+                self.assertEqual(code, 2)
+                self.assertIn("ERROR", err)
+        (self.home / "active-run").unlink()
+        code, _, err = self.approve(PUSH)
+        self.assertEqual((code, "no active Gatework run" in err), (2, True))
+        self.assertFalse((self.home / "gate.key").exists())
+
+    def test_a_new_approval_replaces_the_last(self):
+        self.approve(PUSH)
+        self.assertEqual(self.bash(PUSH), "allow")
+        self.approve(PUSH)
+        self.assertEqual(self.bash(PUSH), "allow")
+        self.approve(PR)
+        self.assertEqual(self.bash(PUSH), "ask")
+
+    def test_gate_approve_always_asks(self):
+        for mode in ("strict", "balanced", "trusted"):
+            self.set_mode(mode)
+            for command in (f"brainrc gate approve '{PUSH}'", f"python3 scripts/brainrc.py gate approve '{PR}'",
+                            "python3 -m brainrc gate approve x", "python3 -c 'import brainrc.gate'"):
+                with self.subTest(mode=mode, command=command):
+                    self.assertEqual(self.bash(command), "ask")
+        for near_miss in ("brainrc guard stats", "echo gate approve", "brainrc gate --help"):
+            self.assertIsNone(self.bash(near_miss), near_miss)
+
+
+class GateKeyTest(unittest.TestCase):
+    """guard_secrets.py refuses tool calls that read or write the key, the used list or the folder."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(rmtree, self.home)
+        old = os.environ.get("BRAINRC_HOME")
+        os.environ["BRAINRC_HOME"] = str(self.home)
+        self.addCleanup(lambda: os.environ.pop("BRAINRC_HOME") if old is None else os.environ.update(BRAINRC_HOME=old))
+
+    def call(self, tool: str, tool_input: dict) -> str | None:
+        return testing.run_hook(HOOKS / "guard_secrets.py", {"tool_name": tool, "tool_input": tool_input})
+
+    def test_the_key_and_used_list_are_out_of_reach(self):
+        key, used = str(self.home / "gate.key"), str(self.home / "gate-used.json")
+        denied = [("Read", {"file_path": key}), ("Read", {"file_path": used}),
+                  ("Write", {"file_path": used, "content": "{}"}), ("Edit", {"file_path": key, "old_string": "a", "new_string": "b"}),
+                  ("Grep", {"pattern": ".", "path": str(self.home)}), ("Grep", {"pattern": ".", "glob": "gate.*"}),
+                  ("Bash", {"command": f"cat {key}"}), ("Bash", {"command": f"cat {self.home}/*"}),
+                  ("Bash", {"command": "cp ~/.config/brainrc/gate.key /tmp/k"}), ("Bash", {"command": "cat gate*"}),
+                  ("Bash", {"command": f"cd {self.home} && cat *"})]
+        for tool, tool_input in denied:
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertEqual(self.call(tool, tool_input), "deny")
+
+    def test_near_misses_pass(self):
+        for tool, tool_input in [("Read", {"file_path": "/p/docs/gate.md"}), ("Bash", {"command": "ls *"}),
+                                 ("Bash", {"command": f"cat {self.home}/guard-log.jsonl"}),
+                                 ("Grep", {"pattern": "gate", "path": "/p/src"}),
+                                 ("Write", {"file_path": "/p/gate_key.py", "content": "x = 1"})]:
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertIsNone(self.call(tool, tool_input))
+
+
+if __name__ == "__main__":
+    unittest.main()

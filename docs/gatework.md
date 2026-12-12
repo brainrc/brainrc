@@ -131,6 +131,9 @@ details: [after delivery](post-deliver.md).
   delivery diff shows the behaviour change next to the code.
 - **The active run** is recorded in `~/.config/brainrc/active-run`, for tools outside the repo
   ([contract](https://github.com/brainrc/gatework/blob/main/skills/brainrc-gatework/references/state.md#active-run-pointer)).
+- **Approved outward steps**: at the Deliver gate the run names each push and PR it will make, and
+  `brainrc gate approve` records them, signed, in `state.json`. The guard asks once about that
+  command, then lets each step through once ([gate approvals](guardrails.md#gate-approvals)).
 
 ## Roles
 

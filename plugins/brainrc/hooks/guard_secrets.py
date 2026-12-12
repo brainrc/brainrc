@@ -7,10 +7,13 @@ files and context.
   (.env example/sample/template/dist files are allowed).
 - Reading or grepping a secret file, with the Read/Grep tools or a Bash command that names one
   → ask.
+- Any of these that names the gate key or used list in the settings home (guard_gate.py, #412),
+  or the settings home itself in Bash or Grep → deny, so the agent can't sign its own approval.
 Matched secret values are never echoed back; only the pattern name is reported.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
@@ -41,6 +44,45 @@ ENV_OK_SUFFIXES = (".example", ".sample", ".template", ".dist")
 # Credential files matched by their last path parts.
 SECRET_FILES = {(".envrc",), (".netrc",), (".aws", "credentials"), (".docker", "config.json"),
                 (".kube", "config"), (".pgpass",), (".npmrc",), (".pypirc",)}
+
+
+GATE_FILES = ("gate.key", "gate-used.json")  # guard_gate.py's key and used list
+GATE_REASON = "the guard's gate key and used list stay out of tool calls; brainrc gate approve writes them"
+
+
+def _is_home(path: str) -> bool:
+    try:
+        return Path(os.path.expandvars(os.path.expanduser(path))).resolve() == guard_common.settings_home().resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def gate_file(path: str, home_too: bool = False) -> str | None:
+    """The gate file path names: by name, by a glob in the settings home or one naming "gate", or
+    (home_too) the settings home itself."""
+    path = path.strip("\"'")
+    if not path:
+        return None
+    pure = PurePath(path)
+    for name in GATE_FILES:
+        if pure.name == name:
+            return name
+        if set(pure.name) & set("*?[") and fnmatch.fnmatchcase(name, pure.name) \
+                and ("gate" in pure.name or _is_home(str(pure.parent))):
+            return name
+    return "settings home" if home_too and _is_home(path) else None
+
+
+def bash_gate_file(command: str) -> str | None:
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        tokens = command.split()
+    for tok in tokens:
+        for candidate in re.split(r"[=<>]", tok):
+            if (found := gate_file(candidate, home_too=True)):
+                return found
+    return None
 
 
 def is_env_file(path: str) -> bool:
@@ -98,6 +140,14 @@ def decide(tool: str, tool_input: dict) -> tuple[str, str, str, str] | None:
     """(decision, reason, rule id, the words matched) or None. The words are a file's tail or a
     pattern's name, never the content or the secret."""
     path = str(tool_input.get("file_path", ""))
+    if tool in ("Read", "Write", "Edit", "MultiEdit") and (name := gate_file(path)):
+        return "deny", GATE_REASON, "gate-file", name
+    if tool == "Grep":
+        targets = (str(tool_input.get("path", "")), str(tool_input.get("glob", "")))
+        if (name := next((n for t in targets if (n := gate_file(t, home_too=True))), None)):
+            return "deny", GATE_REASON, "gate-file", name
+    if tool == "Bash" and (name := bash_gate_file(str(tool_input.get("command", "")))):
+        return "deny", GATE_REASON, "gate-file", name
     if tool == "Read":
         if is_secret_file(path):
             return "ask", "reading a secret file may expose credentials", "secret-file-read", secret_tail(path) or ""

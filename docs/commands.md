@@ -310,6 +310,15 @@ off ([guardrails](guardrails.md#decision-log)). Reads only.
 | `--days N` | count the last N days (default 7) |
 | `--json` | print the counts as JSON |
 
+## brainrc gate approve
+
+`brainrc gate approve '<step>' ['<step>' …]` records the steps you approved at a Gatework gate in the
+active run's `state.json` (the run `active-run` in the settings home names), signed with `gate.key`,
+a key it creates there. Each `step` is one command, quoted, exactly as the run will execute it. The
+guard hook then lets each step through once, in that run's checkout, for 24 hours; hard stops still
+ask. The guard always asks before this command runs, so you see every step; it prints them again.
+A new approval replaces the last one ([gate approvals](guardrails.md#gate-approvals)).
+
 ## brainrc tokens
 
 Estimate the context cost of each skill, agent and command: what loads in every session and what

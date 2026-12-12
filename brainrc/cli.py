@@ -13,7 +13,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import adapters, capabilities, config, copies, guard, guardlog
+from . import adapters, capabilities, config, copies, gate, guard, guardlog
 from .config import (
     ConfigError,
     check_config,
@@ -858,6 +858,15 @@ def _parser() -> argparse.ArgumentParser:
                            "by rule and by the tool that made the call, newest days first. Reads only.")
     p.add_argument("--days", type=int, default=7, help="how many days back to count (default 7)")
     p.add_argument("--json", action="store_true", help="print the counts as JSON")
+    p = add("gate", "approve the outward steps of a Gatework run once", "Record the steps a person "
+            "approved at a Gatework gate in the active run's state.json, signed with a key in the settings "
+            "home. The guard hooks then let each step through once, exactly as written, for 24 hours. The "
+            "guard always asks before this command runs.")
+    actions = p.add_subparsers(dest="action", metavar="<action>", title="actions", required=True)
+    p = actions.add_parser("approve", help="approve each step once",
+                           description="Approve each step once: one command per argument, quoted, exactly "
+                           "as the run will execute it. Replaces the run's last approval.")
+    p.add_argument("steps", nargs="+", metavar="step", help="a command, quoted, e.g. 'git push -u origin feat'")
     add("tokens", "estimate the context cost of every skill, agent and command")
     add("plugin", "write the plugin manifests and plugins/brainrc/", hidden=True)
     p = add("capabilities", "print the capability matrix from harnesses.toml", hidden=True)
@@ -936,6 +945,8 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_doctor()
     if cmd == "guard":
         return guardlog.cmd_stats(args.days, args.json)
+    if cmd == "gate":
+        return gate.cmd_approve(args.steps)
     if cmd == "update":
         return cmd_update(args.packs, args.yes)
     if cmd == "search":

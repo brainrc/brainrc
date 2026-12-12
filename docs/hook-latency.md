@@ -42,6 +42,12 @@ Across Linux's three runs, a Claude Code call's p95 stayed between 16 and 27 ms.
   `python3 -c pass` alone had a p95 of 50 to 79 ms on those runners. The runners are shared VMs,
   so a developer's own Mac is likely faster, but these numbers are the evidence on hand.
 
+## The decision log (#408)
+
+Logging costs nothing on a call the guards pass: they import one more small module and write only
+when they ask or deny. Measured on Linux with 60 runs each, before and after, every Claude Code
+call's median moved by about 1 ms, the same as the baseline's noise.
+
 ## Outcome
 
 By the bar, macOS is over, so **port the guard evaluator to Go**, and nothing else. For the

@@ -297,6 +297,19 @@ token budgets and tripwires. CI runs it on brainrc itself; pack authors run it w
 | `--fetch-defaults` | with `--pack`: check it against the default packs at the versions core pins, fetched into separate clones |
 | `--local-tripwires FILE` | read local tripwire terms from FILE instead of `tripwires.local.toml`; FILE must exist and list a term (CI writes it from a secret) |
 
+## brainrc guard stats
+
+Count what the guard hooks decided, by rule and by the tool that made the call. Each hook logs every
+deny, ask and allow to `guard-log.jsonl` in the settings home (moved to `guard-log.jsonl.1` past about
+1 MB): the time, the tool, the rule's id, the decision, the repository and the words the rule matched,
+never the whole command or a secret. `log = false` under `[guard]` in `guard.local.toml` turns the log
+off ([guardrails](guardrails.md#decision-log)). Reads only.
+
+| Option | Does |
+|---|---|
+| `--days N` | count the last N days (default 7) |
+| `--json` | print the counts as JSON |
+
 ## brainrc tokens
 
 Estimate the context cost of each skill, agent and command: what loads in every session and what

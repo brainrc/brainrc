@@ -4,6 +4,10 @@ import shutil
 import stat
 import sys
 
+# Tests run the guard hooks hundreds of times: keep them out of the user's guard log (#408). The log's
+# own tests turn it back on, in a home of their own.
+os.environ.setdefault("BRAINRC_GUARD_LOG", "0")
+
 # Path.home() reads USERPROFILE on Windows and HOME elsewhere, so a fake home sets both.
 HOME_KEYS = ("HOME", "USERPROFILE")
 

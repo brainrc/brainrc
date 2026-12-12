@@ -62,6 +62,17 @@ longer installs. The hook starts its own copy of each pinned server next to Clau
 All three are stdlib Python, tested in `tests/test_hooks.py` and `tests/test_mcp_pins.py`.
 Harness permission modes still apply.
 
+### Decision log
+
+Every deny and ask the two guards make, in any tool, goes to `$BRAINRC_HOME/guard-log.jsonl`, one
+JSON line each: the time, the tool (`claude`, `cursor`, `codex`, …), the rule's id (`git-push`,
+`secret-file-read`, `pack:acme`, …), the decision, the repository (its `origin`) and up to six
+words the rule matched. It never holds the whole command, a file's contents or anything shaped like
+a token. Past about 1 MB it moves to `guard-log.jsonl.1`, replacing the one before.
+[`brainrc guard stats`](commands.md#brainrc-guard-stats) counts it by rule and tool, which shows the
+asks worth turning into allows. `BRAINRC_GUARD_LOG=0` turns it off for a process; a log that can't be
+written is skipped and never changes a decision. `brainrc uninstall --purge` deletes it.
+
 ## Auditing what agents load
 
 `brainrc audit` lists, per harness, every skill, agent, command, rule, hook and MCP server brainrc

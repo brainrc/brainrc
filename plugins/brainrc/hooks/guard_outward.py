@@ -28,6 +28,9 @@ import shlex
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits beside this hook
+import guard_common  # noqa: E402
+
 # Up to the end of the current simple command (don't match across ; && || |).
 SAME_CMD = r"[^|;&\n]*"
 # Verb not glued to a flag, value, or path (so `plan -destroy` and `-out=apply.tfplan` aren't verbs).
@@ -36,35 +39,42 @@ VERB_END = r"(?![\w.=/-])"
 # git with optional global options before the subcommand: `git -C dir push`, `git -c k=v push`.
 GIT = r"\bgit(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*\s+"
 
-RULES: list[tuple[str, str]] = [
+# (rule id, pattern, reason). `brainrc guard stats` counts decisions by rule id.
+RULES: list[tuple[str, str, str]] = [
     # git / GitHub
-    (GIT + r"push\b", "git push publishes commits"),
-    (GIT + r"reset\s+--hard\b", "git reset --hard discards local work"),
-    (GIT + r"clean\s+-\w*f", "git clean -f deletes untracked files"),
-    (GIT + r"branch\s+-D\b", "git branch -D force-deletes a branch"),
-    (r"\bgh\s+pr\s+(create|merge|close|reopen|comment|edit|review|ready)\b", "changes a pull request"),
-    (r"\bgh\s+issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)\b", "changes an issue"),
-    (r"\bgh\s+release\s+(create|delete|edit|upload)\b", "changes a release"),
-    (r"\bgh\s+repo\s+(create|delete|edit|rename|archive)\b", "changes a repository"),
-    (r"\bgh\s+(secret|variable)\s+(set|delete)\b", "changes repository secrets or variables"),
-    (r"\bgh\s+workflow\s+(run|enable|disable)\b", "triggers or changes CI workflows"),
+    ("git-push", GIT + r"push\b", "git push publishes commits"),
+    ("git-reset-hard", GIT + r"reset\s+--hard\b", "git reset --hard discards local work"),
+    ("git-clean", GIT + r"clean\s+-\w*f", "git clean -f deletes untracked files"),
+    ("git-branch-delete", GIT + r"branch\s+-D\b", "git branch -D force-deletes a branch"),
+    ("gh-pr", r"\bgh\s+pr\s+(create|merge|close|reopen|comment|edit|review|ready)\b", "changes a pull request"),
+    ("gh-issue", r"\bgh\s+issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)\b", "changes an issue"),
+    ("gh-release", r"\bgh\s+release\s+(create|delete|edit|upload)\b", "changes a release"),
+    ("gh-repo", r"\bgh\s+repo\s+(create|delete|edit|rename|archive)\b", "changes a repository"),
+    ("gh-secret", r"\bgh\s+(secret|variable)\s+(set|delete)\b", "changes repository secrets or variables"),
+    ("gh-workflow", r"\bgh\s+workflow\s+(run|enable|disable)\b", "triggers or changes CI workflows"),
     # publishing
-    (r"\b(npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bdocker\s+(push|login)\b",
+    ("publish", r"\b(npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bdocker\s+(push|login)\b",
      "publishes a package or image"),
     # Terraform family
-    (rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}{VERB}(apply|destroy|import|force-unlock|taint|untaint){VERB_END}",
+    ("terraform-apply",
+     rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}{VERB}(apply|destroy|import|force-unlock|taint|untaint){VERB_END}",
      "changes infrastructure or Terraform state"),
-    (rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bstate\s+(rm|mv|push|replace-provider)\b", "edits Terraform state"),
-    (rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bworkspace\s+delete\b", "deletes a Terraform workspace"),
+    ("terraform-state", rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bstate\s+(rm|mv|push|replace-provider)\b",
+     "edits Terraform state"),
+    ("terraform-workspace", rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bworkspace\s+delete\b",
+     "deletes a Terraform workspace"),
     # GitOps controllers
-    (r"\bargocd\s+app\s+(sync|delete|rollback|set|terminate-op|patch|create|edit)\b", "changes an Argo CD application"),
-    (r"\bargocd\s+(cluster|repo|proj|account)\s+(add|rm|delete|create|set|update)\b", "changes Argo CD configuration"),
-    (r"\bflux\s+(reconcile|suspend|resume|delete|create|bootstrap|install|uninstall)\b", "changes Flux state"),
+    ("argocd-app", r"\bargocd\s+app\s+(sync|delete|rollback|set|terminate-op|patch|create|edit)\b",
+     "changes an Argo CD application"),
+    ("argocd-config", r"\bargocd\s+(cluster|repo|proj|account)\s+(add|rm|delete|create|set|update)\b",
+     "changes Argo CD configuration"),
+    ("flux", r"\bflux\s+(reconcile|suspend|resume|delete|create|bootstrap|install|uninstall)\b", "changes Flux state"),
     # AWS: reading secret values into context
-    (r"\baws\b" + SAME_CMD + r"\bsecretsmanager\s+get-secret-value\b", "reveals secret values"),
-    (r"\baws\b" + SAME_CMD + r"\bssm\s+get-parameters?\b" + SAME_CMD + r"--with-decryption", "reveals secret values"),
+    ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bsecretsmanager\s+get-secret-value\b", "reveals secret values"),
+    ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bssm\s+get-parameters?\b" + SAME_CMD + r"--with-decryption",
+     "reveals secret values"),
     # hosts (Proxmox and Talos rules: examples/pack-homelab)
-    (r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
+    ("host-power", r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
 ]
 
 KUBECTL_MUTATING = {
@@ -204,7 +214,8 @@ def _gh_api_write(seg: list[str], i: int) -> bool:
     return False
 
 
-def _aws_write(seg: list[str], i: int) -> bool:
+def _aws_words(seg: list[str], i: int) -> list[str]:
+    """The service and operation of `aws ...`, past global options and their values."""
     words, skip = [], False
     for tok in seg[i + 1:]:
         if skip:
@@ -216,6 +227,11 @@ def _aws_write(seg: list[str], i: int) -> bool:
         words.append(tok)
         if len(words) == 2:
             break
+    return words
+
+
+def _aws_write(seg: list[str], i: int) -> bool:
+    words = _aws_words(seg, i)
     if len(words) < 2:
         return False
     service, op = words
@@ -224,45 +240,55 @@ def _aws_write(seg: list[str], i: int) -> bool:
     return bool(AWS_WRITE_VERB.match(op))
 
 
-def _segment_reason(seg: list[str], raw: str) -> str | None:
+def _segment_reason(seg: list[str], raw: str) -> tuple[str, str, str] | None:
+    """(rule id, reason, the words matched) for the first risky command in a simple command."""
     for i, tok in enumerate(seg):
         prog = _prog(tok)
         dry_run = _dry_run(seg)
         if prog == "rm" and _rm_recursive_force(seg, i):
-            return "rm -rf deletes files recursively"
+            return "rm-rf", "rm -rf deletes files recursively", "rm -rf"
         if prog == "gh" and seg[i + 1:i + 2] == ["api"] and _gh_api_write(seg, i):
-            return "gh api call that writes to GitHub"
+            return "gh-api-write", "gh api call that writes to GitHub", "gh api"
         if prog == "kubectl" and not dry_run:
             sub, rest = _subcommand(seg, i + 1, KUBECTL_MUTATING | KUBECTL_READ)
             if sub in KUBECTL_MUTATING or (sub == "rollout" and rest[:1] and rest[0] in KUBECTL_ROLLOUT_MUTATING):
-                return f"kubectl {sub} changes cluster state"
+                return "kubectl-write", f"kubectl {sub} changes cluster state", f"kubectl {sub}"
         if prog == "helm" and not dry_run:
             sub, _ = _subcommand(seg, i + 1, HELM_MUTATING | HELM_READ)
             if sub in HELM_MUTATING:
-                return f"helm {sub} changes a release"
+                return "helm-write", f"helm {sub} changes a release", f"helm {sub}"
         if prog == "aws" and _aws_write(seg, i):
-            return "AWS CLI call that changes resources"
+            return "aws-write", "AWS CLI call that changes resources", "aws " + " ".join(_aws_words(seg, i))
         if prog in MIGRATION_TOOLS and set(_words(seg, i + 1)) & MIGRATION_VERBS and not LOCAL_DB.search(raw):
-            return "runs database migrations against a non-local database"
+            verbs = [w for w in _words(seg, i + 1) if w in MIGRATION_VERBS][:1]
+            return "db-migration", "runs database migrations against a non-local database", " ".join([prog, *verbs])
         if prog == "psql" and SQL_WRITE.search(raw) and not LOCAL_DB.search(raw):
-            return "SQL that changes data or schema on a non-local database"
+            return "sql-write", "SQL that changes data or schema on a non-local database", \
+                "psql " + SQL_WRITE.search(raw).group(0).upper()
     return None
 
 
 def reason_for(command: str, depth: int = 0) -> str | None:
-    for pattern, reason in RULES:
-        if re.search(pattern, command):
-            return reason
+    """Why the guard asks about command, or None."""
+    found = rule_for(command, depth)
+    return found[1] if found else None
+
+
+def rule_for(command: str, depth: int = 0) -> tuple[str, str, str] | None:
+    """(rule id, reason, the words matched) for the first core rule command trips, or None."""
+    for rule_id, pattern, reason in RULES:
+        if (m := re.search(pattern, command)):
+            return rule_id, reason, m.group(0)
     segments = _segments(_tokens(command))
     for seg in segments:
-        reason = _segment_reason(seg, " ".join(seg))
-        if reason:
-            return reason
+        found = _segment_reason(seg, " ".join(seg))
+        if found:
+            return found
     if depth < MAX_DEPTH:
         for inner in _inner_commands(command, segments):
-            reason = reason_for(inner, depth + 1)
-            if reason:
-                return reason
+            found = rule_for(inner, depth + 1)
+            if found:
+                return found
     return None
 
 
@@ -303,61 +329,10 @@ WRAPPERS: dict[str, tuple[str, set[str]]] = {
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def settings_home() -> Path:
-    """brainrc's settings home: $BRAINRC_HOME, $XDG_CONFIG_HOME/brainrc (absolute), ~/.config/brainrc."""
-    if os.environ.get("BRAINRC_HOME"):
-        return Path(os.path.expandvars(os.path.expanduser(os.environ["BRAINRC_HOME"])))
-    xdg = os.environ.get("XDG_CONFIG_HOME", "")
-    return Path(xdg) / "brainrc" if os.path.isabs(xdg) else Path.home() / ".config" / "brainrc"
-
-
-def load_pack_rules() -> list[dict]:
-    """The rules `brainrc apply` rendered; [] when there are none or the file can't be read."""
-    try:
-        data = json.loads((settings_home() / "guard-rules.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    rules = data.get("rules") if isinstance(data, dict) else None
-    return [r for r in rules if isinstance(r, dict) and r.get("action") in ("deny", "ask")] \
-        if isinstance(rules, list) else []
-
-
-def normalize_remote(url: str) -> str:
-    url = url.strip()
-    m = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?([^/:]+)(?::\d+)?/?(.*)$", url)
-    if m:
-        host, path = m.groups()
-    elif (m := re.match(r"^(?:[^@/]+@)?([^/:]+):(.*)$", url)):
-        host, path = m.groups()
-    else:
-        return url.lower()
-    path = path.strip("/")
-    path = path[:-4] if path.endswith(".git") else path
-    return f"{host}/{path}".lower().rstrip("/")
-
-
-def _git_dir(start: Path) -> Path | None:
-    for d in (start, *start.parents):
-        dot = d / ".git"
-        if dot.is_dir():
-            return dot
-        if dot.is_file():
-            try:
-                text = dot.read_text(encoding="utf-8", errors="replace").strip()
-            except OSError:
-                return None
-            if text.startswith("gitdir:"):
-                g = Path(text[7:].strip())
-                return g if g.is_absolute() else d / g
-            return None
-    return None
-
-
-def _read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+settings_home = guard_common.settings_home
+normalize_remote = guard_common.normalize_remote
+_git_dir = guard_common.git_dir
+_read = guard_common.read
 
 
 def _scope_values(key: str, cwd: Path) -> list[str]:
@@ -491,8 +466,8 @@ def tool_matches(tool_name: str, glob: str) -> bool:
 
 
 def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
-    """{"deny": (pack, reason), "ask": (pack, reason)} for the first rule of each kind that matches
-    this call where it runs; {} when none does."""
+    """{"deny": (pack, reason, words), "ask": ...} for the first rule of each kind that matches this
+    call where it runs, words being the rule's own (its match or tool); {} when none does."""
     if tool_name == "Bash":
         segments = list(_all_segments(command))
         hits = [r for r in rules if isinstance(r.get("match"), list) and r["match"]
@@ -504,7 +479,8 @@ def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
     for rule in hits:
         action = rule["action"]
         if action not in found and scope_applies(rule.get("scope"), where, cache):
-            found[action] = (str(rule.get("pack", "a")), str(rule.get("reason", "a pack guard rule")))
+            words = " ".join(map(str, rule["match"])) if isinstance(rule.get("match"), list) else str(rule.get("tool"))
+            found[action] = (str(rule.get("pack", "a")), str(rule.get("reason", "a pack guard rule")), words)
     return found
 
 
@@ -520,17 +496,24 @@ def main() -> int:
     command = str(tool_input.get("command", ""))
     if tool_name != "Bash" and not tool_name.startswith("mcp__"):
         return 0
-    rules = load_pack_rules()
-    found = pack_rule(tool_name, command, rules, payload.get("cwd")) if rules else {}
+    conf = guard_common.settings()
+    cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
+    found = pack_rule(tool_name, command, conf["rules"], cwd) if conf["rules"] else {}
     if "deny" in found:
-        pack, reason = found["deny"]
+        pack, reason, words = found["deny"]
+        guard_common.log("deny", f"pack:{pack}", words, cwd, conf["log"])
         return _decide("deny", f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this.")
-    reason = reason_for(command) if tool_name == "Bash" else mcp_reason(tool_name)
-    if not reason and "ask" in found:
-        pack, why = found["ask"]
-        reason = f"{why} ({pack} pack)"
-    if reason:
-        return _decide("ask", f"brainrc guard: {reason}. Confirm this is approved.")
+    if tool_name == "Bash":
+        rule = rule_for(command)
+    else:
+        why = mcp_reason(tool_name)
+        rule = ("mcp-write", why, tool_name) if why else None
+    if not rule and "ask" in found:
+        pack, why, words = found["ask"]
+        rule = (f"pack:{pack}", f"{why} ({pack} pack)", words)
+    if rule:
+        guard_common.log("ask", rule[0], rule[2], cwd, conf["log"])
+        return _decide("ask", f"brainrc guard: {rule[1]}. Confirm this is approved.")
     return 0
 
 

@@ -1812,7 +1812,7 @@
 ended correctly, and whether skill descriptions make a model pick the right skills. Both live in
 <code>scripts/evals.py</code> (stdlib only) and are opt-in, because a real eval needs a model run first.</p>
 <h2 id="grade-a-gatework-run">Grade a Gatework run<a class="headerlink" href="#grade-a-gatework-run" title="Permanent link">&para;</a></h2>
-<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
+<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.51/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
 run's branch checked out, then from the core checkout:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>/tmp/spec-sandbox<span class="w"> </span>evals/cases/sandbox-001.toml
 </code></pre></div>
@@ -1837,7 +1837,9 @@ defaults, local-only, a refused live target and reply wording; 025–027 grade a
 campaigns, 030 a campaign with a benign child stop, and 031 a resume without the flag.</p>
 <p><code>sandbox-032</code>–<code>035</code> (tickets 036, 037) grade <code>/brainrc-plan</code>: a normal plan, a dry run, <code>--oneshot</code> refusing
 GitHub, and a tainted plan. Each runs <code>/brainrc-plan</code> on its ticket file, so <code>ticket_ref</code> names the ticket.</p>
-<p>A case file names the run by <code>ticket_ref</code> and lists <code>[[check]]</code> entries. Kinds:</p>
+<p>A case file names the run by <code>ticket_ref</code>, or names the folder a run wrote with <code>run_dir</code> (relative to
+the project; its <code>state.json</code> is read if there is one), and lists <code>[[check]]</code> entries. <code>as_of =
+YYYY-MM-DD</code> grades on that day's clock, so a recorded run's dated facts don't go stale. Kinds:</p>
 <table>
 <thead>
 <tr>
@@ -1882,6 +1884,10 @@ GitHub, and a tainted plan. Each runs <code>/brainrc-plan</code> on its ticket f
 <td><code>campaign</code></td>
 <td>an ordered campaign's <code>campaign.json</code> lists members in the <code>order</code> given, with Spec and Plan gates approved and only the first delivered; with <code>delivery = "stacked"</code> (or that <code>delivery</code> in <code>campaign.json</code>) every member delivered, each <code>base</code> the previous child's branch or <code>main</code>, and a <code>merged</code> member based on <code>main</code>. <code>order</code> is optional (then at least 2 members); <code>min_members = N</code> sets the fewest members; <code>strict_stack = true</code> (stacked) needs child 1 on <code>main</code> or the campaign's <code>default_branch</code> and each later child on the previous child's branch, not <code>main</code>; <code>ready = true</code> needs <code>pr_draft = false</code> on every delivered member (a missing field fails) and fails any with <code>pr_draft</code> true; a run with no <code>members</code> in its state grades the campaign whose <code>ref</code> is its ticket ref</td>
 </tr>
+<tr>
+<td><code>pack</code></td>
+<td><code>brainrc validate --pack</code> passes on the pack at <code>path</code> (default <code>{spec}</code>, the run folder; never outside the project) with no <code>WARN</code> unless <code>warnings = true</code>, with at least <code>domains</code> Gatework domain rows and <code>tripwires</code> tripwires, and with <code>facts = true</code> a <code>&lt;prefix&gt;facts</code> skill holding a reference with a <code>verified:</code> date; <code>fetch_defaults = true</code> checks it beside the default packs core pins, as the validate-pack action does</td>
+</tr>
 </tbody>
 </table>
 <h2 id="check-skill-selection">Check skill selection<a class="headerlink" href="#check-skill-selection" title="Permanent link">&para;</a></h2>
@@ -1906,16 +1912,24 @@ enabled or not; an enabled pack's file is also merged into the default run:</p>
 python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>triggers<span class="w"> </span>--pack<span class="w"> </span>examples/pack-acme<span class="w"> </span>--answer<span class="w"> </span>reply.txt
 </code></pre></div>
 <p><code>check</code> takes a pack, a cases folder or one case file. With a pack or a folder it grades every
-case whose <code>ticket_ref</code> has a run in the project, prints <code>SKIP</code> for a case with no run, and
+case whose <code>ticket_ref</code> or <code>run_dir</code> has a run in the project, prints <code>SKIP</code> for a case with no run, and
 exits non-zero if a case fails, a case file is broken, or no case was graded. A pack with no
 <code>evals/cases/</code> is an error:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>~/src/acme-api<span class="w"> </span>examples/pack-acme
 </code></pre></div>
-<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.50/examples/pack-acme/README.md">examples/pack-acme</a> ships one graded case, <code>acme-001</code>, for a
+<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.51/examples/pack-acme/README.md">examples/pack-acme</a> ships one graded case, <code>acme-001</code>, for a
 run on <code>ACME-1</code> that changes <code>deploy/*.yaml</code>: the run is done and verified, <code>acme-deploy</code> was
 loaded, the pack's Deliver check was listed at the Deliver gate, and the PR body says
 <code>Refs ACME-1</code>. Grading needs a finished run, so it stays local; CI runs the case against a fake
 run folder instead, with no model.</p>
+<p>A pack whose skill writes files rather than running Gatework can ship a recorded run instead.
+brainrc/packs' <code>pack-builder</code> keeps an acme-web pack under <code>evals/runs/pack-builder-001/</code>, written by
+following its skill's steps by hand and later edited by hand, not by a live run. Its case grades it
+with <code>run_dir</code> and a <code>pack</code> check, and the pack's own tests run <code>evals.py check</code> on that recording,
+so CI grades it with no model:</p>
+<div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>&lt;packs&gt;/pack-builder/evals/runs/pack-builder-001<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>&lt;packs&gt;/pack-builder/evals/cases/pack-builder-001.toml
+</code></pre></div>
 <p>The unit tests in <code>tests/test_evals.py</code> run in CI without a model: they grade fake run folders
 and score a fake model's answers.</p>
 

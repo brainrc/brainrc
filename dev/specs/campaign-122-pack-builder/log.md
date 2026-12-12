@@ -57,3 +57,8 @@ Merged on the maintainer's word, released in brainrc/packs v0.2.2. #169 closed w
 `evals.py check` grades a folder a run wrote (`run_dir`) with a `pack` check, on a fixed day
 (`as_of`). The pack ships `pack-builder-001`, the recorded acme-web pack. See
 `dev/specs/170-pack-builder-eval/`.
+
+## 2026-12-12T02:27:00Z · engine · gh:170 · delivered
+Draft PRs brainrc/brainrc#439 (`evals.py`'s `run_dir`, `as_of` and `pack` check) and
+brainrc/packs#7 (the pack-builder eval case), both restarted from `main`. The recorded run took the
+plan template's later lines and the guard test template's cleanup from #169's review.

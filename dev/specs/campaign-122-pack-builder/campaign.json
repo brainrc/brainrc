@@ -34,10 +34,10 @@
       "ref": "gh:170",
       "order": 3,
       "depends_on": [],
-      "status": "in_progress",
+      "status": "delivered",
       "slug": "170-pack-builder-eval",
       "branch": "claude/project-thread-f9xi42",
-      "pr": null
+      "pr": "https://github.com/brainrc/brainrc/pull/439"
     }
   ]
 }

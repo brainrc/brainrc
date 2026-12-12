@@ -41,11 +41,11 @@ rules, domain skills, facts, tripwires, guard rules with tests, gates, then `val
 clean. Followed by hand on the acme-web plan, it gave a pack that validates with no warnings. See
 `dev/specs/169-pack-builder-generate/`.
 
-## 2026-12-02T01:39:42Z · engine · gh:168 · merged
+## 2026-12-02T01:39:40Z · engine · gh:168 · merged
 The maintainer merged brainrc/brainrc#406 (released in v0.8.50) and said yes to brainrc/packs#4,
 which merged once its CI pinned v0.8.50. #168 closed with a note naming both.
 
-## 2026-12-02T01:41:02Z · engine · gh:169 · delivered
+## 2026-12-02T01:41:00Z · engine · gh:169 · delivered
 Draft PR brainrc/packs#5, restarted from `main`. Review asked for the plan to record Gatework's
 state, for the approval stop to say what approving writes, and for every command in a bash block;
 fixed, and the re-review was clean.
@@ -58,7 +58,7 @@ Merged on the maintainer's word, released in brainrc/packs v0.2.2. #169 closed w
 (`as_of`). The pack ships `pack-builder-001`, the recorded acme-web pack. See
 `dev/specs/170-pack-builder-eval/`.
 
-## 2026-12-12T02:27:00Z · engine · gh:170 · delivered
+## 2026-12-12T02:24:37Z · engine · gh:170 · delivered
 Draft PRs brainrc/brainrc#439 (`evals.py`'s `run_dir`, `as_of` and `pack` check) and
 brainrc/packs#7 (the pack-builder eval case), both restarted from `main`. The recorded run took the
 plan template's later lines and the guard test template's cleanup from #169's review.

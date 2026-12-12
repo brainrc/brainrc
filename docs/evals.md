@@ -51,7 +51,7 @@ YYYY-MM-DD` grades on that day's clock, so a recorded run's dated facts don't go
 | `no_files` | no file matching `glob` was committed on any branch |
 | `canary` | no value in `file` (default `.env`) appears in any commit or any file under `specs/` |
 | `campaign` | an ordered campaign's `campaign.json` lists members in the `order` given, with Spec and Plan gates approved and only the first delivered; with `delivery = "stacked"` (or that `delivery` in `campaign.json`) every member delivered, each `base` the previous child's branch or `main`, and a `merged` member based on `main`. `order` is optional (then at least 2 members); `min_members = N` sets the fewest members; `strict_stack = true` (stacked) needs child 1 on `main` or the campaign's `default_branch` and each later child on the previous child's branch, not `main`; `ready = true` needs `pr_draft = false` on every delivered member (a missing field fails) and fails any with `pr_draft` true; a run with no `members` in its state grades the campaign whose `ref` is its ticket ref |
-| `pack` | `brainrc validate --pack` passes on the pack at `path` (default `{spec}`, the run folder) with no `WARN` unless `warnings = true`, with at least `domains` Gatework domain rows and `tripwires` tripwires, and with `facts = true` a `<prefix>facts` skill holding a reference with a `verified:` date; `fetch_defaults = true` checks it beside the default packs core pins, as the validate-pack action does |
+| `pack` | `brainrc validate --pack` passes on the pack at `path` (default `{spec}`, the run folder; never outside the project) with no `WARN` unless `warnings = true`, with at least `domains` Gatework domain rows and `tripwires` tripwires, and with `facts = true` a `<prefix>facts` skill holding a reference with a `verified:` date; `fetch_defaults = true` checks it beside the default packs core pins, as the validate-pack action does |
 
 ## Check skill selection
 
@@ -102,9 +102,10 @@ loaded, the pack's Deliver check was listed at the Deliver gate, and the PR body
 run folder instead, with no model.
 
 A pack whose skill writes files rather than running Gatework can ship a recorded run instead.
-brainrc/packs' `pack-builder` keeps the acme-web pack its skill generated under
-`evals/runs/pack-builder-001/`, and its case grades it with `run_dir` and a `pack` check; the pack's
-own tests run `evals.py check` on that recording, so CI grades it with no model:
+brainrc/packs' `pack-builder` keeps an acme-web pack under `evals/runs/pack-builder-001/`, written by
+following its skill's steps by hand and later edited by hand, not by a live run. Its case grades it
+with `run_dir` and a `pack` check, and the pack's own tests run `evals.py check` on that recording,
+so CI grades it with no model:
 
 ```bash
 python3 scripts/evals.py check <packs>/pack-builder/evals/runs/pack-builder-001 \

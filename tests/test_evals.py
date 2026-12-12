@@ -1285,4 +1285,12 @@ class PackCheckTest(unittest.TestCase):
         self.assertIn("SKIP no run folder 'out/none'", out)
 
     def test_a_bad_as_of_is_an_error(self):
-        self.assert_fails(PACK_CASE.replace("2026-12-01", '"December"'), "December")
+        self.assert_fails(PACK_CASE.replace("2026-12-01", '"December"'), "as_of 'December' is not a date (YYYY-MM-DD)")
+
+    def test_a_pack_path_outside_the_project_is_refused(self):
+        # A pack beside the project validates, so only the path check can fail this case.
+        shutil.copytree(self.pack, self.tmp / "elsewhere")
+        for path in ("../../elsewhere", "{spec}/../../../elsewhere", str(self.tmp / "elsewhere")):
+            with self.subTest(path=path):
+                self.assert_fails(PACK_CASE.replace('kind = "pack"', f'kind = "pack"\npath = "{Path(path).as_posix()}"'),
+                                  "outside")

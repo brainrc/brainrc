@@ -88,8 +88,11 @@ def _pack(project: Path, run: Path, check: dict, as_of: str) -> tuple[bool, str]
     nothing), with at least `domains` Gatework domain rows, a dated facts skill when `facts = true`,
     and at least `tripwires` tripwires. `fetch_defaults = true` checks it against the default packs
     core pins, as the validate-pack action does."""
-    rel = check.get("path", "{spec}").replace("{spec}", run.relative_to(project).as_posix())
-    root = project / rel
+    base = project.resolve()
+    rel = check.get("path", "{spec}").replace("{spec}", run.resolve().relative_to(base).as_posix())
+    root = (base / rel).resolve()
+    if not root.is_relative_to(base):
+        return False, f"pack {rel}: outside {project}"
     if not (root / "pack.toml").is_file():
         return False, f"pack {rel}: no pack.toml"
     extra = ["--fetch-defaults"] if check.get("fetch_defaults") else []
@@ -112,7 +115,7 @@ def _pack(project: Path, run: Path, check: dict, as_of: str) -> tuple[bool, str]
         dated = [p for p in sorted((facts / "references").glob("*.md"))
                  if re.search(r"^verified:\s*\d{4}-\d{2}-\d{2}\s*$", p.read_text(encoding="utf-8"), re.M)]
         if not (facts / "SKILL.md").is_file() or not dated:
-            problems.append(f"no facts skill with a dated reference at {facts.relative_to(project).as_posix()}")
+            problems.append(f"no facts skill with a dated reference at {facts.relative_to(base).as_posix()}")
     wires = root / "tripwires.toml"
     count = len(tomllib.loads(wires.read_text(encoding="utf-8")).get("tripwire", [])) if wires.is_file() else 0
     if count < check.get("tripwires", 0):
@@ -310,7 +313,10 @@ def grade(root: Path, case: Path) -> tuple[list[tuple[bool, str]], Path]:
     as_of = spec.get("as_of", "")
     if as_of:
         as_of = str(as_of)
-        datetime.date.fromisoformat(as_of)  # ValueError: reported as a broken case
+        try:
+            datetime.date.fromisoformat(as_of)
+        except ValueError:
+            raise EvalError(f"as_of {as_of!r} is not a date (YYYY-MM-DD)") from None
     if "run_dir" in spec:
         run = find_run_dir(root, spec["run_dir"])
         state_file = run / "state.json"

@@ -121,12 +121,18 @@ MCP_WRITE_WORDS = {
     "publish", "transition", "fork", "schedule", "upload", "write", "set", "assign", "close",
     "reopen", "approve", "archive", "rename", "move", "cancel", "trigger", "invite", "reply",
 }
-# A tool name with one of these words merges, deletes, publishes or sends: no allow covers it.
+# A tool name with one of these words merges, deletes, publishes, reviews or reaches people: no
+# allow covers it. A plural counts too (add_comments).
 MCP_HARD_WORDS = {"merge", "delete", "remove", "destroy", "drop", "purge", "publish", "release", "send",
                   "post", "push", "approve", "transfer", "deploy", "reply", "forward", "comment", "invite",
-                  "share"}
-# A tool whose name puts one of these before the hard word only reads (get_release, list_comments).
+                  "share", "review", "message", "dm", "email", "notify", "notification", "mention", "tweet",
+                  "broadcast", "announce", "announcement", "react", "reaction", "respond", "response"}
+# A tool that names one of these before any hard word only reads (get_release, list_comments),
+# until a word like "and" starts another step (fetch_and_delete_records).
 MCP_READ_WORDS = {"get", "list", "search", "read", "fetch", "view", "query", "describe", "find", "show"}
+MCP_STEP_WORDS = {"and", "then", "or", "plus"}
+# Calendar tools that send invitations when the call names guests.
+MCP_GUEST_KEYS = ("attendees", "guests", "invitees", "add_attendees", "addGuests")
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -479,15 +485,33 @@ ELSEWHERE = {"-R", "--repo", "--context", "--kube-context", "--kubeconfig", "--c
              "--git-dir", "--work-tree", "--server", "--hostname"}
 
 
-# A target runner's options that read another makefile, script shell or package folder.
-RUNNER_ELSEWHERE = {"--file", "--makefile", "--script-shell", "--prefix", "--directory", "--justfile",
-                    "--working-directory", "--userconfig", "--globalconfig", "--include-dir", "--eval"}
+# The options a target runner may take after an allow's words: they change output or speed, never
+# which file, folder, shell or code it runs. Any other option needs the allow to name it.
+RUNNER_SAFE = {
+    "make": {"-k", "--keep-going", "-s", "--silent", "--quiet", "-n", "--dry-run", "--just-print", "-B",
+             "--always-make", "-w", "--print-directory", "--no-print-directory", "-j", "--jobs"},
+    "just": {"-q", "--quiet", "-n", "--dry-run", "-v", "--verbose"},
+    "rake": {"-q", "--quiet", "-s", "--silent", "-t", "--trace", "-n", "--dry-run"},
+    "task": {"-s", "--silent", "-v", "--verbose", "-p", "--parallel"},
+    "npm": {"-s", "--silent", "-q", "--quiet", "--if-present", "--loglevel"},
+    "pnpm": {"-s", "--silent", "--if-present"},
+    "yarn": {"-s", "--silent"},
+    "bun": {"--silent"},
+    "invoke": {"-e", "--echo"},
+    "nox": {"-r", "-R", "--reuse-existing-virtualenvs", "--no-install"},
+    "tox": {"-q", "-v", "-r", "--recreate"},
+}
+RUNNER_SAFE["gmake"] = RUNNER_SAFE["make"]
 
 
-def _runner_elsewhere(tok: str) -> bool:
+def runner_option_safe(prog: str, tok: str) -> bool:
+    """An option after a target runner's words that can't point it at other files or code."""
+    safe = RUNNER_SAFE.get(prog, set())
     if tok.startswith("--"):
-        return tok.split("=", 1)[0] in RUNNER_ELSEWHERE
-    return tok.startswith("-") and bool(set(tok[1:2]) & set("fCIE"))  # make -f x, -C dir, -I dir
+        return tok.split("=", 1)[0] in safe
+    if prog in ("make", "gmake") and re.fullmatch(r"-j\d*", tok):
+        return True
+    return len(tok) > 1 and all(f"-{c}" in safe for c in tok[1:])  # -ks bundles safe letters
 
 
 def runner(prog: str) -> bool:
@@ -505,9 +529,13 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
         return False
     if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
         return False
-    if _prog(seg[0]) in TARGET_RUNNERS:
-        return all(t.startswith("-") and not _runner_elsewhere(t) for t in seg[len(words):]) \
-            and not any(_runner_elsewhere(t) for t in seg[1:len(words)])
+    prog = _prog(seg[0])
+    if prog in TARGET_RUNNERS:
+        # Words the allow spells out are its own choice; a glob word and every word after the
+        # allow's must be a safe option (`npm run test --node-options=...` runs other code).
+        globbed = [t for t, w in zip(seg[1:], words[1:]) if set(w) & set("*?[") and t.startswith("-")]
+        return all(t.startswith("-") and runner_option_safe(prog, t) for t in seg[len(words):]) \
+            and all(runner_option_safe(prog, t) for t in globbed)
     return True
 
 
@@ -730,16 +758,29 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
     return None
 
 
-def mcp_hard(tool_name: str) -> str | None:
-    """Why no allow may cover this MCP tool (it merges, deletes, publishes or sends), or None."""
+def _hard_word(word: str) -> str | None:
+    """The hard word a tool-name word is, plural or not."""
+    return word if word in MCP_HARD_WORDS else word[:-1] if word[:-1] in MCP_HARD_WORDS and word.endswith("s") else None
+
+
+def mcp_hard(tool_name: str, tool_input: dict | None = None) -> str | None:
+    """Why no allow may cover this MCP tool (it merges, deletes, publishes, reviews or reaches
+    people), or None. In each step of the name, the first read or hard word decides; a word like
+    "and" starts a new step, so fetch_and_delete_records still deletes."""
     parts = tool_name.split("__")
     if len(parts) < 3 or parts[1].lower().endswith(MCP_LOCAL_SERVERS):
         return None
-    for word in (w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", parts[-1])):
-        if word in MCP_READ_WORDS:
-            return None
-        if word in MCP_HARD_WORDS:
-            return f"MCP tool {parts[-1]} can {word} on {parts[1]}"
+    words = [w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", parts[-1])]
+    reading = False
+    for word in words:
+        if word in MCP_STEP_WORDS:
+            reading = False
+        elif word in MCP_READ_WORDS:
+            reading = True
+        elif not reading and (hard := _hard_word(word)):
+            return f"MCP tool {parts[-1]} can {hard} on {parts[1]}"
+    if "event" in words and isinstance(tool_input, dict) and any(tool_input.get(k) for k in MCP_GUEST_KEYS):
+        return f"MCP tool {parts[-1]} sends invitations on {parts[1]}"
     return None
 
 
@@ -749,7 +790,8 @@ def one_server(glob: str) -> bool:
     return len(parts) >= 3 and parts[0] == "mcp" and bool(parts[1]) and not set(parts[1]) & set("*?[]")
 
 
-def assess_mcp(tool_name: str, conf: dict, cwd: Path) -> tuple[str, str, str, str] | None:
+def assess_mcp(tool_name: str, conf: dict, cwd: Path,
+               tool_input: dict | None = None) -> tuple[str, str, str, str] | None:
     rules = conf["rules"]
     usable = [r for r in rules if r.get("action") != "allow" or one_server(str(r.get("tool", "")))]
     found = pack_rule(tool_name, "", usable, cwd) if rules else {}
@@ -760,7 +802,7 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path) -> tuple[str, str, str, st
         pack, why, words = found["ask"]
         why = mcp_reason(tool_name) or f"{why} ({pack} pack)"
         return "ask", f"pack:{pack}", words, f"brainrc guard: {why}. Confirm this is approved."
-    if (hard := mcp_hard(tool_name)):
+    if (hard := mcp_hard(tool_name, tool_input)):
         return "ask", "mcp-hard", tool_name, f"brainrc guard: {hard}. Confirm this is approved."
     why = mcp_reason(tool_name)
     allowed = found.get("allow") if conf["mode"] != "strict" else None
@@ -788,7 +830,7 @@ def main() -> int:
     if tool_name == "Bash":
         result = assess_bash(str(tool_input.get("command", "")), conf, cwd)
     else:
-        result = assess_mcp(tool_name, conf, cwd)
+        result = assess_mcp(tool_name, conf, cwd, tool_input)
     if result is None:
         return 0
     decision, rule, words, message = result

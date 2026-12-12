@@ -215,7 +215,7 @@ class TierTest(unittest.TestCase):
         allow = lambda *words: {"pack": "local", "action": "allow", "match": list(words), "reason": "x"}  # noqa: E731
         self.settings(rules=[allow("acme-deploy", "staging"), allow("gh", "pr", "create"), allow("npm", "run", "test"),
                              allow("make", "test"), allow("git", "push", "upstream"), allow("ssh", "build-*")])
-        for command in ["acme-deploy staging --dry-run", "npm run test -- --watch", "make test -j4",
+        for command in ["acme-deploy staging --dry-run", "npm run test --silent", "make test -j4", "make test -ks",
                         "git push upstream feat", "gh pr create --title x"]:
             with self.subTest(command=command):
                 self.assertEqual(self.run_bash(command), "allow")
@@ -224,7 +224,19 @@ class TierTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(self.run_bash(command))
         for command in ["make test --file=/tmp/other.mk", "make test -f other.mk", "make test -C ../other",
-                        "npm run test --script-shell=/tmp/x", "npm run test --prefix ../other"]:
+                        "make test -kf other.mk", "npm run test --script-shell=/tmp/x", "npm run test --prefix ../other",
+                        "npm run test --node-options=--require=/tmp/x.js", "npm run test -- --watch"]:
+            with self.subTest(command=command):
+                self.assertIsNone(self.run_bash(command))
+        self.settings(rules=[allow("rake", "test"), allow("tox", "-e", "py"), allow("task", "test"),
+                             allow("pnpm", "test"), allow("npm", "run", "test", "--", "--watch")])
+        for command in ["rake test --trace", "tox -e py -q", "task test --silent", "pnpm test --silent",
+                        "npm run test -- --watch"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.run_bash(command), "allow")
+        for command in ["rake test --execute=x", "rake test --rakefile=/tmp/x", "rake test --require=/tmp/x",
+                        "tox -e py --conf=/tmp/x.ini", "tox -e py -c/tmp/x.ini", "task test --taskfile=/tmp/x.yml",
+                        "task test --dir=/tmp", "pnpm test --dir=/tmp"]:
             with self.subTest(command=command):
                 self.assertIsNone(self.run_bash(command))
         for command in ["gh pr edit 12 --add-reviewer bob --title create", "git push upstream --del feat",
@@ -278,15 +290,35 @@ class TierTest(unittest.TestCase):
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": f"mcp__{server}__*", "reason": "x"}
                              for server in ("github", "slack", "Gmail", "wordpress", "acme-drive")])
         for tool in ["mcp__github__create_issue", "mcp__github__get_release", "mcp__wordpress__get_post",
-                     "mcp__github__list_comments", "mcp__slack__search_messages"]:
+                     "mcp__github__list_comments", "mcp__slack__search_messages", "mcp__slack__slack_get_messages",
+                     "mcp__github__get_pull_request_reviews", "mcp__acme-drive__list_and_get_files"]:
             with self.subTest(tool=tool):
                 self.assertEqual(call(tool), "allow")
         for tool in ["mcp__github__merge_pull_request", "mcp__github__delete_file", "mcp__slack__send_message",
                      "mcp__slack__post_message", "mcp__github__publishRelease", "mcp__Gmail__reply",
                      "mcp__Gmail__forward", "mcp__slack__slack_reply_to_thread", "mcp__github__add_issue_comment",
-                     "mcp__acme-drive__invite_user", "mcp__acme-drive__share_file"]:
+                     "mcp__acme-drive__invite_user", "mcp__acme-drive__share_file",
+                     "mcp__github__create_pull_request_review", "mcp__github__submit_pending_pull_request_review",
+                     "mcp__github__request_copilot_review", "mcp__slack__message_user", "mcp__slack__dm_user",
+                     "mcp__acme-drive__email_customer", "mcp__acme-drive__notify_user", "mcp__slack__mention_user",
+                     "mcp__acme-drive__create_tweet", "mcp__slack__broadcast", "mcp__slack__announce",
+                     "mcp__slack__slack_add_reaction", "mcp__acme-drive__respond_to_event",
+                     "mcp__acme-drive__add_comments", "mcp__acme-drive__fetch_and_delete_records",
+                     "mcp__acme-drive__list_then_send", "mcp__acme-drive__getOrDeleteFile"]:
             with self.subTest(tool=tool):
                 self.assertEqual(call(tool), "ask")
+
+    def test_an_mcp_allow_never_covers_a_calendar_invitation(self):
+        call = lambda tool, args: run_hook("guard_outward.py", {"tool_name": tool, "tool_input": args,  # noqa: E731
+                                                                "cwd": str(self.repo)})
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-cal__*", "reason": "x"}])
+        self.assertEqual(call("mcp__acme-cal__create_event", {"summary": "focus"}), "allow")
+        self.assertEqual(call("mcp__acme-cal__update_event", {"attendees": []}), "allow")
+        for tool, args in [("mcp__acme-cal__create_event", {"attendees": [{"email": "bob@acme.example"}]}),
+                           ("mcp__acme-cal__update_event", {"guests": ["bob@acme.example"]}),
+                           ("mcp__acme-cal__createEvent", {"addGuests": "bob@acme.example"})]:
+            with self.subTest(tool=tool):
+                self.assertEqual(call(tool, args), "ask")
 
     def test_mcp_allows(self):
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-jira__*", "reason": "x"}])

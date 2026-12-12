@@ -32,3 +32,11 @@ further; gh:412 and gh:413 wait locally until #440 lands.
 ## 2026-12-12T05:14:35Z · re-review back
 Both blockers closed; two new gaps (`gh pr --repo x merge`, MCP reply, forward, comment, invite
 and share tools) and four nits, fixed on the same branch.
+
+## 2026-12-12T16:08:43Z · CI finished at 9c2193e, the re-review fixes
+19 checks passed and 2 were skipped.
+
+## 2026-12-12T18:42:17Z · third review back
+Every earlier fix held. Two gaps (MCP review, message and invite tools under a server allow;
+code-running options after a target runner) and one nit (a read word hid a later step), fixed on
+the same branch.

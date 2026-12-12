@@ -76,11 +76,12 @@ Each step the guard finds has a tier (E34):
   (`feat:heads/main`), pushes to tags or other refs, `--tags`, `--mirror` and any long option the
   guard doesn't know (git takes `--del` for `--delete`), refs the shell or git expands (`@`, `{a,b}`,
   `$B`, globs), a bare `git push` that config can widen (`remote.origin.push` or `mirror`,
-  `push.default = matching` in any config file git reads), remote branch deletes (`:branch`, `--delete`), `reset --hard`, `clean -f`, `rm -rf`, Terraform/OpenTofu
+  `push.default = matching` in any config file git reads or in `git -c`), remote branch deletes (`:branch`, `--delete`), `reset --hard`, `clean -f`, `rm -rf`, Terraform/OpenTofu
   apply and destroy, `kubectl` and `helm` writes, Argo CD and Flux changes, AWS writes and secret
   reads, migrations and SQL writes on non-local databases, publishing, releases, `gh` secrets,
   repos, workflows, issues, `gh api` writes, merging, closing or commenting on a PR, and every
-  deny, and an MCP tool that merges, deletes, publishes or sends. So is anything the guard can't read for sure, such as a push when it can't tell origin's
+  deny, and an MCP tool that merges, deletes, publishes, sends, replies, forwards, comments, invites
+  or shares (a tool that only gets, lists or searches isn't one). So is anything the guard can't read for sure, such as a push when it can't tell origin's
   default branch (`git remote set-head origin --auto` records it).
 - **Tier 2** asks unless an allow rule covers it: MCP writes, a non-draft PR, `git branch -D`, a
   push to another remote, to a protected name (`main`, `master`, `develop`, `release/*`, …) or with
@@ -114,7 +115,8 @@ scope = { remotes = ["github.com/acme/*"] }
 An allow's words match the command's from the start, one for one, each a glob: `gh pr create`
 covers `gh pr create --title x` but not `gh pr edit 12 --title create`, and later words are open,
 so name the command up to the part you trust. After a target runner (`make`, `npm`, `just`, …)
-only options may follow, so `make test` doesn't cover `make test deploy`, though it still trusts
+only options may follow, and none that reads another file or folder (`--file`, `-C`,
+`--script-shell`, `--prefix`), so `make test` doesn't cover `make test deploy`, though it still trusts
 what the Makefile's `test` target runs. An allow never covers a program that runs a command it's
 handed (`ssh`, `bash`, `xargs`, `python3`, …), and a `tool` allow names one MCP server
 (`mcp__acme-jira__get*`). A scoped allow is checked in the folder the command runs in, after any

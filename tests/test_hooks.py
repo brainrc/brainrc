@@ -76,6 +76,8 @@ class TierTest(unittest.TestCase):
         "git push --recurse-submodules=on-demand origin feat", "git push -x origin feat", "git push origin @",
         "git push origin '{feat,main}'", "git push origin '$B'", "git push origin HEAD~1:feat",
         "git push origin 'feat?'", "git push '$R' feat", "gh pr -R acme/app merge 1", "gh pr --repo=acme/app close 2",
+        "gh pr --repo acme/app merge 1", "git -c push.default=matching push", "git -c remote.origin.mirror=true push",
+        "git -c remote.origin.push=HEAD:main push", "git --config-env=push.default=X push",
     ]
     TIER2 = [  # asks unless an allow covers it
         "git push upstream feat", "git push origin feat:release/2", "git push origin feat:develop",
@@ -221,6 +223,10 @@ class TierTest(unittest.TestCase):
                         "ssh build-1 'kubectl delete ns prod'", "ssh build-1 uptime"]:
             with self.subTest(command=command):
                 self.assertIsNone(self.run_bash(command))
+        for command in ["make test --file=/tmp/other.mk", "make test -f other.mk", "make test -C ../other",
+                        "npm run test --script-shell=/tmp/x", "npm run test --prefix ../other"]:
+            with self.subTest(command=command):
+                self.assertIsNone(self.run_bash(command))
         for command in ["gh pr edit 12 --add-reviewer bob --title create", "git push upstream --del feat",
                         "git push upstream --mirr", "git push upstream '$B'"]:
             with self.subTest(command=command):
@@ -269,11 +275,16 @@ class TierTest(unittest.TestCase):
         for tool in ["mcp__github__merge_pull_request", "mcp__slack__send_message", "mcp__github__create_issue"]:
             with self.subTest(tool=tool):
                 self.assertEqual(call(tool), "ask")
-        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__github__*", "reason": "x"},
-                             {"pack": "local", "action": "allow", "tool": "mcp__slack__*", "reason": "x"}])
-        self.assertEqual(call("mcp__github__create_issue"), "allow")
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": f"mcp__{server}__*", "reason": "x"}
+                             for server in ("github", "slack", "Gmail", "wordpress", "acme-drive")])
+        for tool in ["mcp__github__create_issue", "mcp__github__get_release", "mcp__wordpress__get_post",
+                     "mcp__github__list_comments", "mcp__slack__search_messages"]:
+            with self.subTest(tool=tool):
+                self.assertEqual(call(tool), "allow")
         for tool in ["mcp__github__merge_pull_request", "mcp__github__delete_file", "mcp__slack__send_message",
-                     "mcp__slack__post_message", "mcp__github__publishRelease"]:
+                     "mcp__slack__post_message", "mcp__github__publishRelease", "mcp__Gmail__reply",
+                     "mcp__Gmail__forward", "mcp__slack__slack_reply_to_thread", "mcp__github__add_issue_comment",
+                     "mcp__acme-drive__invite_user", "mcp__acme-drive__share_file"]:
             with self.subTest(tool=tool):
                 self.assertEqual(call(tool), "ask")
 

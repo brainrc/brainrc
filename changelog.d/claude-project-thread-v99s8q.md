@@ -10,7 +10,8 @@ bump: patch
   settings home (`[guard] mode`, `log` and your own rules) let a command or MCP tool run with no
   prompt. An allow's words match the command's from the start, one for one; a scoped allow is
   checked where the command runs and never covers `--repo` or `--context` elsewhere; a `tool` allow
-  names one MCP server and never covers a merge, delete, publish or send. A deny beats an ask beats
+  names one MCP server and never covers a merge, delete, publish, send, reply, forward, comment,
+  invite or share. A deny beats an ask beats
   an allow; `validate` refuses an allow that would match a hard stop, names a program by glob or one
   that runs what it's handed (`ssh`, a shell, an interpreter), and the hook never lets one cover a
   hard stop (#410).

@@ -17,8 +17,18 @@ work, not rewritten later. Each member has its own commit.
 The same: one shell step, one commit each.
 
 ## 2026-12-12T02:28:54Z · draft PR #440 opened
-gh:408 to gh:411 in one draft PR. CI green at f6ecdab.
+gh:408 to gh:411 in one draft PR.
+
+## 2026-12-12T02:44:58Z · CI finished at f6ecdab
+Every check passed or was skipped.
 
 ## 2026-12-12T02:54:38Z · review back
 Seven problems, six nits and this missing record. Fixed on the same branch before gh:412 goes
 further; gh:412 and gh:413 wait locally until #440 lands.
+
+## 2026-12-12T05:04:35Z · CI finished at 7c57609, the review fixes
+19 checks passed and 2 were skipped.
+
+## 2026-12-12T05:14:35Z · re-review back
+Both blockers closed; two new gaps (`gh pr --repo x merge`, MCP reply, forward, comment, invite
+and share tools) and four nits, fixed on the same branch.

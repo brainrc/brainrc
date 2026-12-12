@@ -78,7 +78,7 @@ class GuardRulesTest(TempRepoCase):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
-        for match in ("kubectl delete deployment", "terraform apply -target=*", "helm upgrade api",
+        for match in ("kubectl delete deployment", "terraform apply -target=*", "helm upgrade api", "gh pr --repo acme/app",
                       "aws ec2 terminate-instances", "rm -rf dist"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]

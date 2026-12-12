@@ -123,7 +123,10 @@ MCP_WRITE_WORDS = {
 }
 # A tool name with one of these words merges, deletes, publishes or sends: no allow covers it.
 MCP_HARD_WORDS = {"merge", "delete", "remove", "destroy", "drop", "purge", "publish", "release", "send",
-                  "post", "push", "approve", "transfer", "deploy"}
+                  "post", "push", "approve", "transfer", "deploy", "reply", "forward", "comment", "invite",
+                  "share"}
+# A tool whose name puts one of these before the hard word only reads (get_release, list_comments).
+MCP_READ_WORDS = {"get", "list", "search", "read", "fetch", "view", "query", "describe", "find", "show"}
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -476,6 +479,17 @@ ELSEWHERE = {"-R", "--repo", "--context", "--kube-context", "--kubeconfig", "--c
              "--git-dir", "--work-tree", "--server", "--hostname"}
 
 
+# A target runner's options that read another makefile, script shell or package folder.
+RUNNER_ELSEWHERE = {"--file", "--makefile", "--script-shell", "--prefix", "--directory", "--justfile",
+                    "--working-directory", "--userconfig", "--globalconfig", "--include-dir", "--eval"}
+
+
+def _runner_elsewhere(tok: str) -> bool:
+    if tok.startswith("--"):
+        return tok.split("=", 1)[0] in RUNNER_ELSEWHERE
+    return tok.startswith("-") and bool(set(tok[1:2]) & set("fCIE"))  # make -f x, -C dir, -I dir
+
+
 def runner(prog: str) -> bool:
     name = prog.lower().removesuffix(".exe")
     return name in RUNNERS or bool(INTERPRETER.match(name))
@@ -492,7 +506,8 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
     if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
         return False
     if _prog(seg[0]) in TARGET_RUNNERS:
-        return all(t.startswith("-") for t in seg[len(words):])
+        return all(t.startswith("-") and not _runner_elsewhere(t) for t in seg[len(words):]) \
+            and not any(_runner_elsewhere(t) for t in seg[1:len(words)])
     return True
 
 
@@ -720,9 +735,12 @@ def mcp_hard(tool_name: str) -> str | None:
     parts = tool_name.split("__")
     if len(parts) < 3 or parts[1].lower().endswith(MCP_LOCAL_SERVERS):
         return None
-    words = {w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", parts[-1])}
-    hard = sorted(words & MCP_HARD_WORDS)
-    return f"MCP tool {parts[-1]} can {hard[0]} on {parts[1]}" if hard else None
+    for word in (w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", parts[-1])):
+        if word in MCP_READ_WORDS:
+            return None
+        if word in MCP_HARD_WORDS:
+            return f"MCP tool {parts[-1]} can {word} on {parts[1]}"
+    return None
 
 
 def one_server(glob: str) -> bool:

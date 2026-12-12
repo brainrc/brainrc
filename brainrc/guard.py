@@ -160,10 +160,12 @@ def hard_stop(rule_words: list[str]) -> str | None:
         return stop
     hook = _hook()
     spelled = [re.sub(r"[*?]|\[[^\]]*\]", "x", w) for w in rule_words]
-    command = shlex.join(spelled)
-    for f in hook.findings(command, Path.cwd()):
-        if f.tier == hook.HARD and f.rule not in ("git-push", "gh-pr"):  # those two depend on the repo
-            return command
+    tries = [spelled] + ([spelled + ["merge", "1"]] if spelled[:2] == ["gh", "pr"] else [])
+    for words in tries:
+        command = shlex.join(words)
+        for f in hook.findings(command, Path.cwd()):
+            if f.tier == hook.HARD and f.rule != "git-push":  # a push's tier depends on the repo
+                return command
     return None
 
 

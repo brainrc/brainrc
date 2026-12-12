@@ -71,6 +71,26 @@ def git_args(seg: list[str]) -> tuple[list[str], Path | None, bool] | None:
     return seg[i:], where, safe
 
 
+def _config_options(seg: list[str]) -> list[tuple[str, str]]:
+    """(key, value) for each `-c key=value` before the git subcommand; `--config-env` and `-c` with
+    no value read as values the guard can't settle."""
+    pairs, i = [], 1
+    while i < len(seg) and seg[i].startswith("-"):
+        opt = seg[i]
+        if opt == "-c" and i + 1 < len(seg):
+            key, eq, value = seg[i + 1].partition("=")
+            pairs.append((key, value if eq else "true"))
+            i += 2
+            continue
+        if opt.startswith("--config-env"):
+            spec = opt.split("=", 1)[1] if "=" in opt else (seg[i + 1] if i + 1 < len(seg) else "")
+            pairs.append((spec.split("=", 1)[0], "unreadable"))
+            i += 1 if "=" in opt else 2
+            continue
+        i += 2 if opt in ("-C", "--git-dir", "--work-tree", "--namespace") else 1
+    return pairs
+
+
 def _refs(gdir: Path) -> tuple[str | None, str | None]:
     """(the current branch, origin's default branch) from the repo's files; None when unknown."""
     head = guard_common.read(gdir / "HEAD").strip()
@@ -137,6 +157,11 @@ def push(seg: list[str], cwd: Path) -> tuple[str, str]:
         return HARD, ("git push, and origin's default branch isn't known here "
                       "(`git remote set-head origin --auto` records it)")
     config = guard_common.config_values(gdir)
+    for key, value in _config_options(seg):  # `git -c push.default=matching push` counts as config
+        parts = key.split(".")
+        if len(parts) >= 2:
+            sec = (parts[0].lower(), ".".join(parts[1:-1]))
+            config.setdefault(sec, {}).setdefault(parts[-1].lower(), []).append(value)
     last = lambda sec, key, fallback="": (config.get(sec, {}).get(key) or [fallback])[-1]  # noqa: E731
     remote, refspecs = (positional[0], positional[1:]) if positional else (None, [])
     if remote is None:
@@ -206,10 +231,9 @@ def gh_pr(seg: list[str]) -> tuple[str, str]:
             name, eq, value = t.partition("=")
             if name == "--draft":
                 draft = not eq or value.lower() in ("true", "1", "t")
-            elif name in PR_PEOPLE:
-                other = True
-            elif not eq and name in PR_VALUE_LONG:
-                i += 1
+            elif name in PR_PEOPLE or name in PR_VALUE_LONG:
+                other = other or name in PR_PEOPLE
+                i += 0 if eq else 1  # the value is the next word
         elif t.startswith("-") and t != "-":
             for k, letter in enumerate(t[1:], 1):
                 if f"-{letter}" in PR_PEOPLE:

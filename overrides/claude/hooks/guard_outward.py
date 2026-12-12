@@ -53,7 +53,9 @@ RULES: list[tuple[str, str, str]] = [
     ("git-reset-hard", GIT + r"reset\s+--hard\b", "git reset --hard discards local work"),
     ("git-clean", GIT + r"clean\s+-\w*f", "git clean -f deletes untracked files"),
     ("git-branch-delete", GIT + r"branch\s+-D\b", "git branch -D force-deletes a branch"),
-    ("gh-pr", r"\bgh\s+pr\s+(create|merge|close|reopen|comment|edit|review|ready)\b", "changes a pull request"),
+    # Options may come before the subcommand: `gh pr -R acme/app merge 1`.
+    ("gh-pr", r"\bgh\s+pr(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+"
+     r"(create|merge|close|reopen|comment|edit|review|ready|lock|unlock|update-branch)\b", "changes a pull request"),
     ("gh-issue", r"\bgh\s+issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)\b", "changes an issue"),
     ("gh-release", r"\bgh\s+release\s+(create|delete|edit|upload)\b", "changes a release"),
     ("gh-repo", r"\bgh\s+repo\s+(create|delete|edit|rename|archive)\b", "changes a repository"),
@@ -119,6 +121,9 @@ MCP_WRITE_WORDS = {
     "publish", "transition", "fork", "schedule", "upload", "write", "set", "assign", "close",
     "reopen", "approve", "archive", "rename", "move", "cancel", "trigger", "invite", "reply",
 }
+# A tool name with one of these words merges, deletes, publishes or sends: no allow covers it.
+MCP_HARD_WORDS = {"merge", "delete", "remove", "destroy", "drop", "purge", "publish", "release", "send",
+                  "post", "push", "approve", "transfer", "deploy"}
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -455,13 +460,45 @@ def rule_matches(words: list[str], seg: list[str]) -> bool:
     return all(any(fnmatch.fnmatchcase(tok, w) for tok in rest) for w in words[1:])
 
 
-def _all_segments(command: str, depth: int = 0):
-    """Each simple command, then those hidden in sh -c, eval, $(...) and backticks, MAX_DEPTH deep."""
-    segments = _segments(_tokens(command))
-    yield from segments
-    if depth < MAX_DEPTH:
-        for inner in _inner_commands(command, segments):
-            yield from _all_segments(inner, depth + 1)
+# Programs that run a command handed to them, so an allow never covers them: the command they run
+# isn't one the guard reads (`ssh host 'kubectl delete ns prod'`, `python3 -c ...`).
+RUNNERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "pwsh", "powershell", "cmd", "eval",
+           "exec", "xargs", "parallel", "watch", "ssh", "su", "sudo", "doas", "env", "nohup", "nice", "time",
+           "timeout", "command", "builtin", "script", "busybox", "osascript", "node", "nodejs", "deno",
+           "perl", "ruby", "php", "lua", "rscript"}
+INTERPRETER = re.compile(r"^(python|pypy)[\d.]*$|^(perl|ruby|php|lua)[\d.]*$")
+# Programs that run named targets: an allow for one target covers only options after it, never
+# another target (`make test` doesn't cover `make test deploy`).
+TARGET_RUNNERS = {"make", "gmake", "just", "rake", "task", "npm", "pnpm", "yarn", "bun", "invoke", "nox", "tox"}
+# Options that point a command at another repository, cluster or account than where it runs, so an
+# allow's scope can't vouch for it.
+ELSEWHERE = {"-R", "--repo", "--context", "--kube-context", "--kubeconfig", "--cluster", "--profile",
+             "--git-dir", "--work-tree", "--server", "--hostname"}
+
+
+def runner(prog: str) -> bool:
+    name = prog.lower().removesuffix(".exe")
+    return name in RUNNERS or bool(INTERPRETER.match(name))
+
+
+def allow_matches(words: list[str], seg: list[str]) -> bool:
+    """An allow's words against a simple command run as written: word n of the rule (a glob) matches
+    word n of the command, so the rule is a prefix of it. The program is matched by name and is
+    never one that runs a command handed to it; after a target runner's words only options follow."""
+    if not seg or not words or len(seg) < len(words) or runner(_prog(seg[0])):
+        return False
+    if not fnmatch.fnmatchcase(_prog(seg[0]), _prog(words[0])):
+        return False
+    if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
+        return False
+    if _prog(seg[0]) in TARGET_RUNNERS:
+        return all(t.startswith("-") for t in seg[len(words):])
+    return True
+
+
+def elsewhere(seg: list[str]) -> bool:
+    """The command names another repository, cluster or account with an option (-R acme/x, --context=prod)."""
+    return any(t.split("=", 1)[0] in ELSEWHERE or (t.startswith("-R") and not t.startswith("--")) for t in seg[1:])
 
 
 def tool_matches(tool_name: str, glob: str) -> bool:
@@ -474,34 +511,66 @@ def tool_matches(tool_name: str, glob: str) -> bool:
 
 def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
     """{"deny": (pack, reason, words), "ask": ...} for the first rule of each kind that matches this
-    call where it runs, words being the rule's own (its match or tool); {} when none does."""
-    if tool_name == "Bash":
-        segments = list(_all_segments(command))
-        hits = [r for r in rules if isinstance(r.get("match"), list) and r["match"]
-                and any(rule_matches([str(w) for w in r["match"]], seg) for seg in segments)]
-    else:
-        hits = [r for r in rules if isinstance(r.get("tool"), str) and tool_matches(tool_name, r["tool"])]
-    found, cache = {}, {}
+    call where it runs, words being the rule's own (its match or tool); {} when none does. A command
+    rule's scope is checked where each matching simple command runs (after its cd), and a deny or
+    ask applies wherever the guard can't follow."""
     where = Path(os.path.abspath(str(cwd))) if cwd else Path.cwd()
-    for rule in hits:
+    if tool_name == "Bash":
+        found_places = []
+        for segments, wheres in _placed_segments(command, where):
+            found_places += list(zip(segments, wheres))
+        hits = [(r, [w for seg, w in found_places if rule_matches([str(x) for x in r["match"]], seg)])
+                for r in rules if isinstance(r.get("match"), list) and r["match"]]
+        hits = [(r, places) for r, places in hits if places]
+    else:
+        hits = [(r, [where]) for r in rules if isinstance(r.get("tool"), str) and tool_matches(tool_name, r["tool"])]
+    found, cache = {}, {}
+    for rule, places in hits:
         action = rule["action"]
-        if action not in found and scope_applies(rule.get("scope"), where, cache):
+        if action in found:
+            continue
+        if any(p is None or scope_applies(rule.get("scope"), p, cache) for p in places):
             words = " ".join(map(str, rule["match"])) if isinstance(rule.get("match"), list) else str(rule.get("tool"))
             found[action] = (str(rule.get("pack", "a")), str(rule.get("reason", "a pack guard rule")), words)
     return found
 
 
+def _placed_segments(command: str, cwd: Path, depth: int = 0):
+    """(simple commands, the folder each runs in) for command and those hidden in it; an inner
+    command (sh -c, $(...)) is placed where the hook runs, as the guard has always read it."""
+    segments = _segments(_tokens(command))
+    yield segments, (_wheres(command, segments, cwd) if depth == 0 else [cwd] * len(segments))
+    if depth < MAX_DEPTH:
+        for inner in _inner_commands(command, segments):
+            yield from _placed_segments(inner, cwd, depth + 1)
+
+
 # Commands that change nothing outside the working tree: a command made only of these, allowed or
 # tier 1 steps may run with no prompt (`cd repo && git add -A && git commit -m x && git push`).
 INERT = {"cd", "pushd", "popd", "pwd", "true", "echo", "printf", "sleep", "test"}
-INERT_GIT = {"status", "add", "commit", "fetch", "log", "diff", "show", "rev-parse"}
+# git subcommands that change nothing outside the checkout, each with the only options it may carry
+# (an option such as fetch --upload-pack or diff --output can run a program or write a file).
+INERT_GIT = {
+    "status": {"-s", "--short", "-b", "--branch", "--porcelain", "-sb"},
+    "add": {"-A", "--all", "-u", "--update", "-N", "--intent-to-add", "--"},
+    "commit": {"-m", "-a", "-am", "-q", "--quiet", "-s", "--signoff", "--no-edit", "--amend", "--allow-empty"},
+    "fetch": {"-q", "--quiet", "--prune", "-p", "--tags", "--all"},
+    "log": {"--oneline", "--stat", "--graph", "--decorate", "--format", "--pretty", "-n", "--max-count", "-p"},
+    "diff": {"--stat", "--cached", "--staged", "--name-only", "--name-status", "--quiet", "--exit-code",
+             "--check", "--"},
+    "show": {"--stat", "--name-only", "--oneline", "--format", "--pretty"},
+    "rev-parse": {"--abbrev-ref", "--show-toplevel", "--git-dir", "--verify", "--short", "--is-inside-work-tree"},
+}
+INERT_GIT_VALUE = {"-m", "-n", "--max-count"}  # options whose value is the next word
 
 
 class Finding:
     """One risky step: its rule, why, the words matched, its tier and its simple command (None when
     the guard can't tell which command it is in, which never counts as covered)."""
-    def __init__(self, rule: str, reason: str, words: str, tier: str, seg: list[str] | None):
+    def __init__(self, rule: str, reason: str, words: str, tier: str, seg: list[str] | None,
+                 where: Path | None = None):
         self.rule, self.reason, self.words, self.tier, self.seg = rule, reason, words, tier, seg
+        self.where = where  # the folder the command runs in; None when the guard can't follow it
 
 
 def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path | None) -> Finding:
@@ -515,8 +584,8 @@ def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path |
             level, why = guard_tiers.push(run, cwd)
         if level == TIER1 and (run != seg or _inner_commands(" ".join(seg), [seg])):
             level, why = guard_tiers.TIER2, why + ", run through another command"
-        return Finding(rule_id, f"{reason} ({why})", words, level, seg)
-    return Finding(rule_id, reason, words, guard_tiers.tier(rule_id), seg)
+        return Finding(rule_id, f"{reason} ({why})", words, level, seg, cwd)
+    return Finding(rule_id, reason, words, guard_tiers.tier(rule_id), seg, cwd)
 
 
 def _wheres(command: str, segments: list[list[str]], cwd: Path) -> list[Path | None]:
@@ -548,9 +617,9 @@ def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
         hits = list(re.finditer(pattern, command))
         if len(hits) > seen:
             found.append(Finding(rule_id, reason, hits[0].group(0), HARD, None))
-    for seg in segments:
+    for seg, where in zip(segments, wheres):
         if (hit := _segment_reason(seg, " ".join(seg))):
-            found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg))
+            found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg, where))
     if depth < MAX_DEPTH:
         for inner in _inner_commands(command, segments):
             found += findings(inner, cwd, depth + 1)
@@ -562,12 +631,21 @@ def _plain(seg: list[str]) -> bool:
     return bool(seg) and _command_run(seg) == seg and not _inner_commands(" ".join(seg), [seg])
 
 
-def _allowed_by(seg, allows: list[dict], where: Path, cache: dict) -> dict | None:
+def _allowed_by(seg, allows: list[dict], where: Path | None, cache: dict) -> dict | None:
+    """The first allow that covers seg where it runs. A scoped allow needs the folder the command
+    runs in, and never covers a command pointed elsewhere (-R acme/other, --context prod)."""
     if seg is None or not _plain(seg):
         return None
-    return next((r for r in allows if isinstance(r.get("match"), list) and r["match"]
-                 and rule_matches([str(w) for w in r["match"]], seg)
-                 and scope_applies(r.get("scope"), where, cache)), None)
+    for r in allows:
+        if not (isinstance(r.get("match"), list) and r["match"] and allow_matches([str(w) for w in r["match"]], seg)):
+            continue
+        if r.get("scope") is not None:
+            parsed = guard_tiers.git_args(seg)
+            here = where / parsed[1] if where is not None and parsed and parsed[1] else where
+            if here is None or elsewhere(seg) or not scope_applies(r.get("scope"), here, cache):
+                continue
+        return r
+    return None
 
 
 def _inert(seg: list[str]) -> bool:
@@ -576,7 +654,20 @@ def _inert(seg: list[str]) -> bool:
     if _prog(seg[0]) in INERT:
         return True
     parsed = guard_tiers.git_args(seg)
-    return bool(parsed and parsed[0] and parsed[2] and parsed[0][0] in INERT_GIT)
+    if not (parsed and parsed[0] and parsed[2] and parsed[0][0] in INERT_GIT):
+        return False
+    args, allowed, skip = parsed[0], INERT_GIT[parsed[0][0]], False
+    for a in args[1:]:
+        if skip:
+            skip = False
+        elif a.startswith("-"):
+            name = a.split("=", 1)[0]
+            if not (name in allowed or (a[1:].isdigit() and parsed[0][0] == "log")):
+                return False
+            skip = name in INERT_GIT_VALUE and "=" not in a
+        elif parsed[0][0] == "fetch" and (":" in a or a.startswith((".", "/", "~")) or "$" in a):
+            return False  # a URL, a path or a refspec: fetch from or into somewhere else
+    return True
 
 
 def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str] | None:
@@ -598,32 +689,52 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         return "ask", f"pack:{pack}", words, f"brainrc guard: {why} ({pack} pack). Confirm this is approved."
     strict = conf["mode"] == "strict"
     allows = [] if strict else [r for r in rules if r.get("action") == "allow"]
-    where, cache = Path(os.path.abspath(str(cwd))), {}
+    cache, credit = {}, None
     for f in items:
-        if not ((f.tier == TIER1 and not strict) or _allowed_by(f.seg, allows, where, cache)):
+        if f.tier == TIER1 and not strict:
+            continue
+        if not (rule := _allowed_by(f.seg, allows, f.where, cache)):
             return ask(f)
+        credit = credit or rule
     if strict or plain is None:
         return None
     risky = [f.seg for f in items]
-    allowed = None
-    for seg in _segments(_tokens(plain)):
-        rule = _allowed_by(seg, allows, where, cache)
+    segments = _segments(_tokens(plain))
+    for seg, where in zip(segments, _wheres(plain, segments, Path(os.path.abspath(str(cwd))))):
+        rule = None if seg in risky or _inert(seg) else _allowed_by(seg, allows, where, cache)
         if not (rule or seg in risky or _inert(seg)):
             return None
-        allowed = allowed or rule
+        credit = credit or rule
+    if credit:
+        pack = str(credit.get("pack", "a"))
+        return "allow", f"allow:{pack}", " ".join(map(str, credit["match"])), \
+            f"brainrc guard: allowed by the {pack} rules ({credit.get('reason', '')})."
     if items:
         f = items[0]
         return "allow", f.rule, f.words, f"brainrc guard: {f.reason}, allowed ({conf['mode']} mode)."
-    if allowed:
-        pack = str(allowed.get("pack", "a"))
-        return "allow", f"allow:{pack}", " ".join(map(str, allowed["match"])), \
-            f"brainrc guard: allowed by the {pack} rules ({allowed.get('reason', '')})."
     return None
+
+
+def mcp_hard(tool_name: str) -> str | None:
+    """Why no allow may cover this MCP tool (it merges, deletes, publishes or sends), or None."""
+    parts = tool_name.split("__")
+    if len(parts) < 3 or parts[1].lower().endswith(MCP_LOCAL_SERVERS):
+        return None
+    words = {w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", parts[-1])}
+    hard = sorted(words & MCP_HARD_WORDS)
+    return f"MCP tool {parts[-1]} can {hard[0]} on {parts[1]}" if hard else None
+
+
+def one_server(glob: str) -> bool:
+    """An MCP tool glob that names one server literally: mcp__<server>__<tool glob>."""
+    parts = glob.split("__")
+    return len(parts) >= 3 and parts[0] == "mcp" and bool(parts[1]) and not set(parts[1]) & set("*?[]")
 
 
 def assess_mcp(tool_name: str, conf: dict, cwd: Path) -> tuple[str, str, str, str] | None:
     rules = conf["rules"]
-    found = pack_rule(tool_name, "", rules, cwd) if rules else {}
+    usable = [r for r in rules if r.get("action") != "allow" or one_server(str(r.get("tool", "")))]
+    found = pack_rule(tool_name, "", usable, cwd) if rules else {}
     if "deny" in found:
         pack, reason, words = found["deny"]
         return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
@@ -631,6 +742,8 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path) -> tuple[str, str, str, st
         pack, why, words = found["ask"]
         why = mcp_reason(tool_name) or f"{why} ({pack} pack)"
         return "ask", f"pack:{pack}", words, f"brainrc guard: {why}. Confirm this is approved."
+    if (hard := mcp_hard(tool_name)):
+        return "ask", "mcp-hard", tool_name, f"brainrc guard: {hard}. Confirm this is approved."
     why = mcp_reason(tool_name)
     allowed = found.get("allow") if conf["mode"] != "strict" else None
     if allowed:

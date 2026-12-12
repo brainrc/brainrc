@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import time
 from pathlib import Path
 
@@ -23,7 +24,7 @@ WORD = re.compile(r"^[A-Za-z0-9_.:+@*-]{1,40}$")
 # Prefixes of credentials the secrets guard knows, so a fragment never carries one even when short.
 SECRET_PREFIX = re.compile(r"^(gh[pousr]_|github_pat_|glpat-|sk-|xox[abposr]-|AKIA|ASIA|AIza|[rs]k_live_|eyJ)")
 SECTION = re.compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
-KEY_VALUE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*?)\s*$")
+KEY_VALUE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9-]*)\s*(?:=(.*)|[;#].*)?$")
 
 
 def settings_home() -> Path:
@@ -79,16 +80,95 @@ def common_dir(gdir: Path) -> Path:
     return (Path(common) if os.path.isabs(common) else gdir / common) if common else gdir
 
 
-def git_config(gdir: Path) -> dict[tuple[str, str], dict[str, str]]:
-    """The repository's .git/config as {(section, subsection): {key: value}}, keys lowercased."""
-    found: dict[tuple[str, str], dict[str, str]] = {}
-    current = None
-    for line in read(common_dir(gdir) / "config").splitlines():
-        if (sec := SECTION.match(line)):
-            current = found.setdefault((sec.group(1).lower(), sec.group(2) or ""), {})
-        elif current is not None and (kv := KEY_VALUE.match(line)):
-            current[kv.group(1).lower()] = kv.group(2).strip('"')
+def _config_value(raw: str) -> str:
+    """A git config value as git reads it: quotes joined, \\-escapes undone, ; and # comments cut."""
+    out, quoted, i = [], False, 0
+    while i < len(raw):
+        c = raw[i]
+        if c == "\\" and i + 1 < len(raw):
+            out.append({"n": "\n", "t": "\t", "b": "\b"}.get(raw[i + 1], raw[i + 1]))
+            i += 2
+            continue
+        if c == '"':
+            quoted = not quoted
+        elif c in ";#" and not quoted:
+            break
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out).strip()
+
+
+def config_files(gdir: Path) -> list[Path]:
+    """The config files git reads for this repository, in order: system, global, the repository's
+    own and its worktree's. Includes are followed by config_values."""
+    files = []
+    if not os.environ.get("GIT_CONFIG_NOSYSTEM"):
+        files.append(Path(os.environ.get("GIT_CONFIG_SYSTEM") or "/etc/gitconfig"))
+    if os.environ.get("GIT_CONFIG_GLOBAL"):
+        files.append(Path(os.path.expanduser(os.environ["GIT_CONFIG_GLOBAL"])))
+    else:
+        xdg = os.environ.get("XDG_CONFIG_HOME", "")
+        files += [(Path(xdg) if os.path.isabs(xdg) else Path.home() / ".config") / "git" / "config",
+                  Path.home() / ".gitconfig"]
+    return files + [common_dir(gdir) / "config", gdir / "config.worktree"]
+
+
+def config_values(gdir: Path) -> dict[tuple[str, str], dict[str, list[str]]]:
+    """Every value git config may set for this repository, as {(section, subsection): {key: [values
+    in the order read]}}, section and key lowercased. [include] and [includeIf] files are read
+    whatever their condition, so a caller sees every value that could apply."""
+    found: dict[tuple[str, str], dict[str, list[str]]] = {}
+
+    def load(path: Path, depth: int) -> None:
+        current, name = None, ""
+        for line in read(path).splitlines():
+            if (sec := SECTION.match(line)):
+                name, sub = sec.group(1).lower(), sec.group(2)
+                if sub is None and "." in name:  # the old [branch.feat] form
+                    name, sub = name.split(".", 1)
+                current = found.setdefault((name, sub or ""), {})
+                continue
+            if current is None or not (kv := KEY_VALUE.match(line)):
+                continue
+            key, value = kv.group(1).lower(), _config_value(kv.group(2)) if kv.group(2) is not None else "true"
+            current.setdefault(key, []).append(value)
+            if key == "path" and depth < 3 and name in ("include", "includeif"):
+                target = Path(os.path.expanduser(value))
+                load(target if target.is_absolute() else path.parent / target, depth + 1)
+
+    for path in config_files(gdir):
+        load(path, 0)
+    for name, value in env_config():
+        parts = name.split(".")
+        if len(parts) >= 2:
+            sec = (parts[0].lower(), ".".join(parts[1:-1]))
+            found.setdefault(sec, {}).setdefault(parts[-1].lower(), []).append(value)
     return found
+
+
+def env_config() -> list[tuple[str, str]]:
+    """(key, value) pairs git takes from the environment: GIT_CONFIG_COUNT with GIT_CONFIG_KEY_n and
+    GIT_CONFIG_VALUE_n, and GIT_CONFIG_PARAMETERS ('key'='value' ...), in the order git applies them."""
+    pairs = []
+    try:
+        words = shlex.split(os.environ.get("GIT_CONFIG_PARAMETERS", ""))
+    except ValueError:
+        words = ["push.default=unreadable"]  # a push.default the guard can't settle
+    pairs += [tuple(w.split("=", 1)) if "=" in w else (w, "true") for w in words]
+    try:
+        count = int(os.environ.get("GIT_CONFIG_COUNT", "0") or 0)
+    except ValueError:
+        count = 0
+    for n in range(count):
+        if f"GIT_CONFIG_KEY_{n}" in os.environ:
+            pairs.append((os.environ[f"GIT_CONFIG_KEY_{n}"], os.environ.get(f"GIT_CONFIG_VALUE_{n}", "")))
+    return pairs
+
+
+def git_config(gdir: Path) -> dict[tuple[str, str], dict[str, str]]:
+    """config_values with the last value of each key, the one git uses when only one file sets it."""
+    return {sec: {k: v[-1] for k, v in keys.items()} for sec, keys in config_values(gdir).items()}
 
 
 def normalize_remote(url: str) -> str:

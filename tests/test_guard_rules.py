@@ -78,8 +78,28 @@ class GuardRulesTest(TempRepoCase):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("kubectl delete deployment", "terraform apply -target=*", "helm upgrade api",
+                      "aws ec2 terminate-instances", "rm -rf dist"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("a hard stop the guard always asks about" in e for e in errors), errors)
+        for match in ("ssh build-*", "python3.12", "node", "pwsh -c"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("*", "acme-*", "python*"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("not `" in e and "a glob" in e for e in errors), errors)
+        for tool in ("mcp__*", "mcp__*__get*", "mcp__gith?b__get*"):
+            with self.subTest(tool=tool):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\ntool = "{tool}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("must name one MCP server" in e for e in errors), errors)
         near = self.pack('[[guard.allow]]\nmatch = "gh pr create"\nreason = "r"\n'
-                         '[[guard.allow]]\nmatch = "terraform plan"\nreason = "r"\n')
+                         '[[guard.allow]]\nmatch = "terraform plan"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "kubectl get pods"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "make test"\nreason = "r"\n'
+                         '[[guard.allow]]\ntool = "mcp__acme-jira__get*"\nreason = "r"\n')
         self.assertEqual(pack_toml_findings(near)[0], [])
         errors = pack_toml_findings(self.pack('[[guard.allow]]\npath = "~/.acme"\nreason = "r"\nscope = {}\n'))[0]
         self.assertTrue(any("goes under [[guard.deny]]" in e for e in errors), errors)

@@ -329,8 +329,11 @@ no prompt, where core would ask at tier 2 (an MCP write, a non-draft PR, a push 
 the tool would prompt on its own. A deny beats an ask beats an allow, so an allow never opens what a
 pack denies or asks about, and it never covers a hard stop (force pushes, pushes to the default
 branch, `reset --hard`, `terraform apply`, `kubectl` and `helm` writes, publishing, secret reads):
-`validate` refuses an allow whose `match` would match one, or that names a shell, and the hook
-ignores it there anyway. A command is allowed only when each of its simple commands is allowed,
+`validate` refuses an allow whose `match` would match one, names a program by glob or one that
+runs what it's handed (`ssh`, a shell, an interpreter), or whose `tool` spans MCP servers, and the
+hook ignores it there anyway. An allow's words match the command's from the start, one for one
+(`acme-deploy staging` doesn't cover `acme-deploy production --from staging`), and a scoped allow
+is checked where the command runs. A command is allowed only when each of its simple commands is allowed,
 tier 1 or harmless (`cd`, `git add`, `git commit`, …) and nothing in it substitutes a command or
 redirects to a file ([guardrails](guardrails.md#tiers-and-allow-rules)).
 

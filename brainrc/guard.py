@@ -39,6 +39,8 @@ everywhere: a pack with a [scope] gives each one `scope = {}`.
 from __future__ import annotations
 
 import fnmatch
+import functools
+import importlib.util
 import json
 import re
 import shlex
@@ -114,6 +116,8 @@ def check(meta: dict, where: str) -> list[str]:
                     errors += _allow_errors(words(rule["match"]), at)
             if "tool" in rule and not (isinstance(rule["tool"], str) and rule["tool"].startswith("mcp__")):
                 errors.append(f"{at}: `tool` must be a string that starts with mcp__ (e.g. mcp__acme-jira__*delete*)")
+            elif "tool" in rule and action == "allow":
+                errors += _tool_allow_errors(rule["tool"], at)
             if has[0] in SANDBOX_KINDS:
                 errors += _sandbox_errors(rule, has[0], action, meta, at)
             errors += pack_scope.check(rule.get("scope"), f"{at}")
@@ -140,25 +144,56 @@ def _match_errors(match, at: str) -> list[str]:
 
 
 def _matches(rule_words: list[str], command: list[str]) -> bool:
-    """The hook's rule_matches for a command with no wrapper: the program by name, then the rest of
-    the rule's words in order, each a glob."""
-    if not command or not fnmatch.fnmatchcase(command[0], rule_words[0].rsplit("/", 1)[-1]):
+    """The hook's allow_matches for a command with no wrapper: word n of the rule (a glob) matches
+    word n of the command, the program by name."""
+    if not command or len(command) < len(rule_words):
         return False
-    rest = iter(command[1:])
-    return all(any(fnmatch.fnmatchcase(tok, w) for tok in rest) for w in rule_words[1:])
+    if not fnmatch.fnmatchcase(command[0], rule_words[0].rsplit("/", 1)[-1]):
+        return False
+    return all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(command[1:], rule_words[1:]))
 
 
 def hard_stop(rule_words: list[str]) -> str | None:
-    """The first hard stop an allow with these words would match, or None."""
-    return next((c for c in HARD_STOPS if _matches(rule_words, shlex.split(c))), None)
+    """A hard stop an allow with these words would match, or None: one of HARD_STOPS, or what the
+    hook itself calls a hard stop in the command the words spell (each glob read as one word)."""
+    if (stop := next((c for c in HARD_STOPS if _matches(rule_words, shlex.split(c))), None)):
+        return stop
+    hook = _hook()
+    spelled = [re.sub(r"[*?]|\[[^\]]*\]", "x", w) for w in rule_words]
+    command = shlex.join(spelled)
+    for f in hook.findings(command, Path.cwd()):
+        if f.tier == hook.HARD and f.rule not in ("git-push", "gh-pr"):  # those two depend on the repo
+            return command
+    return None
+
+
+@functools.lru_cache(maxsize=1)
+def _hook():
+    """Core's guard hook as a module, so validate reads a command the way the hook does."""
+    path = config.REPO / "overrides" / "claude" / "hooks" / "guard_outward.py"
+    spec = importlib.util.spec_from_file_location("brainrc_guard_outward_rules", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _allow_errors(rule_words: list[str], at: str) -> list[str]:
-    if rule_words[0].rsplit("/", 1)[-1] in SHELLS:
+    program = rule_words[0].rsplit("/", 1)[-1]
+    if set(program) & set("*?[]"):
+        return [f"{at}: an allow must name its program exactly, not `{program}`, a glob"]
+    if program in SHELLS or _hook().runner(program):
         return [f"{at}: an allow can't name `{rule_words[0]}`, which runs whatever it's given"]
     if (stop := hard_stop(rule_words)):
         return [f"{at}: this allow would match `{stop}`, a hard stop the guard always asks about; "
                 "name the command more narrowly"]
+    return []
+
+
+def _tool_allow_errors(tool, at: str) -> list[str]:
+    hook = _hook()
+    if not hook.one_server(str(tool)):
+        return [f"{at}: an allow's `tool` must name one MCP server exactly (mcp__acme-jira__get*), "
+                "not a glob over servers"]
     return []
 
 

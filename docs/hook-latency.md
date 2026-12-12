@@ -44,8 +44,9 @@ Across Linux's three runs, a Claude Code call's p95 stayed between 16 and 27 ms.
 
 ## The decision log (#408)
 
-Logging costs nothing on a call the guards pass: they import one more small module and write only
-when they ask or deny. Measured on Linux with 60 runs each, before and after, every Claude Code
+Logging costs little: the guards import one more small module, append a line for each ask, deny
+and allow (a call they pass with no opinion writes nothing), and a `git push` also reads the
+repository's and your git config files. Measured on Linux with 60 runs each, before and after, every Claude Code
 call's median moved by about 1 ms, the same as the baseline's noise.
 
 ## Outcome

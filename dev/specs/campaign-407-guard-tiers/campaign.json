@@ -1,0 +1,23 @@
+{
+  "ref": "gh:407",
+  "shape": "ordered",
+  "dependency_source": "brief",
+  "started_at": "2026-12-12T01:54:22Z",
+  "delivery": "sequential",
+  "auto": false,
+  "gates": {},
+  "members": [
+    {"ref": "gh:408", "order": 1, "depends_on": [], "status": "in_review", "slug": "408-guard-log",
+     "branch": "claude/project-thread-v99s8q", "pr": "https://github.com/brainrc/brainrc/pull/440"},
+    {"ref": "gh:409", "order": 2, "depends_on": ["gh:408"], "status": "in_review", "slug": "409-rule-wording",
+     "branch": "claude/project-thread-v99s8q", "pr": "https://github.com/brainrc/brainrc/pull/440"},
+    {"ref": "gh:410", "order": 3, "depends_on": ["gh:408"], "status": "in_review", "slug": "410-guard-allow",
+     "branch": "claude/project-thread-v99s8q", "pr": "https://github.com/brainrc/brainrc/pull/440"},
+    {"ref": "gh:411", "order": 4, "depends_on": ["gh:410"], "status": "in_review", "slug": "411-parsed-push",
+     "branch": "claude/project-thread-v99s8q", "pr": "https://github.com/brainrc/brainrc/pull/440"},
+    {"ref": "gh:412", "order": 5, "depends_on": ["gh:410", "gh:411"], "status": "pending", "slug": "412-gate-aware-guard"},
+    {"ref": "gh:413", "order": 6, "depends_on": ["gh:410"], "status": "pending", "slug": "413-mcp-annotations"},
+    {"ref": "gh:414", "order": 7, "depends_on": ["gh:410", "gh:412"], "status": "pending", "slug": "414-guard-modes"},
+    {"ref": "gh:415", "order": 8, "depends_on": ["gh:411"], "status": "pending", "slug": "415-ask-to-deny-tier-one"}
+  ]
+}

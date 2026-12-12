@@ -72,12 +72,15 @@ to people and public posts, which no hook sees, are still asked about in chat.
 Each step the guard finds has a tier (E34):
 
 - **Hard stops** ask in every mode, and nothing covers them: force pushes (`--force`, `-f`,
-  `--force-with-lease`, `+refspec`), pushes to origin's default branch, `--tags` and `--mirror`,
-  remote branch deletes (`:branch`, `--delete`), `reset --hard`, `clean -f`, `rm -rf`, Terraform/OpenTofu
+  `--force-with-lease`, `+refspec`), pushes to origin's default branch however it's spelled
+  (`feat:heads/main`), pushes to tags or other refs, `--tags`, `--mirror` and any long option the
+  guard doesn't know (git takes `--del` for `--delete`), refs the shell or git expands (`@`, `{a,b}`,
+  `$B`, globs), a bare `git push` that config can widen (`remote.origin.push` or `mirror`,
+  `push.default = matching` in any config file git reads), remote branch deletes (`:branch`, `--delete`), `reset --hard`, `clean -f`, `rm -rf`, Terraform/OpenTofu
   apply and destroy, `kubectl` and `helm` writes, Argo CD and Flux changes, AWS writes and secret
   reads, migrations and SQL writes on non-local databases, publishing, releases, `gh` secrets,
   repos, workflows, issues, `gh api` writes, merging, closing or commenting on a PR, and every
-  deny. So is anything the guard can't read for sure, such as a push when it can't tell origin's
+  deny, and an MCP tool that merges, deletes, publishes or sends. So is anything the guard can't read for sure, such as a push when it can't tell origin's
   default branch (`git remote set-head origin --auto` records it).
 - **Tier 2** asks unless an allow rule covers it: MCP writes, a non-draft PR, `git branch -D`, a
   push to another remote, to a protected name (`main`, `master`, `develop`, `release/*`, …) or with
@@ -89,8 +92,9 @@ Each step the guard finds has a tier (E34):
   git (`refs/remotes/origin/HEAD`), never assumed.
 
 A command runs with no prompt only when every simple command in it is tier 1, allowed or harmless
-(`cd`, `git add`, `git commit`, `git status`, `echo`, …), it substitutes no command and redirects
-only to `/dev/null`; otherwise the tool's own permissions decide, as before. A push after a `cd`
+(`cd`, `echo`, and `git add`, `commit`, `status`, `fetch`, `log`, `diff` and `show` with no option
+outside a short safe list, so `git fetch --upload-pack=…` or `git diff --output=…` isn't harmless),
+it substitutes no command and redirects only to `/dev/null`; otherwise the tool's own permissions decide, as before. A push after a `cd`
 the guard can't follow, or run through `sudo`, `env` or `VAR=value`, isn't tier 1.
 
 Allow rules come from packs (`[[guard.allow]]`, [guard rules](packs.md#guard-rules)) and from your
@@ -98,7 +102,7 @@ own `guard.local.toml` in the settings home, never committed:
 
 ```toml
 [guard]
-mode = "balanced"   # strict: today's asks, no allows; balanced (default); trusted
+mode = "balanced"   # strict: today's asks, no allows; balanced (default); trusted, see below
 log = true          # the decision log below
 
 [[guard.allow]]
@@ -107,8 +111,20 @@ reason = "I open ready PRs on my own repos"
 scope = { remotes = ["github.com/acme/*"] }
 ```
 
+An allow's words match the command's from the start, one for one, each a glob: `gh pr create`
+covers `gh pr create --title x` but not `gh pr edit 12 --title create`, and later words are open,
+so name the command up to the part you trust. After a target runner (`make`, `npm`, `just`, …)
+only options may follow, so `make test` doesn't cover `make test deploy`, though it still trusts
+what the Makefile's `test` target runs. An allow never covers a program that runs a command it's
+handed (`ssh`, `bash`, `xargs`, `python3`, …), and a `tool` allow names one MCP server
+(`mcp__acme-jira__get*`). A scoped allow is checked in the folder the command runs in, after any
+`cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
+
 `apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`
-rather than loosening anything. A deny beats an ask beats an allow.
+rather than loosening anything. A deny beats an ask beats an allow; the message and the log name
+the allow that let a step through (`allow:local`). `trusted` works like `balanced` for now:
+[#414](https://github.com/brainrc/brainrc/issues/414) gives it its own rule (tier 2 allowed inside
+a run with a live gate approval).
 
 ### Decision log
 

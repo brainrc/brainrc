@@ -1,0 +1,24 @@
+# Campaign gh:407 log
+
+This record was written after the fact, at review, from git, GitHub and the run's own messages.
+Every time below comes from one of those; none is estimated.
+
+## 2026-12-12T01:54:22Z · intake
+- Members gh:408 to gh:415, in the brief's order. Shape `ordered`, delivery sequential on the one
+  branch this run may push to, a draft PR per two to four members.
+- Not run through Gatework's gates: there is no spec folder per member and no gate was presented
+  or approved, so `gates` is empty and no gate time is recorded. The brief itself was the order.
+
+## 2026-12-12T02:13:40Z · gh:408 and gh:409 committed
+Both commits carry this time: they were made in one shell step, within the same second, after the
+work, not rewritten later. Each member has its own commit.
+
+## 2026-12-12T02:28:30Z · gh:410 and gh:411 committed
+The same: one shell step, one commit each.
+
+## 2026-12-12T02:28:54Z · draft PR #440 opened
+gh:408 to gh:411 in one draft PR. CI green at f6ecdab.
+
+## 2026-12-12T02:54:38Z · review back
+Seven problems, six nits and this missing record. Fixed on the same branch before gh:412 goes
+further; gh:412 and gh:413 wait locally until #440 lands.

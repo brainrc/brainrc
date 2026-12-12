@@ -1182,3 +1182,115 @@ class PrStatusFixtureTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PACK_CASE = '''
+run_dir = "out/mypack"
+as_of = 2026-12-01
+
+[[check]]
+kind = "pack"
+facts = true
+tripwires = 1
+warnings = true
+'''
+
+
+class PackCheckTest(unittest.TestCase):
+    """#170: a case can name the folder a run wrote (`run_dir`) and grade the pack in it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = self.tmp / "project"
+        self.pack = self.project / "out" / "mypack"
+        shutil.copytree(REPO / "examples" / "pack-template", self.pack)
+        self.case = self.tmp / "case.toml"
+        # No default packs fetched, the same on every machine: validate warns about that once.
+        self.env = mock.patch.dict(os.environ, {"BRAINRC_HOME": str(self.tmp / "home"),
+                                                "HOME": str(self.tmp / "fakehome"),
+                                                "USERPROFILE": str(self.tmp / "fakehome")})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        rmtree(self.tmp)
+
+    def run_case(self, text: str):
+        self.case.write_text(text)
+        return quiet(evals.cmd_check, str(self.project), str(self.case))
+
+    def assert_fails(self, text: str, expected: str):
+        code, out = self.run_case(text)
+        self.assertEqual(code, 1, out)
+        self.assertIn(expected, out)
+
+    def test_a_pack_that_validates_passes(self):
+        code, out = self.run_case(PACK_CASE)
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS pack out/mypack validates as of 2026-12-01: 0 domain rows, 1 tripwires, facts", out)
+
+    def test_path_defaults_to_the_run_dir_and_can_name_a_folder_inside_it(self):
+        self.pack.rename(self.project / "out" / "inner")
+        (self.project / "out" / "mypack").mkdir()
+        (self.project / "out" / "inner").rename(self.pack / "inner")
+        code, out = self.run_case(PACK_CASE.replace('kind = "pack"', 'kind = "pack"\npath = "{spec}/inner"'))
+        self.assertEqual(code, 0, out)
+        self.assertIn("pack out/mypack/inner validates", out)
+        self.assert_fails(PACK_CASE, "pack out/mypack: no pack.toml")
+
+    def test_a_warning_fails_unless_warnings_are_allowed(self):
+        self.assert_fails(PACK_CASE.replace("warnings = true", ""), "1 warning(s): WARN default pack")
+
+    def test_as_of_sets_the_day_facts_are_aged_on(self):
+        # The template's facts are dated 2026-11-30: fresh on 2026-12-01, stale half a year later.
+        code, out = self.run_case(PACK_CASE.replace("warnings = true", "").replace("2026-12-01", "2027-06-01"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("5 warning(s)", out)
+
+    def test_a_validate_error_fails(self):
+        meta = self.pack / "pack.toml"
+        meta.write_text(meta.read_text().replace('prefix = "mypack-"', 'prefix = "other-"'))
+        self.assert_fails(PACK_CASE, "validate --pack failed")
+
+    def test_too_few_domain_rows_or_tripwires_fails(self):
+        self.assert_fails(PACK_CASE.replace("tripwires = 1", "domains = 1"), "0 domain rows, expected at least 1")
+        self.assert_fails(PACK_CASE.replace("tripwires = 1", "tripwires = 2"), "1 tripwires, expected at least 2")
+
+    def test_facts_need_a_dated_reference(self):
+        for ref in (self.pack / "skills" / "mypack-facts" / "references").glob("*.md"):
+            ref.write_text(re.sub(r"(?m)^verified:.*$", "verified: someday", ref.read_text()))
+        self.assert_fails(PACK_CASE, "no facts skill with a dated reference at out/mypack/skills/mypack-facts")
+
+    def test_run_dir_reads_state_when_the_run_left_one(self):
+        (self.pack / "state.json").write_text(json.dumps({"stage": "done"}))
+        code, out = self.run_case(PACK_CASE + '\n[[check]]\nkind = "state"\nfield = "stage"\nequals = "done"\n')
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 passed, 0 failed", out)
+
+    def test_a_case_names_its_run_one_way(self):
+        self.assert_fails('ticket_ref = "local:x.md"\n' + PACK_CASE, "not both")
+        self.assert_fails('[[check]]\nkind = "pack"\n', "no ticket_ref")
+
+    def test_a_missing_or_outside_run_dir_is_an_error(self):
+        self.assert_fails(PACK_CASE.replace("out/mypack", "out/none"), "no run folder 'out/none'")
+        self.assert_fails(PACK_CASE.replace("out/mypack", "../elsewhere"), "outside")
+
+    def test_a_missing_run_dir_is_skipped_in_a_folder(self):
+        cases = self.tmp / "cases"
+        cases.mkdir()
+        (cases / "a.toml").write_text(PACK_CASE)
+        (cases / "b.toml").write_text(PACK_CASE.replace("out/mypack", "out/none"))
+        code, out = quiet(evals.cmd_check, str(self.project), str(cases))
+        self.assertEqual(code, 0, out)
+        self.assertIn("SKIP no run folder 'out/none'", out)
+
+    def test_a_bad_as_of_is_an_error(self):
+        self.assert_fails(PACK_CASE.replace("2026-12-01", '"December"'), "as_of 'December' is not a date (YYYY-MM-DD)")
+
+    def test_a_pack_path_outside_the_project_is_refused(self):
+        # A pack beside the project validates, so only the path check can fail this case.
+        shutil.copytree(self.pack, self.tmp / "elsewhere")
+        for path in ("../../elsewhere", "{spec}/../../../elsewhere", str(self.tmp / "elsewhere")):
+            with self.subTest(path=path):
+                self.assert_fails(PACK_CASE.replace('kind = "pack"', f'kind = "pack"\npath = "{Path(path).as_posix()}"'),
+                                  "outside")

@@ -62,3 +62,10 @@ Merged on the maintainer's word, released in brainrc/packs v0.2.2. #169 closed w
 Draft PRs brainrc/brainrc#439 (`evals.py`'s `run_dir`, `as_of` and `pack` check) and
 brainrc/packs#7 (the pack-builder eval case), both restarted from `main`. The recorded run took the
 plan template's later lines and the guard test template's cleanup from #169's review.
+
+## 2026-12-12T02:59:24Z · engine · Campaign gate · not approved
+Review pointed out that the gate read approved though the maintainer never saw the plan: "Start
+E14" came before the dry run. `approved_at` is now null. The plan to show them is the dry run
+above: three children in order (#168, #169, #170), delivered one after another on one branch, as
+the new official pack `brainrc/pack-builder` in brainrc/packs. #168 and #169 merged on their word,
+PR by PR.

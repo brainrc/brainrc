@@ -67,9 +67,52 @@ not to ask in chat for a step the hook will ask about, or that an active Gatewor
 approved, so a push outside a run is approved once, by the hook. Messages
 to people and public posts, which no hook sees, are still asked about in chat.
 
+### Tiers and allow rules
+
+Each step the guard finds has a tier (E34):
+
+- **Hard stops** ask in every mode, and nothing covers them: force pushes (`--force`, `-f`,
+  `--force-with-lease`, `+refspec`), pushes to origin's default branch, `--tags` and `--mirror`,
+  remote branch deletes (`:branch`, `--delete`), `reset --hard`, `clean -f`, `rm -rf`, Terraform/OpenTofu
+  apply and destroy, `kubectl` and `helm` writes, Argo CD and Flux changes, AWS writes and secret
+  reads, migrations and SQL writes on non-local databases, publishing, releases, `gh` secrets,
+  repos, workflows, issues, `gh api` writes, merging, closing or commenting on a PR, and every
+  deny. So is anything the guard can't read for sure, such as a push when it can't tell origin's
+  default branch (`git remote set-head origin --auto` records it).
+- **Tier 2** asks unless an allow rule covers it: MCP writes, a non-draft PR, `git branch -D`, a
+  push to another remote, to a protected name (`main`, `master`, `develop`, `release/*`, …) or with
+  options the guard doesn't know.
+- **Tier 1** is routine and runs with no prompt (logged as an allow) in balanced mode, the default:
+  a push of a branch of yours to `origin` that isn't the default or a protected name, with no
+  force or delete (`git push`, `git push -u origin feature`, `git push origin HEAD`), and
+  `gh pr create --draft` with no reviewer, assignee or other repo. The default branch is read from
+  git (`refs/remotes/origin/HEAD`), never assumed.
+
+A command runs with no prompt only when every simple command in it is tier 1, allowed or harmless
+(`cd`, `git add`, `git commit`, `git status`, `echo`, …), it substitutes no command and redirects
+only to `/dev/null`; otherwise the tool's own permissions decide, as before. A push after a `cd`
+the guard can't follow, or run through `sudo`, `env` or `VAR=value`, isn't tier 1.
+
+Allow rules come from packs (`[[guard.allow]]`, [guard rules](packs.md#guard-rules)) and from your
+own `guard.local.toml` in the settings home, never committed:
+
+```toml
+[guard]
+mode = "balanced"   # strict: today's asks, no allows; balanced (default); trusted
+log = true          # the decision log below
+
+[[guard.allow]]
+match = "gh pr create"
+reason = "I open ready PRs on my own repos"
+scope = { remotes = ["github.com/acme/*"] }
+```
+
+`apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`
+rather than loosening anything. A deny beats an ask beats an allow.
+
 ### Decision log
 
-Every deny and ask the two guards make, in any tool, goes to `$BRAINRC_HOME/guard-log.jsonl`, one
+Every deny, ask and allow the two guards make, in any tool, goes to `$BRAINRC_HOME/guard-log.jsonl`, one
 JSON line each: the time, the tool (`claude`, `cursor`, `codex`, …), the rule's id (`git-push`,
 `secret-file-read`, `pack:acme`, …), the decision, the repository (its `origin`) and up to six
 words the rule matched. It never holds the whole command, a file's contents or anything shaped like

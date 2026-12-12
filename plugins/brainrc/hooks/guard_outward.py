@@ -17,6 +17,11 @@ Packs add rules of their own as [[guard.deny]] and [[guard.ask]] in pack.toml (#
 apply` renders them, each with its pack's [scope], into $BRAINRC_HOME/guard-rules.json, and this
 hook matches them against every command it unwraps and every MCP tool name. A deny from a pack
 wins over any ask; a rule whose scope doesn't match where the command runs is skipped.
+
+Each finding has a tier (guard_tiers.py, E34): a hard stop always asks; tier 2 asks unless a pack's
+or guard.local.toml's [[guard.allow]] covers it; tier 1 (your own branch pushed to origin, a draft
+PR) runs with no prompt in balanced mode. The hook says "allow" only when every simple command in
+the call is covered or harmless; otherwise it asks, or leaves the call to the tool's own prompts.
 """
 from __future__ import annotations
 
@@ -30,6 +35,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits beside this hook
 import guard_common  # noqa: E402
+import guard_tiers  # noqa: E402
+from guard_tiers import HARD, TIER1  # noqa: E402
 
 # Up to the end of the current simple command (don't match across ; && || |).
 SAME_CMD = r"[^|;&\n]*"
@@ -484,6 +491,156 @@ def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
     return found
 
 
+# Commands that change nothing outside the working tree: a command made only of these, allowed or
+# tier 1 steps may run with no prompt (`cd repo && git add -A && git commit -m x && git push`).
+INERT = {"cd", "pushd", "popd", "pwd", "true", "echo", "printf", "sleep", "test"}
+INERT_GIT = {"status", "add", "commit", "fetch", "log", "diff", "show", "rev-parse"}
+
+
+class Finding:
+    """One risky step: its rule, why, the words matched, its tier and its simple command (None when
+    the guard can't tell which command it is in, which never counts as covered)."""
+    def __init__(self, rule: str, reason: str, words: str, tier: str, seg: list[str] | None):
+        self.rule, self.reason, self.words, self.tier, self.seg = rule, reason, words, tier, seg
+
+
+def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path | None) -> Finding:
+    run = _command_run(seg)
+    if rule_id in ("git-push", "gh-pr"):
+        if rule_id == "gh-pr":
+            level, why = guard_tiers.gh_pr(run)
+        elif cwd is None:
+            level, why = guard_tiers.TIER2, "git push after a cd the guard can't follow"
+        else:
+            level, why = guard_tiers.push(run, cwd)
+        if level == TIER1 and (run != seg or _inner_commands(" ".join(seg), [seg])):
+            level, why = guard_tiers.TIER2, why + ", run through another command"
+        return Finding(rule_id, f"{reason} ({why})", words, level, seg)
+    return Finding(rule_id, reason, words, guard_tiers.tier(rule_id), seg)
+
+
+def _wheres(command: str, segments: list[list[str]], cwd: Path) -> list[Path | None]:
+    """The directory each simple command runs in, following `cd dir` before it; None after a cd the
+    guard can't follow (no argument, `cd -`, a variable, pushd and popd, or one inside parentheses)."""
+    found, here = [], cwd
+    for seg in segments:
+        found.append(here)
+        if seg and _prog(seg[0]) in ("cd", "pushd", "popd"):
+            args = [a for a in seg[1:] if not a.startswith("-")]
+            plain = _prog(seg[0]) == "cd" and len(args) == 1 and "$" not in args[0] and not set("()") & set(command)
+            here = here / os.path.expanduser(args[0]) if plain and here is not None else None
+    return found
+
+
+def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
+    """Every risky step in command, each tied to its simple command. A core rule that matches the
+    command more often than its simple commands account for adds a hard stop, so nothing the
+    splitting missed is ever covered."""
+    found: list[Finding] = []
+    segments = _segments(_tokens(command))
+    wheres = _wheres(command, segments, cwd)
+    for rule_id, pattern, reason in RULES:
+        seen = 0
+        for seg, where in zip(segments, wheres):
+            for m in re.finditer(pattern, " ".join(seg)):
+                seen += 1
+                found.append(_classify(rule_id, reason, m.group(0), seg, where))
+        hits = list(re.finditer(pattern, command))
+        if len(hits) > seen:
+            found.append(Finding(rule_id, reason, hits[0].group(0), HARD, None))
+    for seg in segments:
+        if (hit := _segment_reason(seg, " ".join(seg))):
+            found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg))
+    if depth < MAX_DEPTH:
+        for inner in _inner_commands(command, segments):
+            found += findings(inner, cwd, depth + 1)
+    return found
+
+
+def _plain(seg: list[str]) -> bool:
+    """A simple command run as written: no VAR=value, wrapper or inner shell."""
+    return bool(seg) and _command_run(seg) == seg and not _inner_commands(" ".join(seg), [seg])
+
+
+def _allowed_by(seg, allows: list[dict], where: Path, cache: dict) -> dict | None:
+    if seg is None or not _plain(seg):
+        return None
+    return next((r for r in allows if isinstance(r.get("match"), list) and r["match"]
+                 and rule_matches([str(w) for w in r["match"]], seg)
+                 and scope_applies(r.get("scope"), where, cache)), None)
+
+
+def _inert(seg: list[str]) -> bool:
+    if not _plain(seg):
+        return False
+    if _prog(seg[0]) in INERT:
+        return True
+    parsed = guard_tiers.git_args(seg)
+    return bool(parsed and parsed[0] and parsed[2] and parsed[0][0] in INERT_GIT)
+
+
+def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str] | None:
+    """(decision, rule, words, message) for a shell command, or None for no opinion. Order: a pack's
+    deny, a hard stop, a pack's ask, a step no allow covers, then allow when every simple command
+    is allowed, tier 1 or inert."""
+    rules = conf["rules"]
+    found = pack_rule("Bash", command, rules, cwd) if rules else {}
+    if "deny" in found:
+        pack, reason, words = found["deny"]
+        return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
+    plain = guard_tiers.plain_command(command)
+    items = findings(plain if plain is not None else command, cwd)
+    ask = lambda f: ("ask", f.rule, f.words, f"brainrc guard: {f.reason}. Confirm this is approved.")  # noqa: E731
+    if (hard := next((f for f in items if f.tier == HARD), None)):
+        return ask(hard)
+    if "ask" in found:
+        pack, why, words = found["ask"]
+        return "ask", f"pack:{pack}", words, f"brainrc guard: {why} ({pack} pack). Confirm this is approved."
+    strict = conf["mode"] == "strict"
+    allows = [] if strict else [r for r in rules if r.get("action") == "allow"]
+    where, cache = Path(os.path.abspath(str(cwd))), {}
+    for f in items:
+        if not ((f.tier == TIER1 and not strict) or _allowed_by(f.seg, allows, where, cache)):
+            return ask(f)
+    if strict or plain is None:
+        return None
+    risky = [f.seg for f in items]
+    allowed = None
+    for seg in _segments(_tokens(plain)):
+        rule = _allowed_by(seg, allows, where, cache)
+        if not (rule or seg in risky or _inert(seg)):
+            return None
+        allowed = allowed or rule
+    if items:
+        f = items[0]
+        return "allow", f.rule, f.words, f"brainrc guard: {f.reason}, allowed ({conf['mode']} mode)."
+    if allowed:
+        pack = str(allowed.get("pack", "a"))
+        return "allow", f"allow:{pack}", " ".join(map(str, allowed["match"])), \
+            f"brainrc guard: allowed by the {pack} rules ({allowed.get('reason', '')})."
+    return None
+
+
+def assess_mcp(tool_name: str, conf: dict, cwd: Path) -> tuple[str, str, str, str] | None:
+    rules = conf["rules"]
+    found = pack_rule(tool_name, "", rules, cwd) if rules else {}
+    if "deny" in found:
+        pack, reason, words = found["deny"]
+        return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
+    if "ask" in found:
+        pack, why, words = found["ask"]
+        why = mcp_reason(tool_name) or f"{why} ({pack} pack)"
+        return "ask", f"pack:{pack}", words, f"brainrc guard: {why}. Confirm this is approved."
+    why = mcp_reason(tool_name)
+    allowed = found.get("allow") if conf["mode"] != "strict" else None
+    if allowed:
+        pack, reason, words = allowed
+        return "allow", f"allow:{pack}", words, f"brainrc guard: allowed by the {pack} rules ({reason})."
+    if why:
+        return "ask", "mcp-write", tool_name, f"brainrc guard: {why}. Confirm this is approved."
+    return None
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
@@ -493,28 +650,19 @@ def main() -> int:
         return 0
     tool_name = str(payload.get("tool_name", ""))
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
-    command = str(tool_input.get("command", ""))
     if tool_name != "Bash" and not tool_name.startswith("mcp__"):
         return 0
     conf = guard_common.settings()
     cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
-    found = pack_rule(tool_name, command, conf["rules"], cwd) if conf["rules"] else {}
-    if "deny" in found:
-        pack, reason, words = found["deny"]
-        guard_common.log("deny", f"pack:{pack}", words, cwd, conf["log"])
-        return _decide("deny", f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this.")
     if tool_name == "Bash":
-        rule = rule_for(command)
+        result = assess_bash(str(tool_input.get("command", "")), conf, cwd)
     else:
-        why = mcp_reason(tool_name)
-        rule = ("mcp-write", why, tool_name) if why else None
-    if not rule and "ask" in found:
-        pack, why, words = found["ask"]
-        rule = (f"pack:{pack}", f"{why} ({pack} pack)", words)
-    if rule:
-        guard_common.log("ask", rule[0], rule[2], cwd, conf["log"])
-        return _decide("ask", f"brainrc guard: {rule[1]}. Confirm this is approved.")
-    return 0
+        result = assess_mcp(tool_name, conf, cwd)
+    if result is None:
+        return 0
+    decision, rule, words, message = result
+    guard_common.log(decision, rule, words, cwd, conf["log"])
+    return _decide(decision, message)
 
 
 def _decide(decision: str, reason: str) -> int:

@@ -30,7 +30,7 @@ importers read, interviews, writes a plan from a template with every section fil
 applicable, checks the name with `brainrc new pack --dry-run`, and stops for approval. See
 `dev/specs/168-pack-builder-plan/`.
 
-## engine · gh:168 · delivered
+## 2026-12-01T05:08:57Z · engine · gh:168 · delivered
 Draft PRs brainrc/brainrc#406 (the official ID) and brainrc/packs#4 (the pack). They opened while
 #169 and #170 were still being built locally, so review could start; the next child's PRs open
 once these merge.

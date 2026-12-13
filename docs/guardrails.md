@@ -106,7 +106,7 @@ own `guard.local.toml` in the settings home, never committed:
 
 ```toml
 [guard]
-mode = "balanced"   # strict: today's asks, no allows; balanced (default); trusted, see below
+mode = "balanced"   # strict, balanced (default) or trusted: see Modes below
 log = true          # the decision log below
 
 [[guard.allow]]
@@ -185,9 +185,21 @@ after any `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `-
 
 `apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`
 rather than loosening anything. A deny beats an ask beats an allow; the message and the log name
-the allow that let a step through (`allow:local`). `trusted` works like `balanced` for now:
-[#414](https://github.com/brainrc/brainrc/issues/414) gives it its own rule (tier 2 allowed inside
-a run with a live gate approval).
+the allow that let a step through (`allow:local`).
+
+### Modes
+
+| Mode | Tier 1 | Tier 2 | Hard stops and denies |
+|---|---|---|---|
+| `strict` | asks | asks; allows don't count | ask or deny |
+| `balanced` (default) | runs | asks unless an allow covers it | ask or deny |
+| `trusted` | runs | also runs inside a Gatework run whose gate approval is live and verified (signed, under 24 hours old), in that run's checkout; asks elsewhere | ask or deny |
+
+No mode loosens a hard stop or a deny. Switch with
+[`brainrc guard mode`](commands.md#brainrc-guard-mode), which takes effect at once (no `apply`);
+the guard always asks before that command runs, and tool calls can't write `guard.local.toml` or
+`guard-rules.json` (`guard_secrets.py` denies it), so the agent can't switch modes for itself.
+`brainrc status` prints the mode when it isn't balanced.
 
 ### Gate approvals
 

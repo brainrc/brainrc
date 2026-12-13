@@ -341,3 +341,75 @@ def sandbox(srcs: list[Source], harness: str) -> dict:
                 if rule[kind] not in found:
                     found.append(rule[kind])
     return out
+
+
+MODE_NOTES = {
+    "strict": "every outward step asks; no allows",
+    "balanced": "tier 1 steps (an own-branch push, a draft PR) and your allows run with no prompt",
+    "trusted": "balanced, plus tier 2 steps inside a Gatework run with a live gate approval",
+}
+
+
+def current_mode() -> tuple[str, str]:
+    """(mode, where it comes from) as the hooks read it: guard-rules.json, else the default."""
+    try:
+        data = json.loads(rules_file().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return DEFAULT_MODE, "the default"
+    except (OSError, ValueError):
+        return "strict", f"{config.tilde(rules_file())} can't be read, so the hooks fall back to strict"
+    mode = data.get("mode") if isinstance(data, dict) else None
+    return (mode, config.tilde(local_file()) if local_file().is_file() else "the default") \
+        if mode in MODES else (DEFAULT_MODE, "the default")
+
+
+def _set_mode_text(text: str, mode: str) -> str:
+    """guard.local.toml's text with [guard] mode set, the rest kept as written."""
+    lines = text.splitlines()
+    table = None
+    for i, line in enumerate(lines):
+        head = line.strip()
+        if head.startswith("["):
+            table = head
+        elif table == "[guard]" and re.match(r"\s*mode\s*=", line):
+            lines[i] = f'mode = "{mode}"'
+            return "\n".join(lines) + "\n"
+    at = next((i for i, line in enumerate(lines) if line.strip() == "[guard]"), None)
+    if at is None:
+        return "\n".join(["[guard]", f'mode = "{mode}"', *([""] + lines if lines else [])]) + "\n"
+    lines.insert(at + 1, f'mode = "{mode}"')
+    return "\n".join(lines) + "\n"
+
+
+def cmd_mode(mode: str | None) -> int:
+    """`brainrc guard mode [MODE]`: print the guard's mode, or set it in guard.local.toml and
+    guard-rules.json at once, so the hooks use it from their next call with no apply or reinstall."""
+    if mode is None:
+        now, source = current_mode()
+        print(f"Guard mode: {now} ({source}): {MODE_NOTES[now]}.")
+        return 0
+    if mode not in MODES:
+        print(f"ERROR guard mode must be one of {', '.join(MODES)}, not {mode!r}")
+        return 1
+    path, was = local_file(), current_mode()[0]
+    old = path.read_text(encoding="utf-8") if path.is_file() else None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_set_mode_text(old or "", mode), encoding="utf-8")
+    try:
+        mine = local()
+    except ConfigError as e:
+        path.write_text(old, encoding="utf-8") if old is not None else path.unlink()
+        print(f"ERROR {e}\n\nNothing changed. Fix the file named, then re-run.")
+        return 1
+    try:
+        data = json.loads(rules_file().read_text(encoding="utf-8"))
+        data = data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        data = None
+    if data is None:  # no packs' rules yet: the file apply would write from guard.local.toml alone
+        data = {"version": VERSION, "generated_by": f"brainrc apply from each pack's pack.toml and {LOCAL_FILE}",
+                "log": mine["log"], "rules": mine["rules"]}
+    data["mode"] = mode
+    rules_file().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(f"Guard mode: {mode} (was {was}): {MODE_NOTES[mode]}. The hooks use it from their next call.")
+    return 0

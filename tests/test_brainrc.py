@@ -17,6 +17,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 import brainrc  # noqa: E402  (the package at the repo root)
+from brainrc import guard  # noqa: E402
 from support import home_env, readlink, restore_home, rmtree, saved_home, symlink  # noqa: E402
 
 FOREIGN = {"hooks": [{"type": "command", "command": "node /opt/other/hook.js"}]}
@@ -500,7 +501,12 @@ class SyncFakeHomeTest(TempRepoCase):
         (self.home / ".codex/AGENTS.md").unlink()
         quiet(brainrc.cmd_sync, True)
         code, out = quiet(brainrc.cmd_sync, False)
-        self.assertEqual((code, out.strip()), (0, "Everything in sync."))
+        self.assertEqual((code, out.strip().splitlines()[-1]), (0, "Everything in sync."))
+        self.assertNotIn("Guard mode", out)
+        guard.rules_file().parent.mkdir(parents=True, exist_ok=True)
+        guard.rules_file().write_text('{"version": 1, "mode": "strict", "rules": []}')
+        self.assertIn("Guard mode: strict", quiet(brainrc.cmd_sync, False)[1])
+        guard.rules_file().unlink()
 
 
 PACK_TOML = '''\
@@ -599,7 +605,7 @@ class PackSyncTest(TempRepoCase):
             self.assertIn(expected, ext)
 
         code, out = quiet(brainrc.cmd_sync, False)
-        self.assertEqual((code, out.strip()), (0, "Everything in sync."))
+        self.assertEqual((code, out.strip().splitlines()[-1]), (0, "Everything in sync."))
 
     def test_disabling_pack_removes_its_links_and_hooks(self):
         quiet(brainrc.cmd_sync, True)
@@ -1426,7 +1432,7 @@ class HookDirRenameTest(PackSyncTest):
         self.assertEqual(len(commands), len(set(commands)))
         self.assertEqual(sum("guard_acme" in c for c in commands), 1)
         self.assertEqual(sum("guard_outward" in c for c in commands), 1)
-        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip(), "Everything in sync.")
+        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip().splitlines()[-1], "Everything in sync.")
 
     def test_cursor_old_link_is_removed(self):
         hooks = self.home / ".cursor/hooks"

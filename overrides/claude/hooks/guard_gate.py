@@ -58,6 +58,10 @@ class Approval:
         return next((i for i, step in enumerate(self.steps)
                      if step == seg and i not in self.used and i not in taken), None)
 
+    def holds(self, where: Path | None) -> bool:
+        """The command runs inside the run's checkout, where trusted mode lets tier 2 steps through."""
+        return where is not None and _inside(where, self.worktree)
+
     def use(self, indexes: list[int]) -> bool:
         """Record steps as used; False when that can't be written, so nothing runs unrecorded."""
         used = sorted(self.used | set(indexes))

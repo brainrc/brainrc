@@ -310,6 +310,14 @@ off ([guardrails](guardrails.md#decision-log)). Reads only.
 | `--days N` | count the last N days (default 7) |
 | `--json` | print the counts as JSON |
 
+## brainrc guard mode
+
+`brainrc guard mode [mode]` with no `mode` prints the guard's mode and where it comes from; with
+`mode` (`strict`, `balanced` or `trusted`) it sets it under `[guard]` in `guard.local.toml` and in the rendered
+`guard-rules.json`, so it takes effect with no `apply`. A broken `guard.local.toml` is left as it
+was and nothing changes. The guard asks before this command runs, in every mode
+([modes](guardrails.md#modes)).
+
 ## brainrc gate approve
 
 `brainrc gate approve '<step>' ['<step>' …]` records the steps you approved at a Gatework gate in the

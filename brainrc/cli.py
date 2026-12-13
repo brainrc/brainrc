@@ -398,6 +398,8 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         names = ", ".join(f"{n} ({tilde(home)})" for n, home in missing.items())
         print(f"Skipped, not installed: {names}. To manage one anyway, set `enabled = true` "
               "for it in harnesses.local.toml.")
+    if not apply and (now := guard.current_mode())[0] != guard.DEFAULT_MODE:
+        print(f"Guard mode: {now[0]} ({now[1]}).")  # the default isn't news
     if not changes and not conflicts:
         print("Everything in sync.")
     elif not apply and changes:
@@ -858,6 +860,14 @@ def _parser() -> argparse.ArgumentParser:
                            "by rule and by the tool that made the call, newest days first. Reads only.")
     p.add_argument("--days", type=int, default=7, help="how many days back to count (default 7)")
     p.add_argument("--json", action="store_true", help="print the counts as JSON")
+    p = actions.add_parser("mode", help="show or switch the guard's mode (strict, balanced, trusted)",
+                           description="With no argument, print the guard's mode. With one, write it to "
+                           "guard.local.toml and guard-rules.json; the hooks use it from their next call, "
+                           "with no apply or reinstall. strict: every outward step asks. balanced (the "
+                           "default): tier 1 steps and your allows run with no prompt. trusted: balanced, plus "
+                           "tier 2 steps inside a Gatework run with a live gate approval. No mode loosens a "
+                           "deny or a hard stop, and the guard asks before a tool call switches it.")
+    p.add_argument("mode", nargs="?", choices=("strict", "balanced", "trusted"), help="the mode to switch to")
     p = add("gate", "approve the outward steps of a Gatework run once", "Record the steps a person "
             "approved at a Gatework gate in the active run's state.json, signed with a key in the settings "
             "home. The guard hooks then let each step through once, exactly as written, for 24 hours. The "
@@ -943,6 +953,8 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_release_notes(args.notes) if args.notes else cmd_release(dry_run=args.dry_run)
     if cmd == "doctor":
         return cmd_doctor()
+    if cmd == "guard" and args.action == "mode":
+        return guard.cmd_mode(args.mode)
     if cmd == "guard":
         return guardlog.cmd_stats(args.days, args.json)
     if cmd == "gate":

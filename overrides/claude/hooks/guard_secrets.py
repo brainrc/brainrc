@@ -9,6 +9,8 @@ files and context.
   → ask.
 - Any of these that names the gate key or used list in the settings home (guard_gate.py, #412),
   or the settings home itself in Bash or Grep → deny, so the agent can't sign its own approval.
+- Writing guard-rules.json or guard.local.toml, with an edit tool or a Bash command that names one
+  and isn't a plain read (#414) → deny, so the agent can't loosen its own guard.
 Matched secret values are never echoed back; only the pattern name is reported.
 """
 from __future__ import annotations
@@ -85,6 +87,49 @@ def bash_gate_file(command: str) -> str | None:
     return None
 
 
+CONFIG_FILES = ("guard-rules.json", "guard.local.toml")  # the guard's own settings (#414)
+CONFIG_REASON = ("the guard's settings change only by a person: `brainrc guard mode`, or editing "
+                 "guard.local.toml yourself and running apply")
+# Programs that only read a file they're given, so naming a config file with one is fine.
+READERS = {"cat", "head", "tail", "less", "more", "grep", "rg", "jq", "wc", "diff", "ls", "stat", "file"}
+
+
+def config_file(path: str) -> str | None:
+    name = PurePath(path.strip("\"'")).name
+    return name if name in CONFIG_FILES else None
+
+
+# A path to a config file anywhere in a command, quoted inside code too (python3 -c 'open(".../x")').
+CONFIG_PATH = re.compile(r"[/\\~](guard-rules\.json|guard\.local\.toml)(?![\w.-])")
+
+
+def bash_config_write(command: str) -> str | None:
+    """The guard config file a command may write: it names one, by a path anywhere or as a word of
+    its own before any heredoc, and redirects output or runs anything but a plain reader (`cat`,
+    `jq`, ...). Prose that mentions a file's name (a commit message, a doc's text) isn't a path."""
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        tokens = command.split()
+    head = command.split("<<", 1)[0]
+    try:
+        words = shlex.split(head)
+    except ValueError:
+        words = head.split()
+    found = CONFIG_PATH.search(command)
+    named = found.group(1) if found else next((config_file(c) for w in words for c in re.split(r"[=<>]", w)
+                                               if config_file(c)), None)
+    if named is None:
+        return None
+    if any(set(tok) & set(">") for tok in tokens):
+        return named
+    starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in (";", "&&", "||", "|", "&", "(", ")")]
+    progs = [PurePath(tokens[i]).name for i in starts if i < len(tokens) and tokens[i] not in (";", "&&", "||", "|", "&", "(", ")")]
+    return None if progs and all(prog in READERS for prog in progs) else named
+
+
 def is_env_file(path: str) -> bool:
     name = PurePath(path).name
     return (name == ".env" or name.startswith(".env.")) and not name.endswith(ENV_OK_SUFFIXES)
@@ -148,6 +193,10 @@ def decide(tool: str, tool_input: dict) -> tuple[str, str, str, str] | None:
             return "deny", GATE_REASON, "gate-file", name
     if tool == "Bash" and (name := bash_gate_file(str(tool_input.get("command", "")))):
         return "deny", GATE_REASON, "gate-file", name
+    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") and (name := config_file(path)):
+        return "deny", CONFIG_REASON, "guard-config", name
+    if tool == "Bash" and (name := bash_config_write(str(tool_input.get("command", "")))):
+        return "deny", CONFIG_REASON, "guard-config", name
     if tool == "Read":
         if is_secret_file(path):
             return "ask", "reading a secret file may expose credentials", "secret-file-read", secret_tail(path) or ""

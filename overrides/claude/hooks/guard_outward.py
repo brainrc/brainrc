@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits be
 import guard_common  # noqa: E402
 import guard_gate  # noqa: E402
 import guard_tiers  # noqa: E402
-from guard_tiers import HARD, TIER1  # noqa: E402
+from guard_tiers import HARD, TIER1, TIER2  # noqa: E402
 
 # Up to the end of the current simple command (don't match across ; && || |).
 SAME_CMD = r"[^|;&\n]*"
@@ -90,6 +90,9 @@ RULES: list[tuple[str, str, str]] = [
     # gate approvals (#412): the person checks every step the command names
     ("gate-approve", r"\bbrainrc\b" + SAME_CMD + r"\bgate\s+approve\b|\bbrainrc\.gate\b",
      "brainrc gate approve lets each step it names run once with no further prompt; check every one"),
+    # switching the guard's mode (#414): a person picks it, not a tool call
+    ("guard-mode", r"\bbrainrc\b" + SAME_CMD + r"\bguard\s+mode\s+[^\s-]|\bbrainrc\.guard\b",
+     "brainrc guard mode changes what the guard lets through with no prompt"),
     # hosts (Proxmox and Talos rules: examples/pack-homelab)
     ("host-power", r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
 ]
@@ -1151,7 +1154,7 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
     strict = conf["mode"] == "strict"
     allows = [] if strict else [r for r in rules if r.get("action") == "allow"]
     cache, credit = {}, None
-    gate, taken = (guard_gate.load() if items else None), []
+    gate, taken, trusted = (guard_gate.load() if items else None), [], []
     for f in items:
         if f.tier == TIER1 and not strict:
             continue
@@ -1159,9 +1162,12 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
             credit = credit or rule
             continue
         step = gate.find(f.seg, f.where, taken) if gate and f.seg and _plain(f.seg) else None
-        if step is None:
+        if step is not None:
+            taken.append(step)
+        elif conf["mode"] == "trusted" and gate and f.tier == TIER2 and gate.holds(f.where):
+            trusted.append(f)  # trusted mode: a tier 2 step inside a run a person approved today
+        else:
             return ask(f)
-        taken.append(step)
     if plain is None or (strict and not taken):
         return None
     risky = [f.seg for f in items]
@@ -1178,6 +1184,10 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         steps = ", ".join(str(i + 1) for i in sorted(taken))
         return "allow", "gate-approved", f.words, \
             f"brainrc guard: {f.reason}, approved at the gate (step {steps} of {len(gate.steps)}, once)."
+    if trusted:
+        f = trusted[0]
+        return "allow", "trusted-run", f.words, \
+            f"brainrc guard: {f.reason}, allowed (trusted mode, inside a Gatework run approved at its gate)."
     if credit:
         pack = str(credit.get("pack", "a"))
         return "allow", f"allow:{pack}", " ".join(map(str, credit["match"])), \

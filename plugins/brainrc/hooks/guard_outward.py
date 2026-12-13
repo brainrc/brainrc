@@ -159,7 +159,9 @@ MCP_CHANGE_WORDS = MCP_WRITE_WORDS | MCP_HARD_VERBS | {
 MCP_SAFE_METHODS = {"get", "head", "options"}
 # Argument names that carry people a call reaches (attendees, requiredAttendees, guest_emails,
 # participants), anywhere in a call's input, and the ones that say whether they're told.
-MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|people|^(to|cc|bcc|emails?)$", re.I)
+MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|people|email|contact|send_?to|"
+                            r"^(to|cc|bcc|with)$|[_-]to$|[_-](cc|bcc)$", re.I)
+MCP_PEOPLE_KEY_CASED = re.compile(r"[a-z](To|Cc|Bcc)$")  # sendTo, replyTo
 MCP_NOTIFY_KEY = re.compile(r"notif|send_?updates|send_?invit|send_?email", re.I)
 MCP_QUIET = {"none", "false", "0", "no", "off", "never"}
 # Changing an event mails its guests unless the call says not to; a booking or appointment
@@ -169,12 +171,15 @@ MCP_BOOKING_WORDS = {"booking", "appointment", "reschedule", "invitation"}
 # SELECT, SHOW, DESCRIBE, DESC, VALUES, EXPLAIN (not ANALYZE) or WITH, and no word or function in
 # it can write. Arguments named like sql or statement always hold SQL; ones named like query,
 # command, script or input do on a database tool, or when they start with a write.
-MCP_SQL_KEY = re.compile(r"sql|statement|stmt|quer(y|ies)|command|script|^q$|^input$|^code$", re.I)
+MCP_SQL_KEY = re.compile(r"sql|statement|stmt|quer(y|ies)|command|script|native|^q$|^input$|^code$|^text$|^body$",
+                         re.I)
 MCP_SQL_ONLY_KEY = re.compile(r"sql|statement|stmt", re.I)
 MCP_DB_WORDS = {"sql", "query", "queries", "db", "database", "databases", "statement", "statements", "table",
                 "tables", "postgres", "postgresql", "pg", "mysql", "mariadb", "sqlite", "mssql", "oracle",
                 "duckdb", "clickhouse", "snowflake", "bigquery", "redshift", "supabase", "neon", "turso",
-                "cockroach", "athena", "trino", "presto", "warehouse", "dbt", "prisma"}
+                "cockroach", "athena", "trino", "presto", "warehouse", "dbt", "prisma", "metabase", "redash",
+                "native", "citus", "timescale", "singlestore", "vertica", "databricks", "dremio", "hive",
+                "spark", "cassandra", "cql", "planetscale", "d1", "rds", "aurora"}
 SQL_START = {"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "DROP", "CREATE",
              "ALTER", "TRUNCATE", "GRANT", "REVOKE", "COPY", "CALL", "EXEC", "EXECUTE", "DO", "SET", "RESET",
              "LOCK", "UNLOCK", "ATTACH", "DETACH", "PRAGMA", "VACUUM", "ANALYZE", "ANALYSE", "EXPLAIN", "SHOW",
@@ -194,20 +199,55 @@ SQL_WRITE_FUNCS = re.compile(
     r"^(dblink\w*|lo_\w+|set_config|nextval|setval|load_file|load_extension|readfile|writefile|edit|"
     r"sys_\w+|xp_\w+|sp_\w+|query_to_xml\w*|cursor_to_xml\w*|\w*exec\w*|\w*write\w*|\w*import\w*|"
     r"\w*export\w*|pg_(terminate|cancel|reload|rotate|switch|create|drop|read|ls|stat_reset|file|promote|"
-    r"logical|replication|advisory|try_advisory|backup|start|stop|import|export|copy|set|log)\w*)$", re.I)
-SQL_WRITE_TEXT = re.compile(r"\b(DELETE\s+FROM|INSERT\s+(\w+\s+)?INTO|UPDATE\s+\S+.*\bSET\b|DROP\s+\w+|"
-                            r"TRUNCATE\s+\w+|ALTER\s+\w+\s+\w+)", re.I | re.S)
+    r"logical|replication|advisory|try_advisory|backup|start|stop|import|export|copy|set|log|notify)\w*|"
+    r"http\w*|net\.\w+|run_command\w*|system\$\w*|\w*notify\w*|\w*send\w*|\w*request\w*|\w*url\w*|"
+    r"\w*shell\w*|\w*command\w*|\w*eval\w*|\w*query\w*)$", re.I)
+# Functions a whole-server allow trusts in SQL: any other function call asks there. A named allow
+# trusts every function the database has, which the docs say.
+SQL_READ_FUNCS = {
+    "count", "sum", "avg", "min", "max", "coalesce", "nullif", "lower", "upper", "length", "char_length",
+    "character_length", "octet_length", "substring", "substr", "trim", "ltrim", "rtrim", "btrim", "concat",
+    "concat_ws", "replace", "round", "floor", "ceil", "ceiling", "abs", "sign", "mod", "power", "sqrt", "now",
+    "current_date", "current_timestamp", "date_trunc", "date_part", "extract", "to_char", "to_date",
+    "to_timestamp", "to_number", "cast", "convert", "greatest", "least", "array_agg", "string_agg", "json_agg",
+    "jsonb_agg", "group_concat", "row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "lag", "lead",
+    "first_value", "last_value", "nth_value", "ntile", "percentile_cont", "percentile_disc", "stddev",
+    "stddev_pop", "stddev_samp", "variance", "var_pop", "var_samp", "bool_and", "bool_or", "every",
+    "generate_series", "unnest", "json_build_object", "jsonb_build_object", "json_build_array",
+    "jsonb_build_array", "json_extract", "json_extract_path_text", "jsonb_extract_path_text", "to_json",
+    "to_jsonb", "row_to_json", "array_length", "cardinality", "iif", "ifnull", "isnull", "if", "nvl", "date",
+    "datetime", "strftime", "julianday", "left", "right", "position", "strpos", "split_part", "regexp_replace",
+    "regexp_matches", "regexp_like", "regexp_substr", "format", "age", "md5", "lpad", "rpad", "reverse",
+    "initcap", "date_add", "date_sub", "datediff", "dateadd", "timestamp", "interval", "typeof", "pg_typeof",
+    "pg_size_pretty", "pg_relation_size", "pg_total_relation_size", "pg_column_size", "random", "uuid"}
+# Words that a bracket follows in plain SQL without being a function call.
+SQL_NOT_FUNCS = {"in", "as", "on", "over", "filter", "using", "values", "exists", "any", "all", "some", "select",
+                 "from", "where", "and", "or", "not", "join", "with", "when", "then", "else", "case", "partition",
+                 "within", "group", "order", "by", "lateral", "table", "union", "intersect", "except", "is",
+                 "between", "like", "ilike", "having", "returning", "explain", "limit", "offset", "into"}
+SQL_WRITE_TEXT = re.compile(
+    r"\b(DELETE\s+(\S+\s+)?FROM|INSERT\s+(\w+\s+)?INTO|UPDATE\s+\S+.*\bSET\b|DROP\s+\w+|TRUNCATE\s+\w+|"
+    r"ALTER\s+\w+\s+\w+|MERGE\s+INTO|COPY\s+\S+.*\b(FROM|TO)\b|CALL\s+[\w.$]+\s*\(|"
+    r"ATTACH\s+(DATABASE\s+)?['\"]|DETACH\s+(DATABASE\s+)?\w+|GRANT\s+[\w ,]+\s+(ON|TO)\s|"
+    r"REVOKE\s+[\w ,]+\s+(ON|FROM)\s|CREATE\s+(OR\s+REPLACE\s+)?(\w+\s+)?(TABLE|DATABASE|SCHEMA|INDEX|VIEW|"
+    r"FUNCTION|PROCEDURE|TRIGGER|SEQUENCE|USER|ROLE|TYPE|EXTENSION|POLICY|SERVER|STAGE|TASK)\b|VACUUM\b|"
+    r"EXEC(UTE)?\s+(sp_|xp_|IMMEDIATE|[\w.$]+\s*\()|DO\s+\$|LOAD\s+DATA|PRAGMA\s+\w+|"
+    r"SET\s+(ROLE|SESSION|GLOBAL|LOCAL|\w+\s*(=|TO\b))|RENAME\s+TABLE|LOCK\s+TABLES?)", re.I | re.S)
+# Characters some tools send before SQL that a database ignores (a byte-order mark, zero-width spaces).
+SQL_INVISIBLE = "\ufeff\u200b\u200c\u200d\u2060"
 
 
-def _sql_strip(text: str) -> str | None:
+def _sql_strip(text: str, hash_comment: bool = True, backslash: bool = True) -> str | None:
     """SQL with its comments, strings and quoted names blanked out, or None when it holds a part
-    that runs as SQL anyway (MySQL's /*! ... */) or a dollar-quoted body (DO $$ ... $$)."""
+    that runs as SQL anyway (MySQL's /*! ... */) or a dollar-quoted body (DO $$ ... $$). Dialects
+    differ on whether # starts a comment (MySQL) or is an operator (Postgres), and on whether a
+    backslash escapes a quote, so the caller reads it each way."""
     if "/*!" in text or re.search(r"\$\w*\$", text):
         return None
     out, i = [], 0
     while i < len(text):
         c = text[i]
-        if text.startswith("--", i) or c == "#":
+        if text.startswith("--", i) or c == "#" and hash_comment:
             i = text.find("\n", i)
             i = len(text) if i < 0 else i
         elif text.startswith("/*", i):
@@ -220,7 +260,7 @@ def _sql_strip(text: str) -> str | None:
             while j < len(text):
                 if text[j] == close and text[j + 1:j + 2] == close and close != "]":
                     j += 2
-                elif text[j] == "\\" and c == "'":
+                elif text[j] == "\\" and backslash and c in "'\"":
                     j += 2
                 elif text[j] == close:
                     break
@@ -234,11 +274,15 @@ def _sql_strip(text: str) -> str | None:
     return "".join(out)
 
 
-def sql_read(text: str) -> bool:
-    """Every statement in this SQL only reads."""
-    stripped = _sql_strip(text)
-    if stripped is None:
-        return False
+def sql_read(text: str, funcs: set[str] | None = None) -> bool:
+    """Every statement in this SQL only reads, however a dialect reads # and backslashes. With
+    funcs, every function it calls must also be in that set."""
+    text = text.strip(SQL_INVISIBLE + " \t\r\n")
+    readings = {_sql_strip(text, h, b) for h in (True, False) for b in (True, False)}
+    return bool(text) and None not in readings and all(_sql_read_one(r, funcs) for r in readings)
+
+
+def _sql_read_one(stripped: str, funcs: set[str] | None) -> bool:
     statements = [st for st in stripped.split(";") if st.strip()]
     for st in statements:
         words = re.findall(r"[A-Za-z_][\w$]*", st)
@@ -246,15 +290,19 @@ def sql_read(text: str) -> bool:
             return False
         if {w.upper() for w in words} & SQL_WRITE_WORDS or re.search(r"\bFOR\s+(NO\s+KEY\s+)?(UPDATE|SHARE|KEY\s+SHARE)\b", st, re.I):
             return False
-        if any(SQL_WRITE_FUNCS.match(f) for f in re.findall(r"([A-Za-z_][\w$.]*)\s*\(", st)
-               for f in [f.rsplit(".", 1)[-1]]):
-            return False
+        for f in re.findall(r"([A-Za-z_][\w$.]*)\s*\(", st):
+            last = f.rsplit(".", 1)[-1].lower()
+            if SQL_WRITE_FUNCS.match(f) or SQL_WRITE_FUNCS.match(last):
+                return False
+            if funcs is not None and last not in funcs and last not in SQL_NOT_FUNCS:
+                return False
     return bool(statements)
 
 
 def _sql_start(text: str) -> bool:
-    """Text that starts, after comments and brackets, with a word that starts a SQL statement."""
-    head = re.sub(r"^(\s|\(|--[^\n]*\n?|/\*.*?\*/)+", "", text, flags=re.S)
+    """Text that starts, after invisible characters, blank statements, comments and brackets, with
+    a word that starts a SQL statement."""
+    head = re.sub(r"^([\s;(" + SQL_INVISIBLE + r"]|--[^\n]*\n?|#[^\n]*\n?|/\*.*?\*/)+", "", text, flags=re.S)
     word = re.match(r"[A-Za-z_]+", head)
     return bool(word) and word.group(0).upper() in SQL_START or head.startswith("/*!")
 
@@ -326,6 +374,15 @@ def _subcommand(segment: list[str], start: int, known: set[str]) -> tuple[str | 
 
 def _prog(tok: str) -> str:
     return tok.rsplit("/", 1)[-1]
+
+
+def _name(tok: str) -> str:
+    """A program's name as the guard compares it: no folder, lower case, no Windows launcher suffix
+    (NPM.CMD, python.exe)."""
+    name = _prog(tok.replace("\\", "/")).lower()
+    for suffix in (".exe", ".cmd", ".bat", ".ps1", ".com"):
+        name = name.removesuffix(suffix)
+    return name
 
 
 def _rm_recursive_force(seg: list[str], i: int) -> bool:
@@ -603,8 +660,12 @@ RUNNERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "pwsh", "p
            "perl", "ruby", "php", "lua", "rscript", "r", "npx", "pnpx", "bunx", "uvx", "pipx", "tsx", "ts-node",
            "ts-node-esm", "esno", "vite-node", "babel-node", "coffee", "java", "javaw", "jshell", "jbang",
            "kotlin", "groovy", "scala", "scala-cli", "julia", "elixir", "iex", "erl", "escript", "guile",
-           "racket", "tclsh", "expect", "awk", "gawk", "mawk", "nawk", "nix-shell", "dotnet-script"}
-INTERPRETER = re.compile(r"^(python|pypy)[\d.]*$|^(perl|ruby|php|lua)[\d.]*$")
+           "racket", "tclsh", "expect", "awk", "gawk", "mawk", "nawk", "nix-shell", "dotnet-script",
+           "nodemon", "ts-node-dev", "pm2", "forever"}
+# Interpreter families, with any version or build after the name (python3.13t, python3-dbg, node22,
+# pythonw, luajit).
+INTERPRETER = re.compile(r"^(python|pypy|node|nodejs|deno|ruby|jruby|perl|php|lua|luajit|java|julia|tclsh|wish|"
+                         r"pwsh|powershell|bash|zsh|ksh|dash|fish)w?(\d[\w.]*(-[\w.]+)?|-(dbg|debug))?$")
 # Programs that run named targets: an allow for one target covers only options after it, never
 # another target (`make test` doesn't cover `make test deploy`).
 TARGET_RUNNERS = {"make", "gmake", "just", "rake", "task", "npm", "pnpm", "yarn", "bun", "invoke", "nox", "tox",
@@ -616,7 +677,10 @@ TARGET_RUNNERS = {"make", "gmake", "just", "rake", "task", "npm", "pnpm", "yarn"
 RUNNER_EXEC = {"npm": {"exec", "x", "create", "init"}, "pnpm": {"exec", "dlx", "create", "init"},
                "yarn": {"exec", "dlx", "create", "init", "node"}, "bun": {"x", "create", "init"},
                "uv": {"tool"}, "go": {"tool"}, "mise": {"exec", "x"}, "dotnet": {"exec", "tool"},
-               "nix": {"shell", "develop"}, "docker": {"exec"}, "podman": {"exec"}}
+               "nix": {"shell", "develop"}, "docker": {"exec"}, "podman": {"exec"},
+               # remote shells, like ssh: heroku run, gcloud compute ssh, az ssh, fly ssh console
+               "heroku": {"run", "run:detached", "run:inside", "ps:exec", "console"}, "gcloud": {"ssh"},
+               "az": {"ssh"}, "fly": {"ssh", "console"}, "flyctl": {"ssh", "console"}}
 EXEC_WITH_WORD = {"create", "init"}
 # Words after which the next word names the file, package, image or program to run (`uv run x.py`,
 # `go run /tmp/x`, `bundle exec rspec`, `docker run img`); bun also runs a file named first
@@ -628,12 +692,14 @@ RUN_WORDS = {"uv": {"run"}, "go": {"run"}, "poetry": {"run"}, "pdm": {"run"}, "h
              "docker": {"run"}, "podman": {"run"}}
 # Words after which the next words name packages to install, whose install scripts run as you
 # (`npm install <pkg>`, `pip install <pkg>`): an allow names those packages, never a glob or nothing.
-INSTALL_WORDS = {"npm": {"install", "i", "add", "isntall"}, "pnpm": {"add", "install", "i"}, "yarn": {"add"},
+NPM_INSTALL = {"i", "in", "ins", "inst", "insta", "instal", "install", "isnt", "isnta", "isntal", "isntall", "add",
+               "link", "ln", "install-test", "it"}
+INSTALL_WORDS = {"npm": NPM_INSTALL, "pnpm": {"add", "install", "i", "link", "ln"}, "yarn": {"add", "link"},
                  "bun": {"add", "install", "i"}, "pip": {"install", "download"}, "pip3": {"install", "download"},
                  "uv": {"add", "install"}, "cargo": {"install", "add"}, "go": {"install", "get"},
                  "gem": {"install"}, "poetry": {"add"}, "pdm": {"add"}, "pipenv": {"install"}, "rye": {"add"},
                  "conda": {"install"}, "mamba": {"install"}, "micromamba": {"install"}, "pixi": {"add"},
-                 "brew": {"install"}, "composer": {"require"}, "dotnet": {"add"}}
+                 "brew": {"install"}, "composer": {"require"}, "dotnet": {"add"}, "bundle": {"add", "install"}}
 # Options that point a command at another repository, cluster or account than where it runs, so an
 # allow's scope can't vouch for it.
 ELSEWHERE = {"-R", "--repo", "--context", "--kube-context", "--kubeconfig", "--cluster", "--profile",
@@ -695,7 +761,7 @@ def hole(words: list[str], open_at: set[int], tail_open: bool = False) -> tuple[
     that runs anything), install (packages to install left open)."""
     if not words:
         return None
-    prog = _prog(words[0]).lower().removesuffix(".exe")
+    prog = _name(words[0])
     pos = [i for i in range(1, len(words)) if not words[i].startswith("-")]
     for n, i in enumerate(pos):
         if words[i] in RUNNER_EXEC.get(prog, ()) and (
@@ -736,12 +802,12 @@ def _safe_flag(prog: str, tok: str) -> bool:
 
 def _runs_anything(word: str) -> bool:
     """A word naming a program that runs what it's handed, or runs packages or targets itself."""
-    name = _prog(word).lower().removesuffix(".exe")
+    name = _name(word)
     return runner(name) or name in TARGET_RUNNERS or name in RUN_WORDS or name in RUNNER_EXEC
 
 
 def runner(prog: str) -> bool:
-    name = prog.lower().removesuffix(".exe")
+    name = _name(prog)
     return name in RUNNERS or bool(INTERPRETER.match(name))
 
 
@@ -751,11 +817,11 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
     never one that runs a command handed to it; after a target runner's words only options follow."""
     if not seg or not words or len(seg) < len(words) or runner(_prog(seg[0])):
         return False
-    if not fnmatch.fnmatchcase(_prog(seg[0]), _prog(words[0])):
+    if not fnmatch.fnmatchcase(_name(seg[0]), _name(words[0])):
         return False
     if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
         return False
-    prog = _prog(seg[0])
+    prog = _name(seg[0])
     if hole(seg, {i for i in range(len(seg)) if i >= len(words) or _glob(words[i])}):
         return False  # `uv run *` doesn't cover `uv run /tmp/x.py`; nothing covers `uv run bash`
     if prog in TARGET_RUNNERS:
@@ -1047,7 +1113,7 @@ def _mcp_reaches_people(tool_name: str, tool_input) -> bool:
             and not set(words) & MCP_STEP_WORDS and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words):
         return False
     pairs = list(_walk(tool_input))
-    if any(MCP_PEOPLE_KEY.search(k) and v not in (None, "", [], {}) and not isinstance(v, (bool, int, float))
+    if any((MCP_PEOPLE_KEY.search(k) or MCP_PEOPLE_KEY_CASED.search(k)) and v not in (None, "", [], {}) and not isinstance(v, (bool, int, float))
            for k, v in pairs):
         return True  # adding people reaches them even when no mail goes out
     notify = [v for k, v in pairs if MCP_NOTIFY_KEY.search(k)]
@@ -1059,27 +1125,56 @@ def _mcp_reaches_people(tool_name: str, tool_input) -> bool:
     return any(_stem_in(w, MCP_BOOKING_WORDS) for w in words) or event and not creates
 
 
-def mcp_sql_write(tool_name: str, tool_input) -> bool:
-    """SQL in the call's input that isn't a plain read (see sql_read): in an argument named like
-    sql or statement, in one named like query or command on a database tool, or anywhere such an
-    argument starts with a statement that writes."""
-    if not isinstance(tool_input, dict):
-        return False
+def _db_tool(tool_name: str) -> bool:
     server, words = _tool_words(tool_name)
-    db = any(w in MCP_DB_WORDS or w.endswith(("db", "sql")) for w in server + words)
+    return any(w in MCP_DB_WORDS or w.endswith(("db", "sql")) for w in server + words)
+
+
+def _sql_strings(tool_name: str, tool_input):
+    """Every string in the call's input that holds SQL: under a key named like sql or statement,
+    or like query or command on a database's tool, every non-empty one; under such a key on
+    another tool, one that starts like SQL and reads like a read or holds a write."""
+    if not isinstance(tool_input, dict):
+        return
+    db = _db_tool(tool_name)
     for key, value in _walk(tool_input):
-        if not (isinstance(value, str) and MCP_SQL_KEY.search(key) and _sql_start(value)):
+        if not (isinstance(value, str) and value.strip(SQL_INVISIBLE + " \t\r\n") and MCP_SQL_KEY.search(key)):
             continue
-        if (db or MCP_SQL_ONLY_KEY.search(key) or SQL_WRITE_TEXT.search(value)) and not sql_read(value):
-            return True
-    return False
+        if db or MCP_SQL_ONLY_KEY.search(key):
+            yield value
+        elif _sql_start(value):
+            first = re.match(r"[A-Za-z_]+", re.sub(r"^[^A-Za-z_]*", "", value))
+            if first and first.group(0).upper() in SQL_READ_START or SQL_WRITE_TEXT.search(value) \
+                    or re.search(r";\s*\S", value):
+                yield value
+
+
+def mcp_sql_write(tool_name: str, tool_input) -> bool:
+    """SQL in the call's input that isn't a plain read (see sql_read and _sql_strings)."""
+    return any(not sql_read(text) for text in _sql_strings(tool_name, tool_input))
+
+
+def mcp_sql_calls(tool_name: str, tool_input) -> bool:
+    """SQL in the call's input that calls a function a whole-server allow doesn't trust."""
+    return any(not sql_read(text, SQL_READ_FUNCS) for text in _sql_strings(tool_name, tool_input))
 
 
 def mcp_method_write(tool_input) -> bool:
-    """The call's input names an HTTP method that writes (POST, PUT, DELETE, ...)."""
-    return isinstance(tool_input, dict) and any(
-        re.fullmatch(r"(http_?)?method|verb", k, re.I) and isinstance(v, str) and v.strip().lower() not in MCP_SAFE_METHODS
-        for k, v in _walk(tool_input))
+    """The call's input writes over HTTP: a method field (method, requestMethod, verb) that isn't
+    GET, HEAD or OPTIONS, any field whose value is a writing method (type: "POST"), or a body to
+    send (body, data, json, payload, form)."""
+    if not isinstance(tool_input, dict):
+        return False
+    for k, v in _walk(tool_input):
+        if re.fullmatch(r"(http_?|request_?)?(method|verb)", k, re.I) and isinstance(v, str) \
+                and v.strip().lower() not in MCP_SAFE_METHODS:
+            return True
+        if isinstance(v, str) and v.strip().upper() in {"POST", "PUT", "PATCH", "DELETE", "CONNECT", "TRACE"}:
+            return True
+        if re.fullmatch(r"(request_?)?(body|data|json|payload|form|form_?data|post_?data|content)", k, re.I) \
+                and v not in (None, "", [], {}):
+            return True
+    return False
 
 
 def mcp_hard(tool_name: str, tool_input: dict | None = None) -> str | None:
@@ -1136,7 +1231,7 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path,
     rules = conf["rules"]
     # An allow names one server, and one that names its tools by glob covers only reads.
     usable = [r for r in rules if r.get("action") != "allow" or one_server(str(r.get("tool", "")))
-              and (mcp_read(tool_name) and not mcp_method_write(tool_input)
+              and (mcp_read(tool_name) and not mcp_method_write(tool_input) and not mcp_sql_calls(tool_name, tool_input)
                    or not set(str(r["tool"]).split("__", 2)[-1]) & set("*?["))]
     found = pack_rule(tool_name, "", usable, cwd) if rules else {}
     if "deny" in found:

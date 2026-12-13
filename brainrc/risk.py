@@ -1,0 +1,307 @@
+"""`brainrc risk` (E35, #417): how much review a change needs, from one table of path classes.
+
+CLASSES below is the only place a path class is defined. `brainrc risk` reads it to grade a diff,
+.github/CODEOWNERS lists exactly its high classes (tests/test_risk.py keeps the two in step), the
+risk workflow labels and auto-merges pull requests from its verdict, and Gatework sizes runs from
+`brainrc risk --json`. `brainrc risk --table --json` prints the table for any other reader.
+
+The levels follow the guard's tiers (docs/guardrails.md): high is like a hard stop, a person always
+looks; medium is like tier 2, the usual review; low is like tier 1, routine work that may merge on
+green checks. A path gets the highest level of every class it matches, and a path no class matches
+is code, medium. Besides paths, a diff is high when it changes a pack's [guard] rules or adds a
+credential file the secrets guard knows, and at least medium when it is large, changes dependencies
+or removes tests. A renamed file counts under its old and its new path.
+"""
+from __future__ import annotations
+
+import functools
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from . import config
+
+LEVELS = ("low", "medium", "high")
+
+
+@dataclass(frozen=True)
+class PathClass:
+    name: str
+    level: str
+    why: str
+    patterns: tuple[str, ...]
+
+
+# Patterns are relative to the repository's root: `*` matches within one path part, a leading `**/`
+# matches at any depth, and a trailing `/` matches everything under that folder.
+CLASSES = (
+    PathClass("hooks", "high", "hooks and plugins that run on every tool call or commit", (
+        "**/overrides/*/hooks/", "**/overrides/*/plugin.js", "**/overrides/*/settings.fragment.json",
+        ".githooks/", ".husky/", ".pre-commit-config.yaml", ".pre-commit-hooks.yaml")),
+    PathClass("guard-rules", "high", "the guard's built-in rules and permissions", (
+        "brainrc/guard.py", "brainrc/permissions.py", "rules/30-guardrails.md", "rules/40-security.md")),
+    PathClass("install", "high", "what installs, verifies and removes packs on a machine", (
+        "brainrc/uninstall.py", "brainrc/frozen.py", "brainrc/lock.py", "brainrc/signing.py", "bin/",
+        "**/install.sh", "**/uninstall.sh")),
+    PathClass("ci-release", "high", "CI, release and publishing", (
+        ".github/workflows/", ".github/actions/", "brainrc/release.py", "scripts/check_dist.py",
+        "scripts/homebrew_formula.py")),
+    PathClass("review-rules", "high", "what decides which changes need a person", (
+        ".github/CODEOWNERS", "brainrc/risk.py")),
+    PathClass("secrets", "high", "secret scanning and tripwires", (
+        ".gitleaksignore", ".gitleaks.toml", "scripts/ci_tripwires.py", "**/tripwires.toml")),
+    PathClass("pack-schema", "high", "the pack schema and pack API", (
+        "docs/schemas/", "brainrc/schema.py", "brainrc/packapi.py", "scripts/pack_api.py")),
+    PathClass("dependencies", "medium", "new or changed dependencies", (
+        "pyproject.toml", "**/requirements*.txt", ".github/docs-requirements.txt", "**/package.json",
+        "**/package-lock.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/go.mod", "**/go.sum",
+        "**/Cargo.toml", "**/Cargo.lock", "**/Gemfile", "**/Gemfile.lock")),
+    PathClass("docs", "low", "documentation", (
+        "docs/", "README.md", "**/README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
+        "mkdocs.yml", "changelog.d/", "dev/specs/")),
+    PathClass("tests", "low", "tests and evals", (
+        "tests/", "test/", "**/tests/", "evals/", "**/evals/", "**/test_*.py", "**/*_test.py",
+        "**/*_test.go", "**/*.test.*", "**/*.spec.*")),
+    PathClass("examples", "low", "examples", ("examples/",)),
+)
+DEFAULT = PathClass("code", "medium", "code outside the other classes", ())
+LARGE_LINES, LARGE_FILES = 400, 25  # a low diff bigger than either is medium
+# A line that defines a test, in the languages brainrc's packs cover.
+TEST_DEF = re.compile(r"^\s*(?:async\s+)?def test_|^func Test|^\s*(?:it|test)\(")
+
+
+@dataclass
+class Change:
+    path: str
+    old: str | None = None  # a rename's old path
+    status: str = "M"  # git's A, M, D or R
+    added: int = 0
+    deleted: int = 0
+
+
+def _regex(pattern: str) -> re.Pattern[str]:
+    anywhere = pattern.startswith("**/")
+    body = pattern[3:] if anywhere else pattern
+    folder = body.endswith("/")
+    out = re.escape(body.rstrip("/")).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+    return re.compile(("(?:.*/)?" if anywhere else "") + out + ("/.*" if folder else "") + r"\Z")
+
+
+@functools.cache
+def _compiled() -> tuple[tuple[PathClass, tuple[re.Pattern[str], ...]], ...]:
+    return tuple((c, tuple(_regex(p) for p in c.patterns)) for c in CLASSES)
+
+
+def classes_of(path: str) -> list[PathClass]:
+    """Every class path matches, or [DEFAULT]."""
+    path = PurePosixPath(path.replace("\\", "/")).as_posix().lstrip("/")
+    found = [c for c, regexes in _compiled() if any(r.match(path) for r in regexes)]
+    return found or [DEFAULT]
+
+
+def level_of(path: str) -> str:
+    return max((c.level for c in classes_of(path)), key=LEVELS.index)
+
+
+def codeowners_pattern(pattern: str) -> str:
+    """The table's pattern as CODEOWNERS writes it: anchored at the root unless it starts with **/."""
+    return pattern if pattern.startswith("**/") else "/" + pattern
+
+
+def high_patterns() -> list[str]:
+    return [p for c in CLASSES if c.level == "high" for p in c.patterns]
+
+
+@functools.cache
+def _secrets_guard():
+    """The secrets hook, for its list of credential files (one list, the guard's)."""
+    path = config.REPO / "overrides" / "claude" / "hooks" / "guard_secrets.py"
+    spec = importlib.util.spec_from_file_location("brainrc_guard_secrets", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class GitError(Exception):
+    pass
+
+
+def _git(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace")
+    if proc.returncode:
+        raise GitError(f"git {' '.join(args)}: {proc.stderr.strip() or proc.returncode}")
+    return proc.stdout
+
+
+def _show(cwd: Path, rev: str | None, path: str) -> str | None:
+    """path's text at rev (the working tree with None), or None when it isn't there."""
+    if rev is None:
+        try:
+            return (cwd / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+    try:
+        return _git(cwd, "show", f"{rev}:{path}")
+    except GitError:
+        return None
+
+
+def default_base(cwd: Path) -> str:
+    for ref in ("origin/HEAD", "origin/main", "main"):
+        try:
+            _git(cwd, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+            return ref
+        except GitError:
+            continue
+    raise GitError("no origin/HEAD, origin/main or main to compare with; pass --base")
+
+
+def diff(cwd: Path, base: str, head: str | None) -> tuple[list[Change], str, str]:
+    """The changes from the merge base of base and head (the working tree with None) to head, and the
+    unified diff text with no context. With no head, untracked files count as added."""
+    start = _git(cwd, "merge-base", base, head or "HEAD").strip()
+    span = [start] + ([head] if head else [])
+    by_path: dict[str, Change] = {}
+    parts = _git(cwd, "diff", "--name-status", "-M", "-z", *span).split("\0")
+    i = 0
+    while i < len(parts) and parts[i]:
+        status = parts[i][0]
+        if status in "RC":
+            by_path[parts[i + 2]] = Change(parts[i + 2], parts[i + 1], status)
+            i += 3
+        else:
+            by_path[parts[i + 1]] = Change(parts[i + 1], None, status)
+            i += 2
+    parts = _git(cwd, "diff", "--numstat", "-M", "-z", *span).split("\0")
+    i = 0
+    while i < len(parts) and parts[i]:
+        added, deleted, name = parts[i].split("\t", 2)
+        if not name:  # a rename: its old and new paths follow
+            name, i = parts[i + 2], i + 3
+        else:
+            i += 1
+        if name in by_path:
+            by_path[name].added = int(added) if added.isdigit() else 0  # "-" for a binary file
+            by_path[name].deleted = int(deleted) if deleted.isdigit() else 0
+    if head is None:
+        for name in _git(cwd, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+            if name:
+                by_path[name] = Change(name, None, "A", len((_show(cwd, None, name) or "").splitlines()))
+    text = _git(cwd, "diff", "-U0", "-M", *span)
+    return sorted(by_path.values(), key=lambda c: c.path), text, start
+
+
+def removed_tests(text: str) -> int:
+    """How many more test definitions the diff takes out than it puts in."""
+    net, in_hunk = 0, False
+    for line in text.splitlines():
+        if line.startswith("diff --git"):
+            in_hunk = False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line[:1] in "+-" and TEST_DEF.search(line[1:]):
+            net += 1 if line[0] == "-" else -1
+    return max(net, 0)
+
+
+def guard_rules_changed(cwd: Path, start: str, head: str | None, change: Change) -> bool:
+    """True when a pack.toml's [guard] rules differ between start and head, or can't be read."""
+    def guard(text: str | None) -> object:
+        return tomllib.loads(text).get("guard") if text is not None else None
+    try:
+        return guard(_show(cwd, start, change.old or change.path)) != guard(_show(cwd, head, change.path))
+    except tomllib.TOMLDecodeError:
+        return True
+
+
+def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int = 0,
+           sized: bool = True) -> dict:
+    """The verdict for these changes: {level, reasons: [{level, class, why, paths}], size}."""
+    reasons: dict[str, dict] = {}
+
+    def add(level: str, name: str, why: str, path: str) -> None:
+        r = reasons.setdefault(name, {"level": level, "class": name, "why": why, "paths": []})
+        if path not in r["paths"]:
+            r["paths"].append(path)
+
+    for c in changes:
+        for path in filter(None, (c.old, c.path)):
+            for cls in classes_of(path):
+                add(cls.level, cls.name, cls.why, path)
+            if c.status != "D" and _secrets_guard().is_secret_file(path):
+                add("high", "credential-file", "a file the secrets guard treats as a credential", path)
+        if c.status == "D" and "tests" in {cls.name for cls in classes_of(c.path)}:
+            add("medium", "deleted-tests", "deletes test files", c.path)
+    for path in guard_files:
+        add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
+    if removed:
+        reasons["removed-tests"] = {"level": "medium", "class": "removed-tests",
+                                    "why": f"takes out {removed} more test definition(s) than it adds", "paths": []}
+    size = {"files": len(changes), "added": sum(c.added for c in changes),
+            "deleted": sum(c.deleted for c in changes)}
+    lines = size["added"] + size["deleted"]
+    if size["files"] > LARGE_FILES or (sized and lines > LARGE_LINES):
+        reasons["large"] = {"level": "medium", "class": "large",
+                            "why": f"large: {lines} changed lines in {size['files']} files "
+                            f"(low stops at {LARGE_LINES} lines and {LARGE_FILES} files)", "paths": []}
+    ordered = sorted(reasons.values(), key=lambda r: -LEVELS.index(r["level"]))
+    level = ordered[0]["level"] if ordered else "low"
+    return {"level": level, "reasons": ordered, "size": size}
+
+
+def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
+    base = base or default_base(cwd)
+    changes, text, start = diff(cwd, base, head)
+    guard_files = [c.path for c in changes if PurePosixPath(c.path).name == "pack.toml"
+                   and guard_rules_changed(cwd, start, head, c)]
+    verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text))
+    return {**verdict, "base": base, "head": head}
+
+
+def table() -> dict:
+    return {"levels": list(LEVELS), "default": {"class": DEFAULT.name, "level": DEFAULT.level, "why": DEFAULT.why},
+            "classes": [{"class": c.name, "level": c.level, "why": c.why, "patterns": list(c.patterns)}
+                        for c in CLASSES],
+            "large": {"lines": LARGE_LINES, "files": LARGE_FILES}}
+
+
+def _print_verdict(v: dict) -> None:
+    print(f"risk: {v['level']}")
+    for r in v["reasons"]:
+        shown = ", ".join(r["paths"][:4]) + (f" and {len(r['paths']) - 4} more" if len(r["paths"]) > 4 else "")
+        print(f"- {r['level']}: {r['class']}, {r['why']}" + (f": {shown}" if shown else ""))
+    s = v["size"]
+    print(f"size: {s['files']} files, +{s['added']} -{s['deleted']}")
+
+
+def cmd_risk(paths: list[str], base: str | None, head: str | None, as_json: bool, show_table: bool) -> int:
+    if show_table:
+        if as_json:
+            print(json.dumps(table(), indent=2))
+        else:
+            for c in CLASSES:
+                print(f"{c.level:6}  {c.name}: {c.why}\n        {' '.join(c.patterns)}")
+            print(f"{DEFAULT.level:6}  {DEFAULT.name}: {DEFAULT.why}")
+        return 0
+    if paths and (base or head):
+        print("ERROR give paths or --base/--head, not both", file=sys.stderr)
+        return 2
+    if paths:
+        verdict = {**assess([Change(p) for p in paths], sized=False), "base": None, "head": None}
+    else:
+        try:
+            verdict = check(Path.cwd(), base, head)
+        except GitError as e:
+            print(f"ERROR {e}", file=sys.stderr)
+            return 1
+    if as_json:
+        print(json.dumps(verdict, indent=2))
+    else:
+        _print_verdict(verdict)
+    return 0

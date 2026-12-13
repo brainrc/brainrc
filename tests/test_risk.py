@@ -1,0 +1,240 @@
+"""`brainrc risk` (E35, #417): fixture diffs of each class get the expected verdict and reasons.
+tests/test_github_templates.py checks that CODEOWNERS and the risk workflow follow the table."""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from support import rmtree
+
+from brainrc import cli, risk
+
+ROOT = Path(__file__).resolve().parent.parent
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+class Repo:
+    """A throwaway repository: a commit on main with `base`, then a branch for the change."""
+
+    def __init__(self, test: unittest.TestCase, base: dict[str, str]):
+        self.dir = Path(tempfile.mkdtemp())
+        test.addCleanup(rmtree, self.dir, True)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "core.autocrlf", "false")
+        self.write(base)
+        self.commit()
+        self.git("checkout", "-q", "-b", "change")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=self.dir, check=True,
+                              capture_output=True, text=True, env={**os.environ, **GIT_ENV}).stdout
+
+    def write(self, files: dict[str, str | None]) -> None:
+        for rel, text in files.items():
+            path = self.dir / rel
+            if text is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8", newline="\n")
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "c")
+
+    def verdict(self, files: dict[str, str | None] | None = None, committed: bool = True) -> dict:
+        if files:
+            self.write(files)
+        if committed:
+            self.commit()
+        return risk.check(self.dir, "main", "HEAD" if committed else None)
+
+
+def classes(verdict: dict) -> dict[str, str]:
+    return {r["class"]: r["level"] for r in verdict["reasons"]}
+
+
+BASE = {"README.md": "hi\n", "brainrc/core.py": "x = 1\n", "tests/test_a.py": "def test_a():\n    pass\n",
+        "overrides/claude/hooks/guard.py": "a = 1\n", "pack.toml": 'name = "p"\n'}
+
+
+class ClassifyTest(unittest.TestCase):
+    def test_each_class_gets_its_level(self):
+        cases = {
+            "overrides/claude/hooks/guard_x.py": ("high", "hooks"),
+            "acme/overrides/claude/hooks/a.py": ("high", "hooks"),
+            "overrides/cursor/plugin.js": ("high", "hooks"),
+            "brainrc/guard.py": ("high", "guard-rules"),
+            "rules/30-guardrails.md": ("high", "guard-rules"),
+            "brainrc/uninstall.py": ("high", "install"),
+            "bin/brainrc.js": ("high", "install"),
+            ".github/workflows/validate.yml": ("high", "ci-release"),
+            "brainrc/release.py": ("high", "ci-release"),
+            ".github/CODEOWNERS": ("high", "review-rules"),
+            "brainrc/risk.py": ("high", "review-rules"),
+            ".gitleaksignore": ("high", "secrets"),
+            "docs/schemas/pack.toml.schema.json": ("high", "pack-schema"),
+            "pyproject.toml": ("medium", "dependencies"),
+            "web/package.json": ("medium", "dependencies"),
+            "brainrc/cli.py": ("medium", "code"),
+            "rules/10-git.md": ("medium", "code"),
+            "docs/guardrails.md": ("low", "docs"),
+            "acme/README.md": ("low", "docs"),
+            "changelog.d/x.md": ("low", "docs"),
+            "tests/test_hooks.py": ("low", "tests"),
+            "pkg/thing_test.go": ("low", "tests"),
+            "examples/pack-acme/rules/x.md": ("low", "examples"),
+        }
+        for path, (level, name) in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(risk.level_of(path), level)
+                self.assertIn(name, [c.name for c in risk.classes_of(path)])
+
+    def test_near_misses(self):
+        # Close to a high path but not one: a test about hooks, a doc about workflows, a hooks.md.
+        for path in ("tests/test_hooks.py", "docs/workflows.md", "docs/hooks/x.md", "brainrc/guardlog.py",
+                     "github/workflows/x.yml", "overrides/claude/hooks.md"):
+            with self.subTest(path=path):
+                self.assertNotEqual(risk.level_of(path), "high")
+
+    def test_highest_class_wins(self):
+        self.assertEqual(risk.level_of("tests/fixtures/x/overrides/claude/hooks/a.py"), "high")
+        self.assertEqual(risk.level_of("docs/schemas/pack.toml.schema.json"), "high")
+
+
+class DiffTest(unittest.TestCase):
+    def test_docs_only_is_low(self):
+        v = Repo(self, BASE).verdict({"README.md": "hello\n", "docs/a.md": "a\n"})
+        self.assertEqual(v["level"], "low")
+        self.assertEqual(classes(v), {"docs": "low"})
+        self.assertEqual(v["size"], {"files": 2, "added": 2, "deleted": 1})
+
+    def test_a_one_line_hook_change_is_high(self):
+        v = Repo(self, BASE).verdict({"overrides/claude/hooks/guard.py": "a = 2\n"})
+        self.assertEqual(v["level"], "high")
+        self.assertEqual(v["reasons"][0]["class"], "hooks")
+        self.assertEqual(v["reasons"][0]["paths"], ["overrides/claude/hooks/guard.py"])
+
+    def test_code_is_medium(self):
+        v = Repo(self, BASE).verdict({"brainrc/core.py": "x = 2\n", "tests/test_a.py": "def test_a():\n    assert 1\n"})
+        self.assertEqual(v["level"], "medium")
+        self.assertEqual(classes(v), {"code": "medium", "tests": "low"})
+
+    def test_moving_a_hook_out_counts_its_old_path(self):
+        repo = Repo(self, BASE)
+        repo.git("mv", "overrides/claude/hooks/guard.py", "brainrc/guard_old.py")
+        v = repo.verdict()
+        self.assertEqual(v["level"], "high")
+        self.assertIn("overrides/claude/hooks/guard.py", v["reasons"][0]["paths"])
+
+    def test_deleting_a_test_file_is_medium(self):
+        v = Repo(self, BASE).verdict({"tests/test_a.py": None})
+        self.assertEqual(v["level"], "medium")
+        self.assertIn("deleted-tests", classes(v))
+
+    def test_removing_a_test_definition_is_medium(self):
+        v = Repo(self, BASE).verdict({"tests/test_a.py": "def helper():\n    pass\n"})
+        self.assertEqual(classes(v), {"tests": "low", "removed-tests": "medium"})
+        self.assertEqual(v["level"], "medium")
+
+    def test_renaming_a_test_is_not_a_removal(self):
+        v = Repo(self, BASE).verdict({"tests/test_a.py": "def test_b():\n    pass\n"})
+        self.assertEqual(v["level"], "low")
+
+    def test_large_docs_change_is_medium(self):
+        v = Repo(self, BASE).verdict({"docs/big.md": "line\n" * (risk.LARGE_LINES + 1)})
+        self.assertEqual(v["level"], "medium")
+        self.assertIn("large", classes(v))
+
+    def test_a_dependency_change_is_medium(self):
+        v = Repo(self, BASE).verdict({"requirements.txt": "requests\n"})
+        self.assertEqual(classes(v), {"dependencies": "medium"})
+
+    def test_a_pack_guard_rule_change_is_high(self):
+        v = Repo(self, BASE).verdict({"pack.toml": 'name = "p"\n[[guard.allow]]\nmatch = "make test"\n'})
+        self.assertEqual(v["level"], "high")
+        self.assertIn("pack-guard-rules", classes(v))
+
+    def test_other_pack_toml_changes_are_not_guard_rules(self):
+        v = Repo(self, BASE).verdict({"pack.toml": 'name = "p"\ndescription = "d"\n'})
+        self.assertNotIn("pack-guard-rules", classes(v))
+
+    def test_an_unreadable_pack_toml_counts_as_a_guard_change(self):
+        v = Repo(self, BASE).verdict({"pack.toml": "name = \n"})
+        self.assertIn("pack-guard-rules", classes(v))
+
+    def test_a_credential_file_is_high(self):
+        v = Repo(self, BASE).verdict({"app/.env": "X=1\n"})
+        self.assertEqual(v["level"], "high")
+        self.assertIn("credential-file", classes(v))
+        self.assertEqual(Repo(self, BASE).verdict({"app/.env.example": "X=\n"})["level"], "medium")
+
+    def test_the_working_tree_and_untracked_files_count_without_head(self):
+        v = Repo(self, BASE).verdict({"overrides/claude/hooks/new.py": "b = 1\n"}, committed=False)
+        self.assertEqual(v["level"], "high")
+        self.assertEqual(v["head"], None)
+        self.assertEqual(v["size"]["added"], 1)
+
+    def test_only_the_branchs_own_changes_count(self):
+        repo = Repo(self, BASE)
+        repo.git("checkout", "-q", "main")
+        repo.write({"overrides/claude/hooks/guard.py": "a = 3\n"})
+        repo.commit()
+        repo.git("checkout", "-q", "change")
+        self.assertEqual(repo.verdict({"docs/a.md": "a\n"})["level"], "low")
+
+    def test_no_change_is_low(self):
+        v = Repo(self, BASE).verdict()
+        self.assertEqual((v["level"], v["reasons"]), ("low", []))
+
+
+class CommandTest(unittest.TestCase):
+    def run_cli(self, *argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["brainrc", "risk", *argv])
+        return code, out.getvalue()
+
+    def test_paths_json(self):
+        code, out = self.run_cli("--json", "docs/a.md", "overrides/claude/hooks/x.py")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["level"], "high")
+
+    def test_text_names_level_and_class(self):
+        code, out = self.run_cli("docs/a.md")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("risk: low\n"))
+        self.assertIn("docs", out)
+
+    def test_paths_and_refs_together_is_a_usage_error(self):
+        self.assertEqual(self.run_cli("--base", "main", "docs/a.md")[0], 2)
+
+    def test_table_json_is_the_table(self):
+        code, out = self.run_cli("--table", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual([c["class"] for c in json.loads(out)["classes"]], [c.name for c in risk.CLASSES])
+
+
+class TableTest(unittest.TestCase):
+    def test_classes_are_well_formed(self):
+        names = [c.name for c in risk.CLASSES] + [risk.DEFAULT.name]
+        self.assertEqual(len(names), len(set(names)))
+        for c in risk.CLASSES:
+            self.assertIn(c.level, risk.LEVELS, c.name)
+            self.assertTrue(c.patterns, c.name)
+            for p in c.patterns:
+                self.assertFalse(p.startswith("/") or "\\" in p, p)
+
+    def test_guardrails_doc_names_every_class(self):
+        page = (ROOT / "docs/guardrails.md").read_text(encoding="utf-8")
+        for c in (*risk.CLASSES, risk.DEFAULT):
+            self.assertIn(f"`{c.name}`", page, c.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

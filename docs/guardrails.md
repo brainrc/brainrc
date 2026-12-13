@@ -174,6 +174,30 @@ a token. Past about 1 MB it moves to `guard-log.jsonl.1`, replacing the one befo
 asks worth turning into allows. `BRAINRC_GUARD_LOG=0` turns it off for a process; a log that can't be
 written is skipped and never changes a decision. `brainrc uninstall --purge` deletes it.
 
+## Review by risk
+
+People review what is high-stakes and let routine changes merge on green checks (E35). One table,
+`CLASSES` in `brainrc/risk.py`, sorts paths into classes, and nothing else defines one:
+`brainrc risk --table` prints it with its patterns.
+
+| Level | Classes | Review |
+|---|---|---|
+| high | `hooks`, `guard-rules`, `install`, `ci-release`, `review-rules`, `secrets`, `pack-schema` | a person, always: CODEOWNERS names the maintainer for exactly these paths |
+| medium | `dependencies`, and `code` for any path in no class | the usual review |
+| low | `docs`, `tests`, `examples` | may merge on green checks |
+
+The levels follow the guard's tiers above: high is a hard stop, medium tier 2, low tier 1. A diff
+gets the highest level of any path it touches, a renamed file counting under both names, so a
+one-line hook change is high. A diff is also high when it changes a pack's `[guard]` tables in
+`pack.toml` (`pack-guard-rules`) or adds a file the secrets guard treats as a credential
+(`credential-file`), and at least medium when it deletes test files (`deleted-tests`), takes out
+more test definitions than it adds (`removed-tests`), or is `large` (over 400 changed lines or 25
+files). `review-rules` holds the table and CODEOWNERS themselves, so no change can lower its own
+level and merge unreviewed.
+
+[`brainrc risk`](commands.md#brainrc-risk) prints the verdict with its reasons, and `--json` is
+what CI and Gatework read.
+
 ## Auditing what agents load
 
 `brainrc audit` lists, per harness, every skill, agent, command, rule, hook and MCP server brainrc

@@ -12,7 +12,7 @@ there is.
 [new skill](#brainrc-new-skill) · [new agent](#brainrc-new-agent) · [new rule](#brainrc-new-rule) ·
 [new command](#brainrc-new-command) ·
 **Install**: [status](#brainrc-status) · [apply](#brainrc-apply) · [update](#brainrc-update) · [search](#brainrc-search) · [add](#brainrc-add) · [install](#brainrc-install) · [uninstall](#brainrc-uninstall) ·
-**Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [audit-facts](#brainrc-audit-facts) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [tokens](#brainrc-tokens) ·
+**Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [audit-facts](#brainrc-audit-facts) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [risk](#brainrc-risk) · [tokens](#brainrc-tokens) ·
 **Other**: [pin-mcp](#brainrc-pin-mcp) · [migrate](#brainrc-migrate)
 
 ## brainrc init
@@ -296,6 +296,24 @@ token budgets and tripwires. CI runs it on brainrc itself; pack authors run it w
 | `--pack DIR` | check core plus this pack only, and run the pack's own tests |
 | `--fetch-defaults` | with `--pack`: check it against the default packs at the versions core pins, fetched into separate clones |
 | `--local-tripwires FILE` | read local tripwire terms from FILE instead of `tripwires.local.toml`; FILE must exist and list a term (CI writes it from a secret) |
+
+## brainrc risk
+
+Grade a change `low`, `medium` or `high` and say why. It reads the diff from the merge base of
+`--base` to `--head` (to the working tree and untracked files without `--head`) and looks each path
+up in one table of path classes: a diff gets its highest class, and a path in no class is code,
+medium. A change to a pack's `[guard]` rules or a new credential file is high; a large diff, a
+dependency change or one that takes tests out is at least medium. CODEOWNERS, the risk workflow and
+Gatework read the same table ([guardrails](guardrails.md#review-by-risk)). Reads only; it exits 1
+when git can't read the refs.
+
+| Option | Does |
+|---|---|
+| `PATH ...` | grade these paths instead of a diff, as a planned change would touch them |
+| `--base REF` | compare with this ref (default: `origin/HEAD`, else `origin/main`, else `main`) |
+| `--head REF` | the change's last commit (default: the working tree) |
+| `--json` | print the verdict (`level`, `reasons`, `size`), or the table, as JSON |
+| `--table` | print the table of path classes instead |
 
 ## brainrc guard stats
 

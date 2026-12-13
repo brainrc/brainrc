@@ -191,15 +191,16 @@ gets the highest level of any path it touches, a renamed file counting under bot
 one-line hook change is high. High covers what runs or installs code on someone's machine: the
 hooks and the shipped copies of them, the adapters that write hook entries, what installs and
 updates packs and from where, CI and release (and the workflow and pre-commit templates people
-copy), and the tests of the guard and of this table, which take their subject's class. Shipped
-templates and `mkdocs.yml` (which can name Python hooks) are medium.
+copy), and the tests of all of these, which take their subject's class. Shipped templates and
+`mkdocs.yml` (which can name Python hooks) are medium.
 
 A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
 or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
 when it deletes test files (`deleted-tests`), takes out more test definitions than it adds
-(`removed-tests`), adds lines that skip or narrow tests (`skipped-tests`), takes more lines out of
-a test file than it adds (`shrinks-tests`), has a changelog fragment that asks for more than a
-patch release (`release-bump`), or is `large` (over 400 changed lines or 25 files). `review-rules`
+(`removed-tests`), adds lines that skip or narrow tests (`skipped-tests`), changes or takes out
+any line of an existing test file or adds a `return` to one (`edits-tests`: low is new tests only),
+has a changelog fragment that asks for more than a patch release, read as the release reads it
+(`release-bump`), or is `large` (over 400 changed lines or 25 files). `review-rules`
 holds the table, CODEOWNERS and their tests, so no change can lower its own level and merge
 unreviewed.
 
@@ -214,7 +215,9 @@ an agent working as one), aimed at the default branch, and without the `needs-hu
 only when that branch requires the `validate` check from GitHub Actions, so GitHub waits for green.
 Anyone, an agent included, may add `needs-human` to keep a PR for a person. Each run turns
 auto-merge off before it grades, and again whenever the outcome isn't to turn it on, failing if it
-can't, so a new push, a higher grade, the label or an API error stops a pending merge. A separate
+can't, so a new push, a higher grade, the label or an API error stops a pending merge. If GitHub's
+API refuses both of those calls, auto-merge from an earlier grade stays on and the failed run is
+the only sign, so a red `risk` run on an open PR wants a look. A separate
 job, in an `auto-merge` environment only main may use, holds the fine-grained `AUTO_MERGE_TOKEN`;
 without it the workflow only labels. Every merge to main cuts a release, an auto-merged one too,
 which is why a fragment asking for more than a patch is medium.

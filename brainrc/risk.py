@@ -10,7 +10,8 @@ looks; medium is like tier 2, the usual review; low is like tier 1, routine work
 green checks. A path gets the highest level of every class it matches, and a path no class matches
 is code, medium. Besides paths, a diff is high when it changes a pack's [guard] rules or adds a
 credential file the secrets guard knows, and at least medium when it is large, changes dependencies,
-removes, skips or shrinks tests, or asks for more than a patch release. A renamed file counts under its old and its new path.
+changes, removes or skips existing tests, or asks for more than a patch release. A test of a high
+path is in that path's class. A renamed file counts under its old and its new path.
 """
 from __future__ import annotations
 
@@ -45,25 +46,34 @@ CLASSES = (
         "plugins/*/hooks/", ".claude-plugin/", ".cursor-plugin/", "plugin.json", "brainrc/adapters/",
         "brainrc/hookcmd.py", "brainrc/settings.py", ".githooks/", ".husky/", "**/.pre-commit-config.yaml",
         "**/.pre-commit-hooks.yaml", "**/dot-pre-commit-config.yaml", "tests/test_hooks.py",
-        "tests/test_windows_hooks.py")),
+        "tests/test_windows_hooks.py", "tests/test_hook_latency.py", "tests/test_adapters.py",
+        "tests/test_adapter_goldens.py")),
     PathClass("guard-rules", "high", "the guard's built-in rules and permissions, and their tests", (
         "brainrc/guard.py", "brainrc/permissions.py", "rules/30-guardrails.md", "rules/40-security.md",
         "tests/guard_cases.py", "tests/test_guard_rules.py", "tests/test_permissions.py")),
-    PathClass("install", "high", "what installs, updates, verifies and removes packs on a machine", (
+    PathClass("install", "high", "what installs, updates, verifies and removes packs on a machine, and its tests", (
+        "brainrc/cli.py", "brainrc/plan.py", "brainrc/copies.py", "brainrc/packs.py", "brainrc/plugin.py",
         "brainrc/uninstall.py", "brainrc/update.py", "brainrc/frozen.py", "brainrc/lock.py",
-        "brainrc/signing.py", "bin/", "**/install.sh", "**/uninstall.sh")),
-    PathClass("sources", "high", "which packs and MCP servers install, and from where", (
-        "brainrc/sources.py", "packs.toml", "mcp/servers.toml", "brainrc/mcp_pins.py")),
+        "brainrc/signing.py", "bin/", "**/install.sh", "**/uninstall.sh", "scripts/check_install.py",
+        "tests/test_uninstall.py", "tests/test_lock.py", "tests/test_lockfile_spec.py",
+        "tests/test_frozen.py", "tests/test_copy_mode.py", "tests/test_plan_cases.py",
+        "tests/test_npx_shim.py")),
+    PathClass("sources", "high", "which packs and MCP servers install, and from where, and its tests", (
+        "brainrc/sources.py", "packs.toml", "mcp/servers.toml", "brainrc/mcp_pins.py",
+        "tests/test_mcp_pins.py", "tests/test_pins.py")),
     PathClass("ci-release", "high", "CI, release and publishing, in this repo and in templates people copy", (
         "**/.github/workflows/", "**/.github/actions/", "**/dot-github/", "brainrc/release.py",
-        "scripts/check_dist.py", "scripts/homebrew_formula.py", "scripts/risk_pr.py")),
+        "scripts/check_dist.py", "scripts/homebrew_formula.py", "scripts/risk_pr.py",
+        "tests/test_release_dist.py", "tests/test_homebrew_formula.py", "tests/test_validate_pack_action.py")),
     PathClass("review-rules", "high", "what decides which changes need a person, and its tests", (
         ".github/CODEOWNERS", "brainrc/risk.py", "tests/test_risk.py", "tests/test_risk_pr.py",
         "tests/test_github_templates.py")),
     PathClass("secrets", "high", "secret scanning and tripwires", (
-        ".gitleaksignore", ".gitleaks.toml", "scripts/ci_tripwires.py", "**/tripwires.toml")),
+        ".gitleaksignore", ".gitleaks.toml", "scripts/ci_tripwires.py", "**/tripwires.toml",
+        "tests/test_ci_tripwires.py")),
     PathClass("pack-schema", "high", "the pack schema and pack API", (
-        "docs/schemas/", "brainrc/schema.py", "brainrc/packapi.py", "scripts/pack_api.py")),
+        "docs/schemas/", "brainrc/schema.py", "brainrc/packapi.py", "scripts/pack_api.py",
+        "tests/test_pack_schemas.py", "tests/test_pack_api.py")),
     PathClass("dependencies", "medium", "new or changed dependencies", (
         "pyproject.toml", "**/requirements*.txt", ".github/docs-requirements.txt", "**/package.json",
         "**/package-lock.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/go.mod", "**/go.sum",
@@ -83,10 +93,10 @@ LARGE_LINES, LARGE_FILES = 400, 25  # a low diff bigger than either is medium
 # A line that defines a test, in the languages brainrc's packs cover.
 TEST_DEF = re.compile(r"^\s*(?:async\s+)?def test_|^func Test|^\s*(?:it|test)\(")
 # A line that skips or narrows tests: unittest, pytest, Go and the JavaScript runners.
-TEST_SKIP = re.compile(r"unittest\.skip|\bskipTest\(|\bskipIf\(|\bskipUnless\(|pytest\.mark\.(?:skip|xfail)"
+TEST_SKIP = re.compile(r"unittest\.skip|\bskipTest\(|\bskipIf\(|\bskipUnless\(|\bSkipTest\b|\bexpectedFailure\b"
+                       r"|pytest\.mark\.(?:skip|xfail)"
                        r"|pytest\.(?:skip|xfail)\(|\bt\.Skip(?:f|Now)?\(|\b(?:it|test|describe)\.(?:skip|only|todo)\("
                        r"|\bx(?:it|describe|test)\(")
-BUMP = re.compile(r"(?m)^bump:\s*(\S+)")
 
 
 @dataclass
@@ -229,19 +239,38 @@ def removed_tests(text: str) -> int:
     return max(_net(text, TEST_DEF), 0)
 
 
+def added_returns(text: str) -> set[str]:
+    """Files the diff adds a `return` line to: in an existing test, that can end it early."""
+    found, path, in_hunk = set(), None, False
+    for line in text.splitlines():
+        if line.startswith("diff --git"):
+            path, in_hunk = None, False
+        elif line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else None
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and path and line.startswith("+") and re.match(r"\s*return\b", line[1:]):
+            found.add(path)
+    return found
+
+
 def skipped_tests(text: str) -> int:
     """How many more lines that skip or narrow tests the diff puts in than it takes out."""
     return max(-_net(text, TEST_SKIP), 0)
 
 
 def release_bump(cwd: Path, head: str | None, change: Change) -> str | None:
-    """A changelog fragment's bump when it is more than a patch (each merge to main releases)."""
+    """A changelog fragment's bump when it is more than a patch (each merge to main releases), read
+    as the release reads it."""
+    from .release import parse_fragment
     path = PurePosixPath(change.path)
     if change.status == "D" or path.parent.as_posix() != "changelog.d" or path.name == "README.md":
         return None
-    found = BUMP.search(_show(cwd, head, change.path) or "")
-    bump = found.group(1) if found else None
-    return None if bump == "patch" else bump or "unreadable"
+    try:
+        bump = parse_fragment(_show(cwd, head, change.path) or "", change.path)[0]
+    except config.ConfigError:
+        return "unreadable"
+    return None if bump == "patch" else bump
 
 
 def guard_rules_changed(cwd: Path, start: str, head: str | None, change: Change) -> bool:
@@ -255,7 +284,7 @@ def guard_rules_changed(cwd: Path, start: str, head: str | None, change: Change)
 
 
 def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int = 0, skipped: int = 0,
-           bumps: dict[str, str] | None = None, sized: bool = True) -> dict:
+           bumps: dict[str, str] | None = None, returns: set[str] = frozenset(), sized: bool = True) -> dict:
     """The verdict for these changes: {level, reasons: [{level, class, why, paths}], size}."""
     reasons: dict[str, dict] = {}
 
@@ -273,8 +302,9 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
         if "tests" in {cls.name for cls in classes_of(c.path)}:
             if c.status == "D":
                 add("medium", "deleted-tests", "deletes test files", c.path)
-            elif c.deleted > c.added:
-                add("medium", "shrinks-tests", "takes more lines out of test files than it adds", c.path)
+            elif c.deleted or (c.status == "M" and c.path in returns):
+                add("medium", "edits-tests", "changes or takes out lines of existing tests (low is new tests only)",
+                    c.path)
     for path in guard_files:
         add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
     for path, bump in (bumps or {}).items():
@@ -304,7 +334,7 @@ def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
                    and guard_rules_changed(cwd, start, head, c)]
     bumps = {c.path: bump for c in changes if (bump := release_bump(cwd, head, c))}
     verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text),
-                     skipped=skipped_tests(text), bumps=bumps)
+                     skipped=skipped_tests(text), bumps=bumps, returns=added_returns(text))
     return {**verdict, "base": base, "head": head}
 
 

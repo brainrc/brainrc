@@ -79,9 +79,12 @@ that secret the step skips with a notice. Each run works on the
 version in `VERSION` at `main`'s tip: a tag without a release, a missing asset or a missing PyPI
 upload of that version gets it on the next run, or when you run the workflow by hand (**Actions →
 release → Run workflow**). If publishing fails, run it again before the next merge; once `VERSION`
-moves on, the earlier version stays off PyPI. Users pin a tag ([install](docs/install.md)). If `main` is
-protected, add GitHub Actions to the rule's bypass list so the workflow can push its release
-commit and tag.
+moves on, the earlier version stays off PyPI. Users pin a tag ([install](docs/install.md)). The release
+commit and tag go to `main` with a deploy key, secret `RELEASE_DEPLOY_KEY` in GitHub environment
+`release` (deployments from `main` only). When `main` has a ruleset, put **Deploy keys**, not GitHub
+Actions, on its bypass list: any workflow's `GITHUB_TOKEN` with `contents: write`, a pull request's
+included, could push past the rule as GitHub Actions. Without the key the workflow pushes with
+`GITHUB_TOKEN`, which works only while no rule protects `main`.
 
 After each release, the `docs` workflow builds the docs site from the new tag (`mkdocs.yml`, one
 version per minor release with mike) and pushes it to the `gh-pages` branch. GitHub Pages serves

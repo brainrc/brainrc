@@ -12,7 +12,8 @@ name: risk
 # so a PR can't lower its own grade, and scripts/risk_pr.py, also from main, decides.
 #
 # Each run first turns auto-merge off, and if the outcome is anything but `enable` it turns it off
-# again and fails when it can't, so an API error never leaves a stale auto-merge on.
+# again and fails when it can't. If GitHub refuses both calls, auto-merge from an earlier grade stays
+# on; the red run is the sign, so look at any open PR whose `risk` run failed.
 #
 # The merge job alone sees AUTO_MERGE_TOKEN, an environment secret of the `auto-merge` environment,
 # which only main may use; it checks out nothing. A merge that GITHUB_TOKEN turned on starts no

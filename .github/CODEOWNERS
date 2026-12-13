@@ -21,6 +21,9 @@
 **/dot-pre-commit-config.yaml @bxker
 /tests/test_hooks.py @bxker
 /tests/test_windows_hooks.py @bxker
+/tests/test_hook_latency.py @bxker
+/tests/test_adapters.py @bxker
+/tests/test_adapter_goldens.py @bxker
 
 # guard-rules: the guard's built-in rules and permissions, and their tests
 /brainrc/guard.py @bxker
@@ -31,7 +34,12 @@
 /tests/test_guard_rules.py @bxker
 /tests/test_permissions.py @bxker
 
-# install: what installs, updates, verifies and removes packs on a machine
+# install: what installs, updates, verifies and removes packs on a machine, and its tests
+/brainrc/cli.py @bxker
+/brainrc/plan.py @bxker
+/brainrc/copies.py @bxker
+/brainrc/packs.py @bxker
+/brainrc/plugin.py @bxker
 /brainrc/uninstall.py @bxker
 /brainrc/update.py @bxker
 /brainrc/frozen.py @bxker
@@ -40,12 +48,22 @@
 /bin/ @bxker
 **/install.sh @bxker
 **/uninstall.sh @bxker
+/scripts/check_install.py @bxker
+/tests/test_uninstall.py @bxker
+/tests/test_lock.py @bxker
+/tests/test_lockfile_spec.py @bxker
+/tests/test_frozen.py @bxker
+/tests/test_copy_mode.py @bxker
+/tests/test_plan_cases.py @bxker
+/tests/test_npx_shim.py @bxker
 
-# sources: which packs and MCP servers install, and from where
+# sources: which packs and MCP servers install, and from where, and its tests
 /brainrc/sources.py @bxker
 /packs.toml @bxker
 /mcp/servers.toml @bxker
 /brainrc/mcp_pins.py @bxker
+/tests/test_mcp_pins.py @bxker
+/tests/test_pins.py @bxker
 
 # ci-release: CI, release and publishing, in this repo and in templates people copy
 **/.github/workflows/ @bxker
@@ -55,6 +73,9 @@
 /scripts/check_dist.py @bxker
 /scripts/homebrew_formula.py @bxker
 /scripts/risk_pr.py @bxker
+/tests/test_release_dist.py @bxker
+/tests/test_homebrew_formula.py @bxker
+/tests/test_validate_pack_action.py @bxker
 
 # review-rules: what decides which changes need a person, and its tests
 /.github/CODEOWNERS @bxker
@@ -68,9 +89,12 @@
 /.gitleaks.toml @bxker
 /scripts/ci_tripwires.py @bxker
 **/tripwires.toml @bxker
+/tests/test_ci_tripwires.py @bxker
 
 # pack-schema: the pack schema and pack API
 /docs/schemas/ @bxker
 /brainrc/schema.py @bxker
 /brainrc/packapi.py @bxker
 /scripts/pack_api.py @bxker
+/tests/test_pack_schemas.py @bxker
+/tests/test_pack_api.py @bxker

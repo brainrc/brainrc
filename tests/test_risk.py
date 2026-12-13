@@ -81,7 +81,16 @@ class ClassifyTest(unittest.TestCase):
             "docs/schemas/pack.toml.schema.json": ("high", "pack-schema"),
             "pyproject.toml": ("medium", "dependencies"),
             "web/package.json": ("medium", "dependencies"),
-            "brainrc/cli.py": ("medium", "code"),
+            "brainrc/tokens.py": ("medium", "code"),
+            "brainrc/cli.py": ("high", "install"),
+            "brainrc/plan.py": ("high", "install"),
+            "scripts/check_install.py": ("high", "install"),
+            "tests/test_uninstall.py": ("high", "install"),
+            "tests/test_adapters.py": ("high", "hooks"),
+            "tests/test_mcp_pins.py": ("high", "sources"),
+            "tests/test_homebrew_formula.py": ("high", "ci-release"),
+            "tests/test_pack_schemas.py": ("high", "pack-schema"),
+            "tests/test_ci_tripwires.py": ("high", "secrets"),
             "rules/10-git.md": ("medium", "code"),
             "docs/guardrails.md": ("low", "docs"),
             "acme/README.md": ("low", "docs"),
@@ -142,7 +151,7 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(v["reasons"][0]["paths"], ["overrides/claude/hooks/guard.py"])
 
     def test_code_is_medium(self):
-        v = Repo(self, BASE).verdict({"brainrc/core.py": "x = 2\n", "tests/test_a.py": "def test_a():\n    assert 1\n"})
+        v = Repo(self, BASE).verdict({"brainrc/core.py": "x = 2\n", "tests/test_b.py": "def test_b():\n    assert 1\n"})
         self.assertEqual(v["level"], "medium")
         self.assertEqual(classes(v), {"code": "medium", "tests": "low"})
 
@@ -160,7 +169,7 @@ class DiffTest(unittest.TestCase):
 
     def test_removing_a_test_definition_is_medium(self):
         v = Repo(self, BASE).verdict({"tests/test_a.py": "def helper():\n    pass\n"})
-        self.assertEqual(classes(v), {"tests": "low", "removed-tests": "medium"})
+        self.assertEqual(classes(v), {"tests": "low", "edits-tests": "medium", "removed-tests": "medium"})
         self.assertEqual(v["level"], "medium")
 
     def test_skipping_a_test_is_medium(self):
@@ -169,10 +178,34 @@ class DiffTest(unittest.TestCase):
                 v = Repo(self, BASE).verdict({"tests/test_a.py": skip + "def test_a():\n    pass\n"})
                 self.assertEqual(classes(v), {"tests": "low", "skipped-tests": "medium"})
 
-    def test_shrinking_a_test_file_is_medium(self):
-        base = {**BASE, "tests/test_b.py": 'CASES = [\n    "git push origin main",\n    "git push -f",\n]\n'}
-        v = Repo(self, base).verdict({"tests/test_b.py": 'CASES = [\n    "git push -f",\n]\n'})
-        self.assertEqual(classes(v), {"tests": "low", "shrinks-tests": "medium"})
+    def test_skipping_by_raise_or_expected_failure_is_medium(self):
+        for line in ("    raise unittest.SkipTest('x')\n", "@unittest.expectedFailure\n"):
+            with self.subTest(line=line):
+                v = Repo(self, BASE).verdict({"tests/test_a.py": "def test_a():\n    pass\n" + line})
+                self.assertIn("skipped-tests", classes(v))
+
+    def test_editing_an_existing_test_is_medium(self):
+        base = {**BASE, "tests/test_b.py": 'import unittest\n\n\nclass T(unittest.TestCase):\n'
+                '    CASES = ["git push origin main", "git push -f"]\n\n'
+                '    def test_b(self):\n        self.assertTrue(1)\n'}
+        edits = {
+            "drop a case": 'CASES = ["git push -f"]',
+            "flip an assert": "self.assertFalse(0)",
+            "drop the base class": "class T:",
+        }
+        old = {"drop a case": 'CASES = ["git push origin main", "git push -f"]',
+               "flip an assert": "self.assertTrue(1)", "drop the base class": "class T(unittest.TestCase):"}
+        for name, new in edits.items():
+            with self.subTest(edit=name):
+                v = Repo(self, base).verdict({"tests/test_b.py": base["tests/test_b.py"].replace(old[name], new)})
+                self.assertEqual(classes(v), {"tests": "low", "edits-tests": "medium"})
+        early = base["tests/test_b.py"].replace("    def test_b(self):\n", "    def test_b(self):\n        return\n")
+        self.assertIn("edits-tests", classes(Repo(self, base).verdict({"tests/test_b.py": early})))
+
+    def test_new_tests_stay_low(self):
+        v = Repo(self, BASE).verdict({"tests/test_new.py": "def helper():\n    return 1\n\n\ndef test_n():\n    pass\n",
+                                      "tests/test_a.py": "def test_a():\n    pass\n\n\ndef test_more():\n    pass\n"})
+        self.assertEqual(v["level"], "low")
 
     def test_a_release_bump_above_patch_is_medium(self):
         fragment = "---\nbump: {}\n---\n- A note.\n"
@@ -183,10 +216,13 @@ class DiffTest(unittest.TestCase):
                 self.assertEqual(classes(v), {"docs": "low", "release-bump": "medium"})
         v = Repo(self, BASE).verdict({"changelog.d/x.md": "- no front matter\n"})
         self.assertEqual(v["level"], "medium")
+        # read as the release reads it: the last of two bump lines wins
+        v = Repo(self, BASE).verdict({"changelog.d/x.md": "---\nbump: patch\nbump: major\n---\n- A note.\n"})
+        self.assertIn("release-bump", classes(v))
 
     def test_renaming_a_test_is_not_a_removal(self):
         v = Repo(self, BASE).verdict({"tests/test_a.py": "def test_b():\n    pass\n"})
-        self.assertEqual(v["level"], "low")
+        self.assertNotIn("removed-tests", classes(v))
 
     def test_large_docs_change_is_medium(self):
         v = Repo(self, BASE).verdict({"docs/big.md": "line\n" * (risk.LARGE_LINES + 1)})

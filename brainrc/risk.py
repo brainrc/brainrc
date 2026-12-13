@@ -248,7 +248,7 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
     lines = size["added"] + size["deleted"]
     if size["files"] > LARGE_FILES or (sized and lines > LARGE_LINES):
         reasons["large"] = {"level": "medium", "class": "large",
-                            "why": f"large: {lines} changed lines in {size['files']} files "
+                            "why": f"{lines} changed lines in {size['files']} files "
                             f"(low stops at {LARGE_LINES} lines and {LARGE_FILES} files)", "paths": []}
     ordered = sorted(reasons.values(), key=lambda r: -LEVELS.index(r["level"]))
     level = ordered[0]["level"] if ordered else "low"

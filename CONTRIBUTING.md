@@ -52,6 +52,11 @@ While the secret isn't set, the check skips with a notice instead of failing.
 5. Open a pull request that says why, what changed, and how to verify it, with `Closes #N`
    for the issue. CI runs the same checks.
 
+The `risk` workflow labels each PR `risk:low`, `risk:medium` or `risk:high` from
+`brainrc risk`. A low-risk PR by the repo's owner merges by itself once `validate` passes; medium
+and high wait for the maintainer, who also owns every high-risk path in `.github/CODEOWNERS`.
+Add the `needs-human` label to keep any PR for a person ([review by risk](docs/guardrails.md#review-by-risk)).
+
 PRs are **squash-merged**: one commit per change on `main`, titled by the PR. A Gatework
 branch's checkpoint commits stay on the branch; its `dev/specs/<slug>/` folder carries the record.
 

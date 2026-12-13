@@ -50,7 +50,7 @@ CLASSES = (
         "**/install.sh", "**/uninstall.sh")),
     PathClass("ci-release", "high", "CI, release and publishing", (
         ".github/workflows/", ".github/actions/", "brainrc/release.py", "scripts/check_dist.py",
-        "scripts/homebrew_formula.py")),
+        "scripts/homebrew_formula.py", "scripts/risk_pr.py")),
     PathClass("review-rules", "high", "what decides which changes need a person", (
         ".github/CODEOWNERS", "brainrc/risk.py")),
     PathClass("secrets", "high", "secret scanning and tripwires", (

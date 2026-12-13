@@ -33,6 +33,7 @@
 /brainrc/release.py @bxker
 /scripts/check_dist.py @bxker
 /scripts/homebrew_formula.py @bxker
+/scripts/risk_pr.py @bxker
 
 # review-rules: what decides which changes need a person
 /.github/CODEOWNERS @bxker

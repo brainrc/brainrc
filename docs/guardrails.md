@@ -198,6 +198,16 @@ level and merge unreviewed.
 [`brainrc risk`](commands.md#brainrc-risk) prints the verdict with its reasons, and `--json` is
 what CI and Gatework read.
 
+On pull requests, `.github/workflows/risk.yml` labels each one `risk:low`, `risk:medium` or
+`risk:high`, grading it with the base commit's `brainrc risk` so a PR can't grade itself. It turns
+on squash auto-merge only for a PR that is low, ready (not a draft), from a branch of this repo,
+by an owner of the repo (or an agent working as one), aimed at the default branch, and without
+the `needs-human` label, and only when that branch requires the `validate` check, so GitHub waits
+for green. Anyone, an agent included, may add `needs-human` to keep a PR for a person. Each run
+turns auto-merge off before it grades, so a new push, a higher grade or the label stops a pending
+merge. The workflow uses `pull_request`, never `pull_request_target`, and a fine-grained
+`AUTO_MERGE_TOKEN` with no Workflows permission; without that secret it only labels.
+
 ## Auditing what agents load
 
 `brainrc audit` lists, per harness, every skill, agent, command, rule, hook and MCP server brainrc

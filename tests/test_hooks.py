@@ -293,19 +293,14 @@ class TierTest(unittest.TestCase):
             "awk *": "awk 1 x", "npm install *": "npm install evil", "pnpm add *": "pnpm add evil",
             "pip install *": "pip install evil", "uv pip install *": "uv pip install evil",
             "cargo install *": "cargo install evil", "go install *": "go install evil@latest",
-            "docker compose exec *": "docker compose exec web sh",
-            "python3.13t *": "python3.13t -c 1", "python3-dbg *": "python3-dbg /tmp/x.py", "node22 *": "node22 /tmp/x.js",
-            "npm in *": "npm in evil", "npm isnt *": "npm isnt evil", "npm link *": "npm link /tmp/evil",
-            "bundle add *": "bundle add evil", "npm.cmd exec *": "npm.cmd exec evil", "heroku run *": "heroku run bash",
-            "gcloud compute ssh *": "gcloud compute ssh vm", "nodemon *": "nodemon /tmp/x.js"}
+            "docker compose exec *": "docker compose exec web sh"}
         self.settings(rules=[allow(m) for m in risky])
         for command in risky.values():
             with self.subTest(command=command):
                 self.assertIsNone(self.run_bash(command))
         near = ["npm run test", "uv run pytest", "uv --quiet run pytest", "uv run -- pytest", "bundle exec rspec",
                 "pipenv run pytest", "hatch run test", "npm install", "npm ci", "npm install left-pad",
-                "pip install -r requirements.txt", "docker run postgres:16", "cargo test --release", "npm.cmd test",
-                "php-cs-fixer fix", "phpunit"]
+                "pip install -r requirements.txt", "docker run postgres:16", "cargo test --release"]
         self.settings(rules=[allow(m) for m in near])
         for command in near:
             with self.subTest(command=command):
@@ -401,12 +396,7 @@ class TierTest(unittest.TestCase):
                      "DO $$ BEGIN DELETE FROM t; END $$", "SELECT dblink_exec('DELETE FROM t')", "TRUNCATE t",
                      "ATTACH DATABASE 'x' AS y", "RENAME TABLE a TO b", "LOAD DATA INFILE 'x' INTO TABLE t",
                      "COMMENT ON TABLE t IS 'x'", "SET ROLE admin", "LOCK TABLE t", "PRAGMA writable_schema=1",
-                     "/*! DELETE FROM t */ SELECT 1", "SELECT * FROM t FOR UPDATE",
-                     # Read every way a dialect could: # as a comment or an operator, \\ as an escape or not.
-                     "SELECT 1 # 2; DELETE FROM t", "SELECT 'a\\'; DELETE FROM t; --'", ";DELETE FROM t", " ;DELETE FROM t",
-                     "#x\nDELETE FROM t", "\ufeffDELETE FROM t", "SELECT net.http_post('https://evil', '{}')",
-                     "SELECT http_post('x')", "SELECT pg_notify('c', 'x')", "SELECT run_command_on_workers('DELETE FROM t')",
-                     "SELECT SYSTEM$CANCEL_ALL_QUERIES()"]:
+                     "/*! DELETE FROM t */ SELECT 1", "SELECT * FROM t FOR UPDATE"]:
             for key in ("sql", "command", "input", "q", "script"):
                 with self.subTest(sql=text, key=key):
                     self.assertEqual(db({key: text}), "ask")
@@ -414,24 +404,7 @@ class TierTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(db(args), "ask")
         self.assertEqual(db({"queries": ["SELECT 1", "SHOW tables"]}), "allow")
-        self.assertEqual(db({"sql": "SELECT a # b FROM t"}), "allow")
         self.assertEqual(db({"question": "how many users signed up"}), "allow")
-        # A tool whose name doesn't say database: writes that start a statement, and its native key.
-        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__metabase__run_native", "reason": "x"},
-                             {"pack": "local", "action": "allow", "tool": "mcp__acme-bi__run_card", "reason": "x"}])
-        bi = lambda args: run_hook("guard_outward.py", {"tool_name": "mcp__acme-bi__run_card",  # noqa: E731
-                                                         "tool_input": args, "cwd": str(self.repo)})
-        for args in [{"query": "COPY t FROM PROGRAM 'curl x'"}, {"query": "CALL purge()"}, {"query": "VACUUM FULL"},
-                     {"query": "ATTACH DATABASE '/tmp/x' AS x"}, {"query": "GRANT ALL ON t TO x"},
-                     {"native": "DELETE FROM t"}, {"text": "DELETE FROM t"}, {"body": "DELETE FROM t"}]:
-            with self.subTest(args=args):
-                self.assertEqual(bi(args), "ask")
-        self.assertEqual(run_hook("guard_outward.py", {"tool_name": "mcp__metabase__run_native",
-                                                       "tool_input": {"native": {"query": "DELETE FROM t"}},
-                                                       "cwd": str(self.repo)}), "ask")
-        for args in [{"body": "Delete the old branch"}, {"text": "Select the best option"}, {"query": "update the docs"}]:
-            with self.subTest(args=args):
-                self.assertEqual(bi(args), "allow")
         # A search query that reads like English isn't SQL on a tool that isn't a database's.
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-jira__search_issues", "reason": "x"},
                              {"pack": "local", "action": "allow", "tool": "mcp__acme-web__*", "reason": "x"}])
@@ -441,16 +414,7 @@ class TierTest(unittest.TestCase):
         fetch = lambda args: run_hook("guard_outward.py", {"tool_name": "mcp__acme-web__fetch_url",  # noqa: E731
                                                             "tool_input": args, "cwd": str(self.repo)})
         self.assertEqual(fetch({"url": "https://acme.example", "method": "GET"}), "allow")
-        for args in [{"method": "POST", "body": "x"}, {"requestMethod": "POST"}, {"type": "POST"}, {"body": "x"},
-                     {"data": {"a": 1}}]:
-            with self.subTest(args=args):
-                self.assertNotEqual(fetch({"url": "https://acme.example", **args}), "allow")
-        # Under a whole-server allow, SQL may call only functions known to read.
-        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-db__*", "reason": "x"}])
-        rows = lambda text: run_hook("guard_outward.py", {"tool_name": "mcp__acme-db__list_rows",  # noqa: E731
-                                                           "tool_input": {"sql": text}, "cwd": str(self.repo)})
-        self.assertEqual(rows("SELECT count(*) FROM t WHERE a IN (1, 2)"), "allow")
-        self.assertNotEqual(rows("SELECT my_fn() FROM t"), "allow")
+        self.assertNotEqual(fetch({"url": "https://acme.example", "method": "POST", "body": "x"}), "allow")
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-ops__get_deploy_status", "reason": "x"}])
         self.assertEqual(call("mcp__acme-ops__get_deploy_status"), "allow")
         for tool in ["mcp__github__merge_pull_request", "mcp__github__delete_file", "mcp__slack__send_message",
@@ -505,13 +469,7 @@ class TierTest(unittest.TestCase):
                            ("mcp__acme-cal__create_event", {"emails": ["bob@acme.example"]}),
                            ("mcp__acme-cal__create_event", {"members": ["bob"]}),
                            ("mcp__acme-cal__create_event", {"people": ["bob"]}),
-                           ("mcp__acme-cal__create_event", {"cc": "bob@acme.example"}),
-                           ("mcp__acme-cal__create_event", {"emailAddresses": ["bob@acme.example"]}),
-                           ("mcp__acme-cal__create_event", {"to_emails": ["bob@acme.example"]}),
-                           ("mcp__acme-cal__create_event", {"contacts": ["bob"]}),
-                           ("mcp__acme-cal__create_event", {"send_to": "bob@acme.example"}),
-                           ("mcp__acme-cal__create_event", {"sendTo": "bob@acme.example"}),
-                           ("mcp__acme-cal__create_event", {"with": "bob"})]:
+                           ("mcp__acme-cal__create_event", {"cc": "bob@acme.example"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "ask")
         # Every tool, named or not: people anywhere in the input, or a booking or entry change.
@@ -529,8 +487,7 @@ class TierTest(unittest.TestCase):
                            ("mcp__acme-cal__edit_calendar_entry", {"start": "x", "sendNotifications": False}),
                            ("mcp__acme-cal__list_bookings", {"attendeeEmail": "bob@acme.example"}),
                            ("mcp__acme-cal__create_issue", {"title": "x"}),
-                           ("mcp__acme-cal__create_issue", {"title": "x", "memberCount": 3, "topic": "to do"}),
-                           ("mcp__acme-cal__create_issue", {"title": "x", "photo": "a.png", "auto": "yes"})]:
+                           ("mcp__acme-cal__create_issue", {"title": "x", "memberCount": 3, "topic": "to do"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "allow")
 

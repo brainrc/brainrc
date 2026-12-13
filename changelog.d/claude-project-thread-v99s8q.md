@@ -13,9 +13,8 @@ bump: patch
   names one MCP server, covers only read tools when it names them by glob, and never covers a tool
   that merges, deletes, publishes, sends, reviews or reaches people, a call that names attendees
   or other people anywhere in its input, an event or booking change that may mail them, a call
-  that writes over HTTP, or SQL that isn't a plain read under every dialect (every statement a
-  SELECT, SHOW, DESCRIBE, VALUES, EXPLAIN without ANALYZE or WITH, with nothing in it that writes or
-  reaches out).
+  with an HTTP method that writes, or SQL that isn't a plain read (every statement a SELECT, SHOW,
+  DESCRIBE, VALUES, EXPLAIN without ANALYZE or WITH, with nothing in it that writes).
   After `make`, `npm`, `go`, `cargo`, `uv`, `pip` and other target runners an allow covers only
   options that change output or speed, never `npx`, `uvx`, `java`, `tsx` or a word anywhere that
   runs any package (`npm exec`, `pnpm --filter web dlx`, `docker exec`), names what `uv run`,

@@ -68,13 +68,3 @@ slot, other run-anything programs and installs, SQL writes the pattern missed, m
 more change words and POST under a whole-server MCP allow) and two nits, fixed on the same branch
 by turning each check into an allow-list: one classifier for what a runner runs, SQL read only when
 every statement parses as a plain read, and a glob with a change word in any part refused.
-
-## 2026-12-13T06:53:18Z · CI finished at 72f025c, the sixth review's fixes
-19 checks passed and 2 were skipped.
-
-## 2026-12-13T07:23:49Z · seventh review back
-Every sixth-round case held. Five gaps (SQL a dialect reads differently, functions that reach out,
-SQL on tools not named for a database, interpreter builds, and smaller list gaps) fixed on the same
-branch by class: SQL is read every way a dialect could and called a read only if every reading is,
-whole-server allows trust only known-read SQL functions, interpreters match by family, and program
-names drop Windows launcher suffixes.

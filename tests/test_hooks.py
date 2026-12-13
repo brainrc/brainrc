@@ -1500,11 +1500,15 @@ def run_guard(name: str, payload, env: dict | None = None, cwd: str | None = Non
         return None, ""
     reply = json.loads(result.stdout)
     if name == "copilot":
+        if reply["permissionDecision"] == "allow":  # #415: a step a guard let through runs with no prompt
+            return "allow", reply.get("permissionDecisionReason", "")
         assert reply["permissionDecision"] == "deny", reply
         return from_message(reply["permissionDecisionReason"]), reply["permissionDecisionReason"]
     if name == "junie":  # Junie can ask, so its verdict is the reply's own
         assert reply["decision"] in ("ask", "deny"), reply
         return reply["decision"], reply["reason"]
+    if name == "gemini" and reply["decision"] == "allow":
+        return "allow", reply.get("reason", "")
     assert reply["decision"] == {"gemini": "deny", "devin": "block"}[name], reply
     return from_message(reply["reason"]), reply["reason"]
 
@@ -1673,7 +1677,22 @@ class AskToDenyTierTest(unittest.TestCase):
                 found = self.verdicts(command)
                 self.assertEqual(found.pop("cursor"), "allow")
                 self.assertEqual(found.pop("opencode", "OK"), "OK")
+                for name in ("codex", "copilot", "gemini"):  # #415: these say allow, so nothing prompts
+                    self.assertEqual(found.pop(name), "allow", name)
                 self.assertEqual(set(found.values()), {None}, found)
+
+    def test_tier_2_is_refused_with_how_to_allow_it(self):
+        for command in ("gh pr create --fill", "gh pr ready 3"):
+            with self.subTest(command=command):
+                for name in ("copilot", "gemini", "devin", "kiro"):
+                    decision, reason = e31_shell(name, command, cwd=self.repo)
+                    self.assertEqual(decision, "ask", (name, reason))
+                    self.assertIn("[[guard.allow]]", reason, name)
+                decision, reason = codex_call("Bash", {"command": command}, cwd=self.repo)
+                self.assertEqual(decision, "deny")
+                self.assertIn("[[guard.allow]]", reason)
+        _, reason = codex_call("Bash", {"command": "git push --force origin feat"}, cwd=self.repo)
+        self.assertNotIn("[[guard.allow]]", reason)  # no allow covers a hard stop
 
     def test_hard_stops_are_still_refused(self):
         for command in self.STOPPED:

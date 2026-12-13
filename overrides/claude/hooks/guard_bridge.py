@@ -26,7 +26,7 @@ def harness() -> str:
 
 
 def objection(guard: str, tool: str, tool_input: dict, cwd: str | None) -> tuple[str, str] | None:
-    """(decision, reason) when the guard asks or denies, else None."""
+    """(decision, reason) when the guard asks, denies or allows, else None."""
     payload = {"tool_name": tool, "tool_input": tool_input}
     if cwd:
         payload["cwd"] = cwd
@@ -39,21 +39,32 @@ def objection(guard: str, tool: str, tool_input: dict, cwd: str | None) -> tuple
         return None
     if run.returncode != 0 or not isinstance(decision, dict):
         return None
-    if decision.get("permissionDecision") in ("ask", "deny"):
+    if decision.get("permissionDecision") in ("ask", "deny", "allow"):
         return decision["permissionDecision"], str(decision.get("permissionDecisionReason")
                                                     or "brainrc's guard objected.")
     return None
 
 
-def decide(calls: list[tuple[str, str, dict]], cwd: str | None) -> tuple[str, str] | None:
-    """The strongest objection across calls: the first deny, else the first ask, else None."""
-    ask = None
+def verdict(calls: list[tuple[str, str, dict]], cwd: str | None) -> tuple[str, str] | None:
+    """What the guards make of the calls: the first deny, else the first ask, else an allow when a
+    guard allowed one (a tier 1 step such as a push of your own branch, or an allow rule) and none
+    objected, else None (no opinion: the harness's own approval decides)."""
+    ask = allow = None
     for guard, tool, tool_input in calls:
         found = objection(guard, tool, tool_input, cwd)
         if found and found[0] == "deny":
             return found
-        ask = ask or found
-    return ask
+        if found and found[0] == "ask":
+            ask = ask or found
+        elif found:
+            allow = allow or found
+    return ask or allow
+
+
+def decide(calls: list[tuple[str, str, dict]], cwd: str | None) -> tuple[str, str] | None:
+    """The strongest objection across calls: the first deny, else the first ask, else None."""
+    found = verdict(calls, cwd)
+    return found if found and found[0] != "allow" else None
 
 
 def blocked(decision: str, reason: str, harness: str) -> str:

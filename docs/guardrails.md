@@ -291,6 +291,19 @@ With this setup, a bypassed hook produces an access-denied error rather than a c
 
 ## Gaps by tool
 
+Most tools other than Claude Code can't ask, so a guard's ask becomes a refusal there. Tier 1 steps
+(a push of your own branch, a draft PR, a step an allow rule covers) pass with no prompt, and a
+tier 2 refusal says how to allow it with a `[[guard.allow]]` rule. A hard stop is refused
+everywhere, whatever the mode or rules.
+
+| Tool | Tier 1 | Tier 2 | Hard stop |
+| --- | --- | --- | --- |
+| Claude Code, Junie | allow | ask | ask or deny |
+| Codex, Copilot, Gemini CLI | allow | deny | deny |
+| Cursor | allow | deny | deny |
+| Devin, Kiro, OpenCode | passes (no objection) | block | block |
+| Antigravity | allow (your settings decide) | `force_ask` | `force_ask` or deny |
+
 OpenCode runs the same guards through a plugin (`overrides/opencode/plugin.js`), with one
 difference: a plugin can't prompt, so anything the guards would ask about is blocked, and the
 model is told to ask you to run it yourself. A pack's [guard rules](packs.md#guard-rules) apply

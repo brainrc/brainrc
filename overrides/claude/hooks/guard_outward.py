@@ -391,6 +391,9 @@ def _sql_start(text: str) -> bool:
     return bool(word) and word.group(0).upper() in SQL_START or head.startswith("/*!")
 
 
+# Added to a tier 2 ask, which an allow can cover (a hard stop's ask never gets it).
+ALLOW_HINT = (" To let steps like this run with no prompt, add a [[guard.allow]] rule to guard.local.toml "
+              "in the settings home (docs/guardrails.md).")
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -1144,7 +1147,7 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
     plain = guard_tiers.plain_command(command)
     items = findings(plain if plain is not None else command, cwd)
-    ask = lambda f: ("ask", f.rule, f.words, f"brainrc guard: {f.reason}. Confirm this is approved.")  # noqa: E731
+    ask = lambda f: ("ask", f.rule, f.words, f"brainrc guard: {f.reason}. Confirm this is approved.{ALLOW_HINT if f.tier == TIER2 else ''}")  # noqa: E731
     hard = [f for f in items if f.tier == HARD]
     if hard:  # an approval's own prompt names it, whatever else matched
         return ask(next((f for f in hard if f.rule == "gate-approve"), hard[0]))
@@ -1489,7 +1492,7 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path,
         pack, reason, words = allowed
         return "allow", f"allow:{pack}", words, f"brainrc guard: allowed by the {pack} rules ({reason})."
     if why:
-        return "ask", rule, tool_name, f"brainrc guard: {why}. Confirm this is approved."
+        return "ask", rule, tool_name, f"brainrc guard: {why}. Confirm this is approved.{ALLOW_HINT}"
     if read_only and not strict:
         return "allow", "mcp-read-only", tool_name, \
             f"brainrc guard: MCP tool {tool_name.split('__')[-1]} is read-only by its pinned annotations, allowed."

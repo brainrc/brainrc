@@ -6,8 +6,9 @@ The Copilot CLI sends {"toolName", "toolArgs", "cwd", ...}; toolArgs is the call
 JSON string (an object is read too). Shell is bash or powershell with a `command`; view reads a
 `path`; create writes `file_text` and edit, str_replace_editor write `new_str` to a `path`. A
 reply of {"permissionDecision": "deny"} blocks the call; Copilot acts on no "ask", so an ask denies
-here and the agent is told to ask the user to run it themselves. No objection prints nothing,
-which leaves Copilot's own permission prompts in charge. Anything this hook can't handle is allowed.
+here and the agent is told to ask the user to run it themselves. A guard's allow (a tier 1 step,
+or an allow rule) replies allow; no opinion prints nothing, which leaves Copilot's own permission
+prompts in charge. Anything this hook can't handle is allowed.
 The deny reply and the tool names come from Copilot's hooks reference and are untested against a
 live Copilot CLI.
 """
@@ -62,8 +63,10 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
-    found = guard_bridge.decide(claude_calls(payload), cwd)
-    if found:
+    found = guard_bridge.verdict(claude_calls(payload), cwd)
+    if found and found[0] == "allow":
+        json.dump({"permissionDecision": "allow", "permissionDecisionReason": found[1]}, sys.stdout)
+    elif found:
         json.dump({"permissionDecision": "deny",
                    "permissionDecisionReason": guard_bridge.blocked(*found, "Copilot")}, sys.stdout)
     return 0

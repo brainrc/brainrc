@@ -17,6 +17,11 @@ Packs add rules of their own as [[guard.deny]] and [[guard.ask]] in pack.toml (#
 apply` renders them, each with its pack's [scope], into $BRAINRC_HOME/guard-rules.json, and this
 hook matches them against every command it unwraps and every MCP tool name. A deny from a pack
 wins over any ask; a rule whose scope doesn't match where the command runs is skipped.
+
+Each finding has a tier (guard_tiers.py, E34): a hard stop always asks; tier 2 asks unless a pack's
+or guard.local.toml's [[guard.allow]] covers it; tier 1 (your own branch pushed to origin, a draft
+PR) runs with no prompt in balanced mode. The hook says "allow" only when every simple command in
+the call is covered or harmless; otherwise it asks, or leaves the call to the tool's own prompts.
 """
 from __future__ import annotations
 
@@ -28,6 +33,11 @@ import shlex
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits beside this hook
+import guard_common  # noqa: E402
+import guard_tiers  # noqa: E402
+from guard_tiers import HARD, TIER1  # noqa: E402
+
 # Up to the end of the current simple command (don't match across ; && || |).
 SAME_CMD = r"[^|;&\n]*"
 # Verb not glued to a flag, value, or path (so `plan -destroy` and `-out=apply.tfplan` aren't verbs).
@@ -36,35 +46,44 @@ VERB_END = r"(?![\w.=/-])"
 # git with optional global options before the subcommand: `git -C dir push`, `git -c k=v push`.
 GIT = r"\bgit(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*\s+"
 
-RULES: list[tuple[str, str]] = [
+# (rule id, pattern, reason). `brainrc guard stats` counts decisions by rule id.
+RULES: list[tuple[str, str, str]] = [
     # git / GitHub
-    (GIT + r"push\b", "git push publishes commits"),
-    (GIT + r"reset\s+--hard\b", "git reset --hard discards local work"),
-    (GIT + r"clean\s+-\w*f", "git clean -f deletes untracked files"),
-    (GIT + r"branch\s+-D\b", "git branch -D force-deletes a branch"),
-    (r"\bgh\s+pr\s+(create|merge|close|reopen|comment|edit|review|ready)\b", "changes a pull request"),
-    (r"\bgh\s+issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)\b", "changes an issue"),
-    (r"\bgh\s+release\s+(create|delete|edit|upload)\b", "changes a release"),
-    (r"\bgh\s+repo\s+(create|delete|edit|rename|archive)\b", "changes a repository"),
-    (r"\bgh\s+(secret|variable)\s+(set|delete)\b", "changes repository secrets or variables"),
-    (r"\bgh\s+workflow\s+(run|enable|disable)\b", "triggers or changes CI workflows"),
+    ("git-push", GIT + r"push\b", "git push publishes commits"),
+    ("git-reset-hard", GIT + r"reset\s+--hard\b", "git reset --hard discards local work"),
+    ("git-clean", GIT + r"clean\s+-\w*f", "git clean -f deletes untracked files"),
+    ("git-branch-delete", GIT + r"branch\s+-D\b", "git branch -D force-deletes a branch"),
+    # Options may come before the subcommand: `gh pr -R acme/app merge 1`.
+    ("gh-pr", r"\bgh\s+pr(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+"
+     r"(create|merge|close|reopen|comment|edit|review|ready|lock|unlock|update-branch)\b", "changes a pull request"),
+    ("gh-issue", r"\bgh\s+issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)\b", "changes an issue"),
+    ("gh-release", r"\bgh\s+release\s+(create|delete|edit|upload)\b", "changes a release"),
+    ("gh-repo", r"\bgh\s+repo\s+(create|delete|edit|rename|archive)\b", "changes a repository"),
+    ("gh-secret", r"\bgh\s+(secret|variable)\s+(set|delete)\b", "changes repository secrets or variables"),
+    ("gh-workflow", r"\bgh\s+workflow\s+(run|enable|disable)\b", "triggers or changes CI workflows"),
     # publishing
-    (r"\b(npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bdocker\s+(push|login)\b",
+    ("publish", r"\b(npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bdocker\s+(push|login)\b",
      "publishes a package or image"),
     # Terraform family
-    (rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}{VERB}(apply|destroy|import|force-unlock|taint|untaint){VERB_END}",
+    ("terraform-apply",
+     rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}{VERB}(apply|destroy|import|force-unlock|taint|untaint){VERB_END}",
      "changes infrastructure or Terraform state"),
-    (rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bstate\s+(rm|mv|push|replace-provider)\b", "edits Terraform state"),
-    (rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bworkspace\s+delete\b", "deletes a Terraform workspace"),
+    ("terraform-state", rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bstate\s+(rm|mv|push|replace-provider)\b",
+     "edits Terraform state"),
+    ("terraform-workspace", rf"\b(terraform|tofu|terragrunt)\b{SAME_CMD}\bworkspace\s+delete\b",
+     "deletes a Terraform workspace"),
     # GitOps controllers
-    (r"\bargocd\s+app\s+(sync|delete|rollback|set|terminate-op|patch|create|edit)\b", "changes an Argo CD application"),
-    (r"\bargocd\s+(cluster|repo|proj|account)\s+(add|rm|delete|create|set|update)\b", "changes Argo CD configuration"),
-    (r"\bflux\s+(reconcile|suspend|resume|delete|create|bootstrap|install|uninstall)\b", "changes Flux state"),
+    ("argocd-app", r"\bargocd\s+app\s+(sync|delete|rollback|set|terminate-op|patch|create|edit)\b",
+     "changes an Argo CD application"),
+    ("argocd-config", r"\bargocd\s+(cluster|repo|proj|account)\s+(add|rm|delete|create|set|update)\b",
+     "changes Argo CD configuration"),
+    ("flux", r"\bflux\s+(reconcile|suspend|resume|delete|create|bootstrap|install|uninstall)\b", "changes Flux state"),
     # AWS: reading secret values into context
-    (r"\baws\b" + SAME_CMD + r"\bsecretsmanager\s+get-secret-value\b", "reveals secret values"),
-    (r"\baws\b" + SAME_CMD + r"\bssm\s+get-parameters?\b" + SAME_CMD + r"--with-decryption", "reveals secret values"),
+    ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bsecretsmanager\s+get-secret-value\b", "reveals secret values"),
+    ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bssm\s+get-parameters?\b" + SAME_CMD + r"--with-decryption",
+     "reveals secret values"),
     # hosts (Proxmox and Talos rules: examples/pack-homelab)
-    (r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
+    ("host-power", r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
 ]
 
 KUBECTL_MUTATING = {
@@ -102,6 +121,144 @@ MCP_WRITE_WORDS = {
     "publish", "transition", "fork", "schedule", "upload", "write", "set", "assign", "close",
     "reopen", "approve", "archive", "rename", "move", "cancel", "trigger", "invite", "reply",
 }
+# A tool name with one of these words merges, deletes, publishes, reviews or reaches people: no
+# allow covers it. A plural counts too (add_comments, create_replies).
+MCP_HARD_WORDS = {"merge", "delete", "remove", "destroy", "drop", "purge", "publish", "release", "send",
+                  "post", "push", "approve", "transfer", "deploy", "reply", "forward", "comment", "invite",
+                  "share", "review", "message", "dm", "email", "notify", "notification", "mention", "tweet",
+                  "broadcast", "announce", "announcement", "react", "reaction", "respond", "response", "call",
+                  "sms", "escalate", "mail", "meeting"}
+# Hard words that are only ever verbs: a read word before one doesn't make the tool a read
+# (search_send_results sends).
+# Words used as nouns too (get_deploy_status, list_drop_zones) stay out.
+MCP_HARD_VERBS = {"send", "delete", "remove", "destroy", "publish", "approve", "forward", "notify",
+                  "broadcast", "announce", "respond", "dm", "escalate"}
+# A tool that names one of these before any other hard word only reads (get_release, list_comments),
+# until a word like "and" starts another step (fetch_and_delete_records).
+MCP_READ_WORDS = {"get", "list", "search", "read", "fetch", "view", "query", "describe", "find", "show"}
+MCP_STEP_WORDS = {"and", "then", "or", "plus"}
+# A whole-server allow (mcp__acme__*) covers a tool only when it starts with one of these and no
+# word anywhere in its name can change anything, even as a noun (get_update, list_set_flags): name
+# those tools in their own allow. query is left out: it can run any SQL.
+MCP_SERVER_READ_WORDS = MCP_READ_WORDS - {"query"}
+MCP_CHANGE_WORDS = MCP_WRITE_WORDS | MCP_HARD_VERBS | {
+    "replace", "insert", "upsert", "patch", "modify", "execute", "exec", "apply", "save", "clear", "reset",
+    "toggle", "enable", "disable", "grant", "revoke", "kill", "restart", "install", "uninstall", "revert",
+    "rollback", "reschedule", "submit", "unlock", "upgrade", "migrate", "sync", "run", "rerun", "start",
+    "stop", "import", "export", "subscribe", "unsubscribe", "pay", "mark", "lock", "pin", "unpin", "unstar",
+    "follow", "unfollow", "like", "unlike", "vote", "claim", "dismiss", "resolve", "refresh", "rotate",
+    "terminate", "suspend", "resume", "pause", "unpause", "retry", "dispatch", "invoke", "purchase", "buy",
+    "accept", "decline", "reject", "confirm", "unblock", "ban", "mute", "unmute", "snooze", "allow", "deny",
+    "enroll", "register", "unregister", "activate", "deactivate", "restore", "recover", "scale", "provision",
+    "spawn", "clone", "checkout", "rebase", "reboot", "shutdown", "halt", "rollout", "promote", "demote",
+    "increment", "decrement", "append", "attach", "detach", "mount", "unmount", "connect", "disconnect",
+    "join", "kick", "unschedule", "reopen", "unarchive", "transfer", "refund", "void", "redeem", "hide",
+    "unhide", "renew", "flush", "wipe", "erase", "truncate", "reindex", "vacuum", "authorize"}
+# A call whose input names an HTTP method other than these writes, whatever the tool is called
+# (fetch_url with method POST): a whole-server allow never covers it.
+MCP_SAFE_METHODS = {"get", "head", "options"}
+# Argument names that carry people a call reaches (attendees, requiredAttendees, guest_emails,
+# participants), anywhere in a call's input, and the ones that say whether they're told.
+MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|people|^(to|cc|bcc|emails?)$", re.I)
+MCP_NOTIFY_KEY = re.compile(r"notif|send_?updates|send_?invit|send_?email", re.I)
+MCP_QUIET = {"none", "false", "0", "no", "off", "never"}
+# Changing an event mails its guests unless the call says not to; a booking or appointment
+# reaches its people even when it's made.
+MCP_BOOKING_WORDS = {"booking", "appointment", "reschedule", "invitation"}
+# SQL in a call's input counts as a read only when every statement is a plain read: it starts with
+# SELECT, SHOW, DESCRIBE, DESC, VALUES, EXPLAIN (not ANALYZE) or WITH, and no word or function in
+# it can write. Arguments named like sql or statement always hold SQL; ones named like query,
+# command, script or input do on a database tool, or when they start with a write.
+MCP_SQL_KEY = re.compile(r"sql|statement|stmt|quer(y|ies)|command|script|^q$|^input$|^code$", re.I)
+MCP_SQL_ONLY_KEY = re.compile(r"sql|statement|stmt", re.I)
+MCP_DB_WORDS = {"sql", "query", "queries", "db", "database", "databases", "statement", "statements", "table",
+                "tables", "postgres", "postgresql", "pg", "mysql", "mariadb", "sqlite", "mssql", "oracle",
+                "duckdb", "clickhouse", "snowflake", "bigquery", "redshift", "supabase", "neon", "turso",
+                "cockroach", "athena", "trino", "presto", "warehouse", "dbt", "prisma"}
+SQL_START = {"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "DROP", "CREATE",
+             "ALTER", "TRUNCATE", "GRANT", "REVOKE", "COPY", "CALL", "EXEC", "EXECUTE", "DO", "SET", "RESET",
+             "LOCK", "UNLOCK", "ATTACH", "DETACH", "PRAGMA", "VACUUM", "ANALYZE", "ANALYSE", "EXPLAIN", "SHOW",
+             "DESCRIBE", "DESC", "RENAME", "LOAD", "COMMENT", "BEGIN", "START", "COMMIT", "ROLLBACK",
+             "SAVEPOINT", "RELEASE", "USE", "VALUES", "TABLE", "REFRESH", "REINDEX", "CLUSTER", "DECLARE",
+             "PREPARE", "DEALLOCATE", "LISTEN", "NOTIFY", "UNLISTEN", "IMPORT", "HANDLER", "OPTIMIZE", "REPAIR",
+             "FLUSH", "KILL", "SHUTDOWN", "INSTALL", "UNINSTALL", "DISCARD", "CHECKPOINT", "ABORT", "REASSIGN",
+             "UNDROP", "PUT", "REMOVE", "UNLOAD", "BACKUP", "RESTORE", "DBCC", "BULK", "SECURITY", "PURGE"}
+SQL_READ_START = {"SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "VALUES", "EXPLAIN"}
+# Words that make a statement that starts as a read write something (WITH d AS (DELETE ...),
+# SELECT ... INTO, EXPLAIN ANALYZE runs the statement).
+SQL_WRITE_WORDS = {"INTO", "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "DROP", "ALTER", "CREATE",
+                   "TRUNCATE", "GRANT", "REVOKE", "EXEC", "EXECUTE", "ANALYZE", "ANALYSE", "CALL", "COPY"}
+# Built-in functions that write, reach another server or run SQL handed to them. A function the
+# database defines itself can write too, which this can't see.
+SQL_WRITE_FUNCS = re.compile(
+    r"^(dblink\w*|lo_\w+|set_config|nextval|setval|load_file|load_extension|readfile|writefile|edit|"
+    r"sys_\w+|xp_\w+|sp_\w+|query_to_xml\w*|cursor_to_xml\w*|\w*exec\w*|\w*write\w*|\w*import\w*|"
+    r"\w*export\w*|pg_(terminate|cancel|reload|rotate|switch|create|drop|read|ls|stat_reset|file|promote|"
+    r"logical|replication|advisory|try_advisory|backup|start|stop|import|export|copy|set|log)\w*)$", re.I)
+SQL_WRITE_TEXT = re.compile(r"\b(DELETE\s+FROM|INSERT\s+(\w+\s+)?INTO|UPDATE\s+\S+.*\bSET\b|DROP\s+\w+|"
+                            r"TRUNCATE\s+\w+|ALTER\s+\w+\s+\w+)", re.I | re.S)
+
+
+def _sql_strip(text: str) -> str | None:
+    """SQL with its comments, strings and quoted names blanked out, or None when it holds a part
+    that runs as SQL anyway (MySQL's /*! ... */) or a dollar-quoted body (DO $$ ... $$)."""
+    if "/*!" in text or re.search(r"\$\w*\$", text):
+        return None
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if text.startswith("--", i) or c == "#":
+            i = text.find("\n", i)
+            i = len(text) if i < 0 else i
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = len(text) if j < 0 else j + 2
+            out.append(" ")
+        elif c in "'\"`[":
+            close = "]" if c == "[" else c
+            j = i + 1
+            while j < len(text):
+                if text[j] == close and text[j + 1:j + 2] == close and close != "]":
+                    j += 2
+                elif text[j] == "\\" and c == "'":
+                    j += 2
+                elif text[j] == close:
+                    break
+                else:
+                    j += 1
+            out.append(" x ")
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def sql_read(text: str) -> bool:
+    """Every statement in this SQL only reads."""
+    stripped = _sql_strip(text)
+    if stripped is None:
+        return False
+    statements = [st for st in stripped.split(";") if st.strip()]
+    for st in statements:
+        words = re.findall(r"[A-Za-z_][\w$]*", st)
+        if not words or words[0].upper() not in SQL_READ_START:
+            return False
+        if {w.upper() for w in words} & SQL_WRITE_WORDS or re.search(r"\bFOR\s+(NO\s+KEY\s+)?(UPDATE|SHARE|KEY\s+SHARE)\b", st, re.I):
+            return False
+        if any(SQL_WRITE_FUNCS.match(f) for f in re.findall(r"([A-Za-z_][\w$.]*)\s*\(", st)
+               for f in [f.rsplit(".", 1)[-1]]):
+            return False
+    return bool(statements)
+
+
+def _sql_start(text: str) -> bool:
+    """Text that starts, after comments and brackets, with a word that starts a SQL statement."""
+    head = re.sub(r"^(\s|\(|--[^\n]*\n?|/\*.*?\*/)+", "", text, flags=re.S)
+    word = re.match(r"[A-Za-z_]+", head)
+    return bool(word) and word.group(0).upper() in SQL_START or head.startswith("/*!")
+
+
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -204,7 +361,8 @@ def _gh_api_write(seg: list[str], i: int) -> bool:
     return False
 
 
-def _aws_write(seg: list[str], i: int) -> bool:
+def _aws_words(seg: list[str], i: int) -> list[str]:
+    """The service and operation of `aws ...`, past global options and their values."""
     words, skip = [], False
     for tok in seg[i + 1:]:
         if skip:
@@ -216,6 +374,11 @@ def _aws_write(seg: list[str], i: int) -> bool:
         words.append(tok)
         if len(words) == 2:
             break
+    return words
+
+
+def _aws_write(seg: list[str], i: int) -> bool:
+    words = _aws_words(seg, i)
     if len(words) < 2:
         return False
     service, op = words
@@ -224,45 +387,55 @@ def _aws_write(seg: list[str], i: int) -> bool:
     return bool(AWS_WRITE_VERB.match(op))
 
 
-def _segment_reason(seg: list[str], raw: str) -> str | None:
+def _segment_reason(seg: list[str], raw: str) -> tuple[str, str, str] | None:
+    """(rule id, reason, the words matched) for the first risky command in a simple command."""
     for i, tok in enumerate(seg):
         prog = _prog(tok)
         dry_run = _dry_run(seg)
         if prog == "rm" and _rm_recursive_force(seg, i):
-            return "rm -rf deletes files recursively"
+            return "rm-rf", "rm -rf deletes files recursively", "rm -rf"
         if prog == "gh" and seg[i + 1:i + 2] == ["api"] and _gh_api_write(seg, i):
-            return "gh api call that writes to GitHub"
+            return "gh-api-write", "gh api call that writes to GitHub", "gh api"
         if prog == "kubectl" and not dry_run:
             sub, rest = _subcommand(seg, i + 1, KUBECTL_MUTATING | KUBECTL_READ)
             if sub in KUBECTL_MUTATING or (sub == "rollout" and rest[:1] and rest[0] in KUBECTL_ROLLOUT_MUTATING):
-                return f"kubectl {sub} changes cluster state"
+                return "kubectl-write", f"kubectl {sub} changes cluster state", f"kubectl {sub}"
         if prog == "helm" and not dry_run:
             sub, _ = _subcommand(seg, i + 1, HELM_MUTATING | HELM_READ)
             if sub in HELM_MUTATING:
-                return f"helm {sub} changes a release"
+                return "helm-write", f"helm {sub} changes a release", f"helm {sub}"
         if prog == "aws" and _aws_write(seg, i):
-            return "AWS CLI call that changes resources"
+            return "aws-write", "AWS CLI call that changes resources", "aws " + " ".join(_aws_words(seg, i))
         if prog in MIGRATION_TOOLS and set(_words(seg, i + 1)) & MIGRATION_VERBS and not LOCAL_DB.search(raw):
-            return "runs database migrations against a non-local database"
+            verbs = [w for w in _words(seg, i + 1) if w in MIGRATION_VERBS][:1]
+            return "db-migration", "runs database migrations against a non-local database", " ".join([prog, *verbs])
         if prog == "psql" and SQL_WRITE.search(raw) and not LOCAL_DB.search(raw):
-            return "SQL that changes data or schema on a non-local database"
+            return "sql-write", "SQL that changes data or schema on a non-local database", \
+                "psql " + SQL_WRITE.search(raw).group(0).upper()
     return None
 
 
 def reason_for(command: str, depth: int = 0) -> str | None:
-    for pattern, reason in RULES:
-        if re.search(pattern, command):
-            return reason
+    """Why the guard asks about command, or None."""
+    found = rule_for(command, depth)
+    return found[1] if found else None
+
+
+def rule_for(command: str, depth: int = 0) -> tuple[str, str, str] | None:
+    """(rule id, reason, the words matched) for the first core rule command trips, or None."""
+    for rule_id, pattern, reason in RULES:
+        if (m := re.search(pattern, command)):
+            return rule_id, reason, m.group(0)
     segments = _segments(_tokens(command))
     for seg in segments:
-        reason = _segment_reason(seg, " ".join(seg))
-        if reason:
-            return reason
+        found = _segment_reason(seg, " ".join(seg))
+        if found:
+            return found
     if depth < MAX_DEPTH:
         for inner in _inner_commands(command, segments):
-            reason = reason_for(inner, depth + 1)
-            if reason:
-                return reason
+            found = rule_for(inner, depth + 1)
+            if found:
+                return found
     return None
 
 
@@ -303,61 +476,10 @@ WRAPPERS: dict[str, tuple[str, set[str]]] = {
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def settings_home() -> Path:
-    """brainrc's settings home: $BRAINRC_HOME, $XDG_CONFIG_HOME/brainrc (absolute), ~/.config/brainrc."""
-    if os.environ.get("BRAINRC_HOME"):
-        return Path(os.path.expandvars(os.path.expanduser(os.environ["BRAINRC_HOME"])))
-    xdg = os.environ.get("XDG_CONFIG_HOME", "")
-    return Path(xdg) / "brainrc" if os.path.isabs(xdg) else Path.home() / ".config" / "brainrc"
-
-
-def load_pack_rules() -> list[dict]:
-    """The rules `brainrc apply` rendered; [] when there are none or the file can't be read."""
-    try:
-        data = json.loads((settings_home() / "guard-rules.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    rules = data.get("rules") if isinstance(data, dict) else None
-    return [r for r in rules if isinstance(r, dict) and r.get("action") in ("deny", "ask")] \
-        if isinstance(rules, list) else []
-
-
-def normalize_remote(url: str) -> str:
-    url = url.strip()
-    m = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?([^/:]+)(?::\d+)?/?(.*)$", url)
-    if m:
-        host, path = m.groups()
-    elif (m := re.match(r"^(?:[^@/]+@)?([^/:]+):(.*)$", url)):
-        host, path = m.groups()
-    else:
-        return url.lower()
-    path = path.strip("/")
-    path = path[:-4] if path.endswith(".git") else path
-    return f"{host}/{path}".lower().rstrip("/")
-
-
-def _git_dir(start: Path) -> Path | None:
-    for d in (start, *start.parents):
-        dot = d / ".git"
-        if dot.is_dir():
-            return dot
-        if dot.is_file():
-            try:
-                text = dot.read_text(encoding="utf-8", errors="replace").strip()
-            except OSError:
-                return None
-            if text.startswith("gitdir:"):
-                g = Path(text[7:].strip())
-                return g if g.is_absolute() else d / g
-            return None
-    return None
-
-
-def _read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+settings_home = guard_common.settings_home
+normalize_remote = guard_common.normalize_remote
+_git_dir = guard_common.git_dir
+_read = guard_common.read
 
 
 def _scope_values(key: str, cwd: Path) -> list[str]:
@@ -473,13 +595,182 @@ def rule_matches(words: list[str], seg: list[str]) -> bool:
     return all(any(fnmatch.fnmatchcase(tok, w) for tok in rest) for w in words[1:])
 
 
-def _all_segments(command: str, depth: int = 0):
-    """Each simple command, then those hidden in sh -c, eval, $(...) and backticks, MAX_DEPTH deep."""
-    segments = _segments(_tokens(command))
-    yield from segments
-    if depth < MAX_DEPTH:
-        for inner in _inner_commands(command, segments):
-            yield from _all_segments(inner, depth + 1)
+# Programs that run a command, file or code handed to them, so an allow never covers them: what they
+# run isn't one the guard reads (`ssh host 'kubectl delete ns prod'`, `python3 -c ...`, `java -jar x`).
+RUNNERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "pwsh", "powershell", "cmd", "eval",
+           "exec", "xargs", "parallel", "watch", "ssh", "su", "sudo", "doas", "env", "nohup", "nice", "time",
+           "timeout", "command", "builtin", "script", "busybox", "osascript", "node", "nodejs", "deno",
+           "perl", "ruby", "php", "lua", "rscript", "r", "npx", "pnpx", "bunx", "uvx", "pipx", "tsx", "ts-node",
+           "ts-node-esm", "esno", "vite-node", "babel-node", "coffee", "java", "javaw", "jshell", "jbang",
+           "kotlin", "groovy", "scala", "scala-cli", "julia", "elixir", "iex", "erl", "escript", "guile",
+           "racket", "tclsh", "expect", "awk", "gawk", "mawk", "nawk", "nix-shell", "dotnet-script"}
+INTERPRETER = re.compile(r"^(python|pypy)[\d.]*$|^(perl|ruby|php|lua)[\d.]*$")
+# Programs that run named targets: an allow for one target covers only options after it, never
+# another target (`make test` doesn't cover `make test deploy`).
+TARGET_RUNNERS = {"make", "gmake", "just", "rake", "task", "npm", "pnpm", "yarn", "bun", "invoke", "nox", "tox",
+                  "uv", "poetry", "pdm", "hatch", "go", "cargo", "pipenv", "conda", "mamba", "micromamba", "rye",
+                  "pixi", "bundle", "mise", "nix", "dotnet", "pip", "pip3", "gem", "composer", "brew"}
+# Words that make a program fetch and run any package or command (`npm exec`, `pnpm dlx`, `uv tool
+# run`, `npm init <pkg>`, `docker exec`): an allow never covers them, wherever they stand
+# (`pnpm --filter web exec`, `yarn workspace web dlx`). create and init do so only with a word after.
+RUNNER_EXEC = {"npm": {"exec", "x", "create", "init"}, "pnpm": {"exec", "dlx", "create", "init"},
+               "yarn": {"exec", "dlx", "create", "init", "node"}, "bun": {"x", "create", "init"},
+               "uv": {"tool"}, "go": {"tool"}, "mise": {"exec", "x"}, "dotnet": {"exec", "tool"},
+               "nix": {"shell", "develop"}, "docker": {"exec"}, "podman": {"exec"}}
+EXEC_WITH_WORD = {"create", "init"}
+# Words after which the next word names the file, package, image or program to run (`uv run x.py`,
+# `go run /tmp/x`, `bundle exec rspec`, `docker run img`); bun also runs a file named first
+# (`bun x.ts`). An allow names that word literally, never a program that runs whatever it's given,
+# and every option before it must be one brainrc knows takes no value (`uv run --python 3.12 x`).
+RUN_WORDS = {"uv": {"run"}, "go": {"run"}, "poetry": {"run"}, "pdm": {"run"}, "hatch": {"run"}, "bun": {"run"},
+             "pipenv": {"run"}, "conda": {"run"}, "mamba": {"run"}, "micromamba": {"run"}, "rye": {"run"},
+             "pixi": {"run", "exec"}, "bundle": {"exec"}, "nix": {"run"}, "dotnet": {"run"},
+             "docker": {"run"}, "podman": {"run"}}
+# Words after which the next words name packages to install, whose install scripts run as you
+# (`npm install <pkg>`, `pip install <pkg>`): an allow names those packages, never a glob or nothing.
+INSTALL_WORDS = {"npm": {"install", "i", "add", "isntall"}, "pnpm": {"add", "install", "i"}, "yarn": {"add"},
+                 "bun": {"add", "install", "i"}, "pip": {"install", "download"}, "pip3": {"install", "download"},
+                 "uv": {"add", "install"}, "cargo": {"install", "add"}, "go": {"install", "get"},
+                 "gem": {"install"}, "poetry": {"add"}, "pdm": {"add"}, "pipenv": {"install"}, "rye": {"add"},
+                 "conda": {"install"}, "mamba": {"install"}, "micromamba": {"install"}, "pixi": {"add"},
+                 "brew": {"install"}, "composer": {"require"}, "dotnet": {"add"}}
+# Options that point a command at another repository, cluster or account than where it runs, so an
+# allow's scope can't vouch for it.
+ELSEWHERE = {"-R", "--repo", "--context", "--kube-context", "--kubeconfig", "--cluster", "--profile",
+             "--git-dir", "--work-tree", "--server", "--hostname"}
+
+
+# The options a target runner may take after an allow's words: they change output or speed, never
+# which file, folder, shell or code it runs. Any other option needs the allow to name it.
+RUNNER_SAFE = {
+    "make": {"-k", "--keep-going", "-s", "--silent", "--quiet", "-n", "--dry-run", "--just-print", "-B",
+             "--always-make", "-w", "--print-directory", "--no-print-directory", "-j", "--jobs"},
+    "just": {"-q", "--quiet", "-n", "--dry-run", "-v", "--verbose"},
+    "rake": {"-q", "--quiet", "-s", "--silent", "-t", "--trace", "-n", "--dry-run"},
+    "task": {"-s", "--silent", "-v", "--verbose", "-p", "--parallel"},
+    "npm": {"-s", "--silent", "-q", "--quiet", "--if-present", "--loglevel"},
+    "pnpm": {"-s", "--silent", "--if-present"},
+    "yarn": {"-s", "--silent"},
+    "bun": {"--silent"},
+    "invoke": {"-e", "--echo"},
+    "nox": {"-r", "-R", "--reuse-existing-virtualenvs", "--no-install"},
+    "tox": {"-q", "-v", "-r", "--recreate"},
+    "uv": {"-q", "--quiet", "--frozen", "--locked", "--offline", "--no-sync"},
+    "poetry": {"-q", "--quiet"},
+    "pdm": {"-q", "--quiet"},
+    "hatch": {"-q", "--quiet"},
+    "go": {"-v", "-race", "-short", "-count", "-run", "-timeout", "-cover", "-failfast"},
+    "cargo": {"-q", "--quiet", "-v", "--verbose", "--release", "--locked", "--frozen", "--offline", "-j",
+              "--jobs", "--workspace", "--all-features", "--no-fail-fast"},
+}
+RUNNER_SAFE["gmake"] = RUNNER_SAFE["make"]
+
+
+def runner_option_safe(prog: str, tok: str) -> bool:
+    """An option after a target runner's words that can't point it at other files or code."""
+    safe = RUNNER_SAFE.get(prog, set())
+    if tok.split("=", 1)[0] in safe:
+        return True
+    if tok.startswith("--") or prog == "go":
+        return False
+    if prog in ("make", "gmake") and re.fullmatch(r"-j\d*", tok):
+        return True
+    return len(tok) > 1 and all(f"-{c}" in safe for c in tok[1:])  # -ks bundles safe letters
+
+
+def _glob(word: str) -> bool:
+    return bool(set(word) & set("*?["))
+
+
+# Safe options that take a value as the next word: the run-slot scan can't tell that value from
+# what runs, so it treats them as unknown there.
+RUNNER_SAFE_VALUE = {"-count", "-run", "-timeout", "--loglevel", "-j", "--jobs"}
+
+
+def hole(words: list[str], open_at: set[int], tail_open: bool = False) -> tuple[str, int] | None:
+    """Why these words leave open what a program runs or installs, as (kind, index), or None.
+    Word i is open when i is in open_at (a glob, or a word past an allow's own); tail_open means any
+    word may follow the last one. Kinds: exec (a word that runs any package or command), option (an
+    option before what runs that brainrc can't classify), slot (what runs is open, or a program
+    that runs anything), install (packages to install left open)."""
+    if not words:
+        return None
+    prog = _prog(words[0]).lower().removesuffix(".exe")
+    pos = [i for i in range(1, len(words)) if not words[i].startswith("-")]
+    for n, i in enumerate(pos):
+        if words[i] in RUNNER_EXEC.get(prog, ()) and (
+                words[i] not in EXEC_WITH_WORD or n + 1 < len(pos) or tail_open):
+            return "exec", i
+    run_at = next((i for i in pos if words[i] in RUN_WORDS.get(prog, ())), None)
+    if run_at is not None or (prog == "bun" and pos):
+        scan_to = run_at if run_at is not None else pos[0]
+        slot = run_at + 1 if run_at is not None else pos[0]
+        for i in range(1, scan_to):
+            if words[i].startswith("-") and not _safe_flag(prog, words[i]):
+                return "option", i
+        while slot < len(words) and words[slot].startswith("-"):
+            if words[slot] == "--":
+                slot += 1
+                break
+            if not _safe_flag(prog, words[slot]):
+                return "option", slot
+            slot += 1
+        if slot >= len(words):
+            if tail_open:
+                return "slot", slot
+        elif slot in open_at or _glob(words[slot]) or _runs_anything(words[slot]):
+            return "slot", slot
+    for n, i in enumerate(pos):
+        if words[i] in INSTALL_WORDS.get(prog, ()):
+            later = [j for j in pos[n + 1:] if words[j] not in INSTALL_WORDS.get(prog, ())]
+            if any(j in open_at or _glob(words[j]) for j in later) or tail_open:
+                return "install", i
+            break
+    return None
+
+
+def _safe_flag(prog: str, tok: str) -> bool:
+    """An option before what runs that takes no value and can't change what runs."""
+    return runner_option_safe(prog, tok) and ("=" in tok or tok not in RUNNER_SAFE_VALUE)
+
+
+def _runs_anything(word: str) -> bool:
+    """A word naming a program that runs what it's handed, or runs packages or targets itself."""
+    name = _prog(word).lower().removesuffix(".exe")
+    return runner(name) or name in TARGET_RUNNERS or name in RUN_WORDS or name in RUNNER_EXEC
+
+
+def runner(prog: str) -> bool:
+    name = prog.lower().removesuffix(".exe")
+    return name in RUNNERS or bool(INTERPRETER.match(name))
+
+
+def allow_matches(words: list[str], seg: list[str]) -> bool:
+    """An allow's words against a simple command run as written: word n of the rule (a glob) matches
+    word n of the command, so the rule is a prefix of it. The program is matched by name and is
+    never one that runs a command handed to it; after a target runner's words only options follow."""
+    if not seg or not words or len(seg) < len(words) or runner(_prog(seg[0])):
+        return False
+    if not fnmatch.fnmatchcase(_prog(seg[0]), _prog(words[0])):
+        return False
+    if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
+        return False
+    prog = _prog(seg[0])
+    if hole(seg, {i for i in range(len(seg)) if i >= len(words) or _glob(words[i])}):
+        return False  # `uv run *` doesn't cover `uv run /tmp/x.py`; nothing covers `uv run bash`
+    if prog in TARGET_RUNNERS:
+        # Words the allow spells out are its own choice; a glob word and every word after the
+        # allow's must be a safe option (`npm run test --node-options=...` runs other code).
+        # A glob word never covers an option or a variable (`make test-*` and `test---eval=x`).
+        globbed = [t for t, w in zip(seg[1:], words[1:]) if set(w) & set("*?[") and (t.startswith("-") or "=" in t)]
+        return all(t.startswith("-") and runner_option_safe(prog, t) for t in seg[len(words):]) \
+            and all(t.startswith("-") and runner_option_safe(prog, t) for t in globbed)
+    return True
+
+
+def elsewhere(seg: list[str]) -> bool:
+    """The command names another repository, cluster or account with an option (-R acme/x, --context=prod)."""
+    return any(t.split("=", 1)[0] in ELSEWHERE or (t.startswith("-R") and not t.startswith("--")) for t in seg[1:])
 
 
 def tool_matches(tool_name: str, glob: str) -> bool:
@@ -491,21 +782,380 @@ def tool_matches(tool_name: str, glob: str) -> bool:
 
 
 def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
-    """{"deny": (pack, reason), "ask": (pack, reason)} for the first rule of each kind that matches
-    this call where it runs; {} when none does."""
-    if tool_name == "Bash":
-        segments = list(_all_segments(command))
-        hits = [r for r in rules if isinstance(r.get("match"), list) and r["match"]
-                and any(rule_matches([str(w) for w in r["match"]], seg) for seg in segments)]
-    else:
-        hits = [r for r in rules if isinstance(r.get("tool"), str) and tool_matches(tool_name, r["tool"])]
-    found, cache = {}, {}
+    """{"deny": (pack, reason, words), "ask": ...} for the first rule of each kind that matches this
+    call where it runs, words being the rule's own (its match or tool); {} when none does. A command
+    rule's scope is checked where each matching simple command runs (after its cd), and a deny or
+    ask applies wherever the guard can't follow."""
     where = Path(os.path.abspath(str(cwd))) if cwd else Path.cwd()
-    for rule in hits:
+    if tool_name == "Bash":
+        found_places = []
+        for segments, wheres in _placed_segments(command, where):
+            found_places += list(zip(segments, wheres))
+        hits = [(r, [w for seg, w in found_places if rule_matches([str(x) for x in r["match"]], seg)])
+                for r in rules if isinstance(r.get("match"), list) and r["match"]]
+        hits = [(r, places) for r, places in hits if places]
+    else:
+        hits = [(r, [where]) for r in rules if isinstance(r.get("tool"), str) and tool_matches(tool_name, r["tool"])]
+    found, cache = {}, {}
+    for rule, places in hits:
         action = rule["action"]
-        if action not in found and scope_applies(rule.get("scope"), where, cache):
-            found[action] = (str(rule.get("pack", "a")), str(rule.get("reason", "a pack guard rule")))
+        if action in found:
+            continue
+        if any(p is None or scope_applies(rule.get("scope"), p, cache) for p in places):
+            words = " ".join(map(str, rule["match"])) if isinstance(rule.get("match"), list) else str(rule.get("tool"))
+            found[action] = (str(rule.get("pack", "a")), str(rule.get("reason", "a pack guard rule")), words)
     return found
+
+
+def _placed_segments(command: str, cwd: Path, depth: int = 0):
+    """(simple commands, the folder each runs in) for command and those hidden in it; an inner
+    command (sh -c, $(...)) is placed where the hook runs, as the guard has always read it."""
+    segments = _segments(_tokens(command))
+    yield segments, (_wheres(command, segments, cwd) if depth == 0 else [cwd] * len(segments))
+    if depth < MAX_DEPTH:
+        for inner in _inner_commands(command, segments):
+            yield from _placed_segments(inner, cwd, depth + 1)
+
+
+# Commands that change nothing outside the working tree: a command made only of these, allowed or
+# tier 1 steps may run with no prompt (`cd repo && git add -A && git commit -m x && git push`).
+INERT = {"cd", "pushd", "popd", "pwd", "true", "echo", "printf", "sleep", "test"}
+# git subcommands that change nothing outside the checkout, each with the only options it may carry
+# (an option such as fetch --upload-pack or diff --output can run a program or write a file).
+INERT_GIT = {
+    "status": {"-s", "--short", "-b", "--branch", "--porcelain", "-sb"},
+    "add": {"-A", "--all", "-u", "--update", "-N", "--intent-to-add", "--"},
+    "commit": {"-m", "-a", "-am", "-q", "--quiet", "-s", "--signoff", "--no-edit", "--amend", "--allow-empty"},
+    "fetch": {"-q", "--quiet", "--prune", "-p", "--tags", "--all"},
+    "log": {"--oneline", "--stat", "--graph", "--decorate", "--format", "--pretty", "-n", "--max-count", "-p"},
+    "diff": {"--stat", "--cached", "--staged", "--name-only", "--name-status", "--quiet", "--exit-code",
+             "--check", "--"},
+    "show": {"--stat", "--name-only", "--oneline", "--format", "--pretty"},
+    "rev-parse": {"--abbrev-ref", "--show-toplevel", "--git-dir", "--verify", "--short", "--is-inside-work-tree"},
+}
+INERT_GIT_VALUE = {"-m", "-n", "--max-count"}  # options whose value is the next word
+
+
+class Finding:
+    """One risky step: its rule, why, the words matched, its tier and its simple command (None when
+    the guard can't tell which command it is in, which never counts as covered)."""
+    def __init__(self, rule: str, reason: str, words: str, tier: str, seg: list[str] | None,
+                 where: Path | None = None):
+        self.rule, self.reason, self.words, self.tier, self.seg = rule, reason, words, tier, seg
+        self.where = where  # the folder the command runs in; None when the guard can't follow it
+
+
+def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path | None) -> Finding:
+    run = _command_run(seg)
+    if rule_id in ("git-push", "gh-pr"):
+        if rule_id == "gh-pr":
+            level, why = guard_tiers.gh_pr(run)
+        elif cwd is None:
+            level, why = guard_tiers.TIER2, "git push after a cd the guard can't follow"
+        else:
+            level, why = guard_tiers.push(run, cwd)
+        if level == TIER1 and (run != seg or _inner_commands(" ".join(seg), [seg])):
+            level, why = guard_tiers.TIER2, why + ", run through another command"
+        return Finding(rule_id, f"{reason} ({why})", words, level, seg, cwd)
+    return Finding(rule_id, reason, words, guard_tiers.tier(rule_id), seg, cwd)
+
+
+def _wheres(command: str, segments: list[list[str]], cwd: Path) -> list[Path | None]:
+    """The directory each simple command runs in, following `cd dir` before it; None after a cd the
+    guard can't follow (no argument, `cd -`, a variable, pushd and popd, or one inside parentheses)."""
+    found, here = [], cwd
+    for seg in segments:
+        found.append(here)
+        if seg and _prog(seg[0]) in ("cd", "pushd", "popd"):
+            args = [a for a in seg[1:] if not a.startswith("-")]
+            plain = _prog(seg[0]) == "cd" and len(args) == 1 and "$" not in args[0] and not set("()") & set(command)
+            here = here / os.path.expanduser(args[0]) if plain and here is not None else None
+    return found
+
+
+def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
+    """Every risky step in command, each tied to its simple command. A core rule that matches the
+    command more often than its simple commands account for adds a hard stop, so nothing the
+    splitting missed is ever covered."""
+    found: list[Finding] = []
+    segments = _segments(_tokens(command))
+    wheres = _wheres(command, segments, cwd)
+    for rule_id, pattern, reason in RULES:
+        seen = 0
+        for seg, where in zip(segments, wheres):
+            for m in re.finditer(pattern, " ".join(seg)):
+                seen += 1
+                found.append(_classify(rule_id, reason, m.group(0), seg, where))
+        hits = list(re.finditer(pattern, command))
+        if len(hits) > seen:
+            found.append(Finding(rule_id, reason, hits[0].group(0), HARD, None))
+    for seg, where in zip(segments, wheres):
+        if (hit := _segment_reason(seg, " ".join(seg))):
+            found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg, where))
+    if depth < MAX_DEPTH:
+        for inner in _inner_commands(command, segments):
+            found += findings(inner, cwd, depth + 1)
+    return found
+
+
+def _plain(seg: list[str]) -> bool:
+    """A simple command run as written: no VAR=value, wrapper or inner shell."""
+    return bool(seg) and _command_run(seg) == seg and not _inner_commands(" ".join(seg), [seg])
+
+
+def _allowed_by(seg, allows: list[dict], where: Path | None, cache: dict) -> dict | None:
+    """The first allow that covers seg where it runs. A scoped allow needs the folder the command
+    runs in, and never covers a command pointed elsewhere (-R acme/other, --context prod)."""
+    if seg is None or not _plain(seg):
+        return None
+    for r in allows:
+        if not (isinstance(r.get("match"), list) and r["match"] and allow_matches([str(w) for w in r["match"]], seg)):
+            continue
+        if r.get("scope") is not None:
+            parsed = guard_tiers.git_args(seg)
+            here = where / parsed[1] if where is not None and parsed and parsed[1] else where
+            if here is None or elsewhere(seg) or not scope_applies(r.get("scope"), here, cache):
+                continue
+        return r
+    return None
+
+
+def _inert(seg: list[str]) -> bool:
+    if not _plain(seg):
+        return False
+    if _prog(seg[0]) in INERT:
+        return True
+    parsed = guard_tiers.git_args(seg)
+    if not (parsed and parsed[0] and parsed[2] and parsed[0][0] in INERT_GIT):
+        return False
+    args, allowed, skip = parsed[0], INERT_GIT[parsed[0][0]], False
+    for a in args[1:]:
+        if skip:
+            skip = False
+        elif a.startswith("-"):
+            name = a.split("=", 1)[0]
+            if not (name in allowed or (a[1:].isdigit() and parsed[0][0] == "log")):
+                return False
+            skip = name in INERT_GIT_VALUE and "=" not in a
+        elif parsed[0][0] == "fetch" and (":" in a or a.startswith((".", "/", "~")) or "$" in a):
+            return False  # a URL, a path or a refspec: fetch from or into somewhere else
+    return True
+
+
+def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str] | None:
+    """(decision, rule, words, message) for a shell command, or None for no opinion. Order: a pack's
+    deny, a hard stop, a pack's ask, a step no allow covers, then allow when every simple command
+    is allowed, tier 1 or inert."""
+    rules = conf["rules"]
+    found = pack_rule("Bash", command, rules, cwd) if rules else {}
+    if "deny" in found:
+        pack, reason, words = found["deny"]
+        return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
+    plain = guard_tiers.plain_command(command)
+    items = findings(plain if plain is not None else command, cwd)
+    ask = lambda f: ("ask", f.rule, f.words, f"brainrc guard: {f.reason}. Confirm this is approved.")  # noqa: E731
+    if (hard := next((f for f in items if f.tier == HARD), None)):
+        return ask(hard)
+    if "ask" in found:
+        pack, why, words = found["ask"]
+        return "ask", f"pack:{pack}", words, f"brainrc guard: {why} ({pack} pack). Confirm this is approved."
+    strict = conf["mode"] == "strict"
+    allows = [] if strict else [r for r in rules if r.get("action") == "allow"]
+    cache, credit = {}, None
+    for f in items:
+        if f.tier == TIER1 and not strict:
+            continue
+        if not (rule := _allowed_by(f.seg, allows, f.where, cache)):
+            return ask(f)
+        credit = credit or rule
+    if strict or plain is None:
+        return None
+    risky = [f.seg for f in items]
+    segments = _segments(_tokens(plain))
+    for seg, where in zip(segments, _wheres(plain, segments, Path(os.path.abspath(str(cwd))))):
+        rule = None if seg in risky or _inert(seg) else _allowed_by(seg, allows, where, cache)
+        if not (rule or seg in risky or _inert(seg)):
+            return None
+        credit = credit or rule
+    if credit:
+        pack = str(credit.get("pack", "a"))
+        return "allow", f"allow:{pack}", " ".join(map(str, credit["match"])), \
+            f"brainrc guard: allowed by the {pack} rules ({credit.get('reason', '')})."
+    if items:
+        f = items[0]
+        return "allow", f.rule, f.words, f"brainrc guard: {f.reason}, allowed ({conf['mode']} mode)."
+    return None
+
+
+def _stem_in(word: str, words: set[str]) -> str | None:
+    """The word of `words` a tool-name word is, plural or not (replies is reply)."""
+    for stem in (word, word.removesuffix("s"), word.removesuffix("es"),
+                 word[:-3] + "y" if word.endswith("ies") else ""):
+        if stem in words:
+            return stem
+    return None
+
+
+def _hard_word(word: str) -> str | None:
+    return _stem_in(word, MCP_HARD_WORDS)
+
+
+def _tool_words(tool_name: str) -> tuple[list[str], list[str]]:
+    """(server, tool) of an MCP tool name, each as lower-case words (slackGetMessages: slack, get, messages)."""
+    parts = tool_name.split("__")
+    split = lambda text: [w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", text)]  # noqa: E731
+    return split(parts[1]) if len(parts) > 2 else [], split(parts[-1])
+
+
+def mcp_read(tool_name: str) -> bool:
+    """A tool whose name starts, after the server's own name, with a read word, has one step and
+    no word that changes anything (get_update, find_replace, read_write_file): the only kind a
+    whole-server allow (mcp__acme__*) covers."""
+    server, words = _tool_words(tool_name)
+    while words and words[0] in server:
+        words = words[1:]
+    return bool(words) and words[0] in MCP_SERVER_READ_WORDS and not set(words) & MCP_STEP_WORDS \
+        and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words)
+
+
+def _walk(value, key: str = ""):
+    """Every (key, value) pair in a call's input, nested ones too (event.attendees)."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield str(k), v
+            yield from _walk(v, str(k))
+    elif isinstance(value, list):
+        for v in value:
+            if not isinstance(v, (dict, list)):
+                yield key, v  # {"queries": ["DELETE FROM t"]}
+            yield from _walk(v, key)
+
+
+def _quiet(value) -> bool:
+    return value is False or str(value).strip().lower() in MCP_QUIET
+
+
+def _mcp_reaches_people(tool_name: str, tool_input) -> bool:
+    """A call that reaches people: it names attendees, guests, invitees or participants anywhere in
+    its input, or it changes an event or makes or changes a booking or appointment and not every
+    notification field in it says none (Google Calendar mails every guest by default). A tool
+    named as a plain read (get_event, list_bookings) reaches no one."""
+    server, words = _tool_words(tool_name)
+    while words and words[0] in server:
+        words = words[1:]
+    if not isinstance(tool_input, dict) or not words or words[0] in MCP_READ_WORDS \
+            and not set(words) & MCP_STEP_WORDS and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words):
+        return False
+    pairs = list(_walk(tool_input))
+    if any(MCP_PEOPLE_KEY.search(k) and v not in (None, "", [], {}) and not isinstance(v, (bool, int, float))
+           for k, v in pairs):
+        return True  # adding people reaches them even when no mail goes out
+    notify = [v for k, v in pairs if MCP_NOTIFY_KEY.search(k)]
+    if notify and all(_quiet(v) for v in notify):
+        return False
+    event = any(_stem_in(w, {"event"}) for w in words) or "calendar" in words and bool(
+        {"entry", "entries", "item", "items"} & set(words))
+    creates = bool(set(words) & {"create", "add", "insert", "new"})
+    return any(_stem_in(w, MCP_BOOKING_WORDS) for w in words) or event and not creates
+
+
+def mcp_sql_write(tool_name: str, tool_input) -> bool:
+    """SQL in the call's input that isn't a plain read (see sql_read): in an argument named like
+    sql or statement, in one named like query or command on a database tool, or anywhere such an
+    argument starts with a statement that writes."""
+    if not isinstance(tool_input, dict):
+        return False
+    server, words = _tool_words(tool_name)
+    db = any(w in MCP_DB_WORDS or w.endswith(("db", "sql")) for w in server + words)
+    for key, value in _walk(tool_input):
+        if not (isinstance(value, str) and MCP_SQL_KEY.search(key) and _sql_start(value)):
+            continue
+        if (db or MCP_SQL_ONLY_KEY.search(key) or SQL_WRITE_TEXT.search(value)) and not sql_read(value):
+            return True
+    return False
+
+
+def mcp_method_write(tool_input) -> bool:
+    """The call's input names an HTTP method that writes (POST, PUT, DELETE, ...)."""
+    return isinstance(tool_input, dict) and any(
+        re.fullmatch(r"(http_?)?method|verb", k, re.I) and isinstance(v, str) and v.strip().lower() not in MCP_SAFE_METHODS
+        for k, v in _walk(tool_input))
+
+
+def mcp_hard(tool_name: str, tool_input: dict | None = None) -> str | None:
+    """Why no allow may cover this MCP tool (it merges, deletes, publishes, reviews, reaches
+    people or writes with SQL), or None. In each step of the name, the first read or hard word
+    decides, except that a verb like send always counts; a word like "and" starts a new step, so
+    fetch_and_delete_records still deletes."""
+    parts = tool_name.split("__")
+    if len(parts) < 3 or parts[1].lower().endswith(MCP_LOCAL_SERVERS):
+        return None
+    _, words = _tool_words(tool_name)
+    reading = False
+    for word in words:
+        hard = _hard_word(word)
+        if word in MCP_STEP_WORDS:
+            reading = False
+        elif word in MCP_READ_WORDS:
+            reading = True
+        elif hard and (not reading or hard in MCP_HARD_VERBS):
+            return f"MCP tool {parts[-1]} can {hard} on {parts[1]}"
+    if _mcp_reaches_people(tool_name, tool_input):
+        return f"MCP tool {parts[-1]} can mail the people on it on {parts[1]}"
+    if mcp_sql_write(tool_name, tool_input):
+        return f"MCP tool {parts[-1]} runs SQL that changes data on {parts[1]}"
+    return None
+
+
+def read_glob(glob: str) -> bool:
+    """An allow's tool glob that can cover a tool: its literal start is empty or a read word
+    (mcp__acme__get_*), and no literal piece of it names a change (mcp__acme__*_create,
+    mcp__acme__get_*_and_delete), since a glob covers only reads."""
+    tool = glob.split("__", 2)[-1]
+    pieces = re.split(r"\*|\?|\[[^\]]*\]?", tool)
+    if len(pieces) == 1:
+        return True
+    server, _ = _tool_words(f"mcp__{glob.split('__')[1] if '__' in glob else ''}__x")
+    words = [w for piece in pieces for w in _tool_words(f"mcp__x__{piece}")[1]]
+    head = _tool_words(f"mcp__x__{pieces[0]}")[1]
+    while head and head[0] in server:
+        head = head[1:]
+    if head and head[0] not in MCP_SERVER_READ_WORDS:
+        return False
+    return not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words) and not set(words) & MCP_STEP_WORDS
+
+
+def one_server(glob: str) -> bool:
+    """An MCP tool glob that names one server literally: mcp__<server>__<tool glob>."""
+    parts = glob.split("__")
+    return len(parts) >= 3 and parts[0] == "mcp" and bool(parts[1]) and not set(parts[1]) & set("*?[]")
+
+
+def assess_mcp(tool_name: str, conf: dict, cwd: Path,
+               tool_input: dict | None = None) -> tuple[str, str, str, str] | None:
+    rules = conf["rules"]
+    # An allow names one server, and one that names its tools by glob covers only reads.
+    usable = [r for r in rules if r.get("action") != "allow" or one_server(str(r.get("tool", "")))
+              and (mcp_read(tool_name) and not mcp_method_write(tool_input)
+                   or not set(str(r["tool"]).split("__", 2)[-1]) & set("*?["))]
+    found = pack_rule(tool_name, "", usable, cwd) if rules else {}
+    if "deny" in found:
+        pack, reason, words = found["deny"]
+        return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
+    if "ask" in found:
+        pack, why, words = found["ask"]
+        why = mcp_reason(tool_name) or f"{why} ({pack} pack)"
+        return "ask", f"pack:{pack}", words, f"brainrc guard: {why}. Confirm this is approved."
+    if (hard := mcp_hard(tool_name, tool_input)):
+        return "ask", "mcp-hard", tool_name, f"brainrc guard: {hard}. Confirm this is approved."
+    why = mcp_reason(tool_name)
+    allowed = found.get("allow") if conf["mode"] != "strict" else None
+    if allowed:
+        pack, reason, words = allowed
+        return "allow", f"allow:{pack}", words, f"brainrc guard: allowed by the {pack} rules ({reason})."
+    if why:
+        return "ask", "mcp-write", tool_name, f"brainrc guard: {why}. Confirm this is approved."
+    return None
 
 
 def main() -> int:
@@ -517,21 +1167,19 @@ def main() -> int:
         return 0
     tool_name = str(payload.get("tool_name", ""))
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
-    command = str(tool_input.get("command", ""))
     if tool_name != "Bash" and not tool_name.startswith("mcp__"):
         return 0
-    rules = load_pack_rules()
-    found = pack_rule(tool_name, command, rules, payload.get("cwd")) if rules else {}
-    if "deny" in found:
-        pack, reason = found["deny"]
-        return _decide("deny", f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this.")
-    reason = reason_for(command) if tool_name == "Bash" else mcp_reason(tool_name)
-    if not reason and "ask" in found:
-        pack, why = found["ask"]
-        reason = f"{why} ({pack} pack)"
-    if reason:
-        return _decide("ask", f"brainrc guard: {reason}. Confirm this is approved.")
-    return 0
+    conf = guard_common.settings()
+    cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
+    if tool_name == "Bash":
+        result = assess_bash(str(tool_input.get("command", "")), conf, cwd)
+    else:
+        result = assess_mcp(tool_name, conf, cwd, tool_input)
+    if result is None:
+        return 0
+    decision, rule, words, message = result
+    guard_common.log(decision, rule, words, cwd, conf["log"])
+    return _decide(decision, message)
 
 
 def _decide(decision: str, reason: str) -> int:

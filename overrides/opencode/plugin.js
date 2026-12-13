@@ -53,7 +53,9 @@ async function mcpServers(client) {
 function python(args, input) {
   let run;
   for (const [cmd, pre] of PYTHONS) {
-    run = spawnSync(cmd, [...pre, ...args], { input, encoding: "utf8", timeout: 5000 });
+    run = spawnSync(cmd, [...pre, ...args], {
+      input, encoding: "utf8", timeout: 5000, env: { ...process.env, BRAINRC_GUARD_HARNESS: "opencode" },
+    });
     if (!(run.error && run.error.code === "ENOENT")) break;
   }
   return run;

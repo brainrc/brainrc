@@ -57,7 +57,7 @@ class Step:
 # What brainrc keeps in the settings home. --purge deletes these and nothing else.
 SETTINGS_HOME_ENTRIES = re.compile(
     r".*\.local\.(toml|md)|rules|packs|instructions\.md|extensions\.md|harnesses\.json|"
-    r"\.harnesses\.json\.tmp|mcp-owned\.json|guard-rules\.json|settings-owned\.json|copies\.json|\.copies\.json\.brainrc-tmp-\d+|apply\.lock|active-run|opencode|hooks|"
+    r"\.harnesses\.json\.tmp|mcp-owned\.json|guard-rules\.json|settings-owned\.json|copies\.json|\.copies\.json\.brainrc-tmp-\d+|apply\.lock|active-run|guard-log\.jsonl(\.1)?|opencode|hooks|"
     r"\.?brainrc\.lock(\.tmp)?|project-packs|project-state")
 
 

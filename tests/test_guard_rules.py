@@ -4,6 +4,7 @@ import shutil
 import unittest
 
 from brainrc import guard
+from brainrc.config import ConfigError
 from brainrc.sources import Source, load_pack
 from brainrc.validate import pack_toml_findings
 
@@ -55,6 +56,126 @@ class GuardRulesTest(TempRepoCase):
         self.assertTrue(any("guard.ask[2]" in e and "reason" in e for e in errors), errors)
         self.assertTrue(any("guard.block" in w for w in warnings), warnings)
         self.assertEqual(guard.rules([src]), [])  # every one is malformed, so none is enforced
+
+    def test_an_allow_renders_and_validates(self):
+        src = self.pack('[[guard.allow]]\nmatch = "acme-deploy staging"\nreason = "routine"\n'
+                        '[[guard.allow]]\ntool = "mcp__acme-jira__get*"\nreason = "reads"\n')
+        self.assertEqual(pack_toml_findings(src)[0], [])
+        rules = json.loads(guard.render([src]))["rules"]
+        self.assertEqual([(r["action"], r["match"]) for r in rules],
+                         [("allow", ["acme-deploy", "staging"]), ("allow", None)])
+
+    def test_an_allow_over_a_hard_stop_or_a_shell_fails_validate(self):
+        for match, stop in [("git push", "git push --force origin main"), ("git", "git push --force origin main"),
+                            ("terraform", "terraform apply"), ("kubectl *", "kubectl delete pod x"),
+                            ("npm publish", "npm publish"), ("cat", "cat .env"), ("gh pr", "gh pr merge 1")]:
+            with self.subTest(match=match):
+                src = self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n')
+                errors = pack_toml_findings(src)[0]
+                self.assertTrue(any(f"would match `{stop}`" in e for e in errors), errors)
+                self.assertEqual(guard.rules([src]), [])  # never rendered
+        for match in ("bash", "sh -c", "xargs"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("kubectl delete deployment", "terraform apply -target=*", "helm upgrade api", "gh pr --repo acme/app",
+                      "aws ec2 terminate-instances", "rm -rf dist"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("a hard stop the guard always asks about" in e for e in errors), errors)
+        for match in ("ssh build-*", "python3.12", "node", "pwsh -c", "npx prettier", "uvx ruff", "bunx x",
+                      "pipx run x", "npm exec prettier", "pnpm dlx x", "uv tool run ruff", "npm create x",
+                      "npm init *", "yarn create *", "pnpm create x", "bun x evil", "yarn node"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("uv run *", "go run *", "bun *", "bun run *", "poetry run *", "hatch run *", "pdm run *",
+                      "uv run bash", "poetry run python", "uv run --frozen *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("which could run any file or program" in e for e in errors), errors)
+        for match in ("pnpm --filter web exec *", "yarn workspace web dlx *", "docker compose exec *", "mise exec *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("pipenv run *", "bundle exec *", "docker run", "poetry run uv * *", "hatch env run *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("which could run any file or program" in e for e in errors), errors)
+        for match in ("uv run --python 3.12 *", "uv --directory web run *", "bun --cwd web *", "go run -tags x *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("can't tell what that option does there" in e for e in errors), errors)
+        for match in ("npm install *", "pip install *", "cargo install *", "uv pip install *", "go install *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("must name the packages" in e for e in errors), errors)
+        for match in ("tsx", "java -jar", "awk"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("npm install", "npm install left-pad", "pip install -r requirements.txt", "bundle exec rspec",
+                      "uv --quiet run pytest", "docker run postgres:16", "pipenv run pytest"):
+            with self.subTest(match=match):
+                self.assertEqual(pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0], [])
+        for tool in ("mcp__acme__create_*", "mcp__acme__update*", "mcp__acme__get_update*", "mcp__acme__query*",
+                     "mcp__acme__*_create", "mcp__acme__get_*_and_delete", "mcp__acme__list_*_sync"):
+            with self.subTest(tool=tool):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\ntool = "{tool}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("covers no tools" in e for e in errors), errors)
+        for match in ("*", "acme-*", "python*"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("not `" in e and "a glob" in e for e in errors), errors)
+        for tool in ("mcp__*", "mcp__*__get*", "mcp__gith?b__get*"):
+            with self.subTest(tool=tool):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\ntool = "{tool}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("must name one MCP server" in e for e in errors), errors)
+        near = self.pack('[[guard.allow]]\nmatch = "gh pr create"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "terraform plan"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "kubectl get pods"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "make test"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "npm run test"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "go test"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "uv run pytest"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "npm run *"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "make *"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "just *"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "npm init"\nreason = "r"\n'
+                         '[[guard.allow]]\nmatch = "make tool"\nreason = "r"\n'
+                         '[[guard.allow]]\ntool = "mcp__acme__*"\nreason = "r"\n'
+                         '[[guard.allow]]\ntool = "mcp__acme__create_issue"\nreason = "r"\n'
+                         '[[guard.allow]]\ntool = "mcp__acme-jira__get*"\nreason = "r"\n')
+        self.assertEqual(pack_toml_findings(near)[0], [])
+        errors = pack_toml_findings(self.pack('[[guard.allow]]\npath = "~/.acme"\nreason = "r"\nscope = {}\n'))[0]
+        self.assertTrue(any("goes under [[guard.deny]]" in e for e in errors), errors)
+
+    def test_guard_local_toml_renders_mode_log_and_rules(self):
+        local = self.settings_home / "guard.local.toml"
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        self.assertIsNone(guard.render([self.pack("")]))
+        local.write_text('[guard]\nmode = "strict"\nlog = false\n[[guard.allow]]\nmatch = "make deploy-staging"\n'
+                         'reason = "mine"\n[[guard.deny]]\nmatch = "acme-nuke"\nreason = "never"\n')
+        data = json.loads(guard.render([self.pack("")]))
+        self.assertEqual((data["mode"], data["log"]), ("strict", False))
+        self.assertEqual([(r["pack"], r["action"], r["scope"]) for r in data["rules"]],
+                         [("local", "deny", None), ("local", "allow", None)])
+        local.write_text('[guard]\nlog = true\n')
+        self.assertEqual(json.loads(guard.render([self.pack("")]))["mode"], "balanced")
+
+    def test_a_broken_guard_local_toml_stops_the_render(self):
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        for text, error in [('[guard]\nmode = "lax"\n', "guard.mode must be one of"),
+                            ('[guard]\nlog = "yes"\n', "guard.log must be true or false"),
+                            ('[guard]\nfoo = 1\n', "unknown key `foo`"),
+                            ('[[guard.allow]]\nmatch = "git push"\nreason = "r"\n', "would match"),
+                            ('[[guard.allow]]\nmatch = "x"\n', "needs a `reason`"),
+                            ('[guard\n', "guard.local.toml")]:
+            with self.subTest(text=text):
+                (self.settings_home / "guard.local.toml").write_text(text)
+                with self.assertRaises(ConfigError) as caught:
+                    guard.render([self.pack("")])
+                self.assertIn(error, str(caught.exception))
 
     def test_a_match_that_is_not_a_string_fails_validate_and_never_crashes_a_render(self):
         src = self.pack('[[guard.deny]]\nmatch = ["acme-deploy", "prod"]\nreason = "r"\n'
@@ -130,6 +251,18 @@ class ApplyGuardRulesTest(TempRepoCase):
         brainrc.permissions.ASSUME_YES = False
         restore_home(self.old_home)
         super().tearDown()
+
+    def test_apply_refuses_a_broken_guard_local_toml_and_writes_nothing(self):
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        (self.settings_home / "guard.local.toml").write_text('[guard]\nmode = "lax"\n')
+        code, out = quiet(brainrc.cmd_sync, True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("guard.mode must be one of", out)
+        self.assertFalse((self.settings_home / "guard-rules.json").exists())
+        (self.settings_home / "guard.local.toml").write_text('[guard]\nmode = "trusted"\n')
+        code, out = quiet(brainrc.cmd_sync, True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((self.settings_home / "guard-rules.json").read_text())["mode"], "trusted")
 
     def test_apply_writes_the_rules_and_prunes_them_when_the_pack_goes(self):
         rules = self.settings_home / "guard-rules.json"

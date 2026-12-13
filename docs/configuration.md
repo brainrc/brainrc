@@ -20,6 +20,7 @@ packs into it.
 | `packs.local.toml` | which packs this machine adds, or turns off |
 | `brainrc.local.toml` | the profile, items to leave out, and this machine's pack settings |
 | `rules/*.local.md` | rules for this machine only, loaded after all the others |
+| `guard.local.toml` | the guard's mode, its decision log, and your own allow, ask and deny rules; always in the settings home ([guardrails](guardrails.md#tiers-and-allow-rules)) |
 
 `brainrc init` writes the first three for you. Every file is optional.
 
@@ -131,6 +132,7 @@ after each change.
 | `CLAUDE_CONFIG_DIR` | moves Claude Code's files, `.claude.json` included |
 | `CODEX_HOME` | moves Codex's files |
 | `BRAINRC_LINK_MODE` | `auto`, `symlink` or `copy`, over `link_mode` for one run |
+| `BRAINRC_GUARD_LOG` | `0` keeps the guard hooks from writing their decision log |
 
 brainrc reads a tool's variable the way the tool does: an absolute path moves the files, and an
 unset, empty or relative one means the default. So run brainrc with the same environment as the
@@ -151,3 +153,5 @@ You don't edit these, but it helps to know what they are:
 | `harnesses.json` | which tools and sources `apply` used, so `uninstall` works after a move |
 | `mcp-owned.json`, `mcp-pins.json` | the MCP servers brainrc wrote, and their pinned tools |
 | `copies.json` | the copies `apply` made in copy mode, and a hash of each |
+| `guard-rules.json` | packs' guard rules and `guard.local.toml`, rendered for the hooks |
+| `guard-log.jsonl` | the guard hooks' decisions, for `brainrc guard stats` |

@@ -18,6 +18,7 @@ Python process. A string is a Bash command; a dict is the whole payload (another
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,7 +43,8 @@ def run_hook(hook: str | Path, payload: dict | str, timeout: float = 30) -> str 
     stdin = payload if isinstance(payload, str) else json.dumps(payload)
     try:
         done = subprocess.run([sys.executable, str(hook)], input=stdin, capture_output=True, text=True,
-                              timeout=timeout)
+                              timeout=timeout,  # a test's calls stay out of the user's guard log
+                              env={**os.environ, "BRAINRC_GUARD_LOG": os.environ.get("BRAINRC_GUARD_LOG", "0")})
     except subprocess.TimeoutExpired:
         raise AssertionError(f"{name} took over {timeout}s") from None
     if done.returncode == 2:

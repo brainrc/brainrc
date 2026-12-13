@@ -12,10 +12,14 @@ Matched secret values are never echoed back; only the pattern name is reported.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import sys
-from pathlib import PurePath
+from pathlib import Path, PurePath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits beside this hook
+import guard_common  # noqa: E402
 
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("AWS access key id", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -51,7 +55,19 @@ def is_secret_file(path: str) -> bool:
     return any(tuple(parts[-len(tail):]) == tail for tail in SECRET_FILES if len(parts) >= len(tail))
 
 
-def bash_names_secret_file(command: str) -> bool:
+def secret_tail(path: str) -> str | None:
+    """The part of path that makes it a secret file (`.env`, `.aws/credentials`), for the log."""
+    if is_env_file(path):
+        return ".env"
+    parts = PurePath(path.strip("\"'")).parts
+    for tail in SECRET_FILES:
+        if len(parts) >= len(tail) and tuple(parts[-len(tail):]) == tail:
+            return "/".join(tail)
+    return None
+
+
+def bash_secret_file(command: str) -> str | None:
+    """The secret file a command names (its tail, for the log), or None."""
     try:
         tokens = shlex.split(command, posix=True)
     except ValueError:
@@ -60,8 +76,12 @@ def bash_names_secret_file(command: str) -> bool:
         # `--env-file=.env`, `<.env`, `source .env`: check the path part of each token.
         for candidate in re.split(r"[=<>]", tok):
             if candidate and is_secret_file(candidate):
-                return True
-    return False
+                return secret_tail(candidate) or "a secret file"
+    return None
+
+
+def bash_names_secret_file(command: str) -> bool:
+    return bash_secret_file(command) is not None
 
 
 def written_text(tool: str, tool_input: dict) -> str:
@@ -74,29 +94,33 @@ def written_text(tool: str, tool_input: dict) -> str:
     return ""
 
 
-def decide(tool: str, tool_input: dict) -> tuple[str, str] | None:
+def decide(tool: str, tool_input: dict) -> tuple[str, str, str, str] | None:
+    """(decision, reason, rule id, the words matched) or None. The words are a file's tail or a
+    pattern's name, never the content or the secret."""
     path = str(tool_input.get("file_path", ""))
     if tool == "Read":
         if is_secret_file(path):
-            return "ask", "reading a secret file may expose credentials"
+            return "ask", "reading a secret file may expose credentials", "secret-file-read", secret_tail(path) or ""
         return None
     if tool == "Grep":
         targets = (str(tool_input.get("path", "")), str(tool_input.get("glob", "")))
         if any(t and (is_secret_file(t) or t.lstrip("*/").startswith(".env")) for t in targets):
-            return "ask", "searching a secret file may expose credentials"
+            return "ask", "searching a secret file may expose credentials", "secret-file-grep", ".env"
         return None
     if tool == "Bash":
-        if bash_names_secret_file(str(tool_input.get("command", ""))):
-            return "ask", "this command touches a secret file and may expose credentials"
+        if (tail := bash_secret_file(str(tool_input.get("command", "")))):
+            return "ask", "this command touches a secret file and may expose credentials", "secret-file-bash", tail
         return None
     if tool not in ("Write", "Edit", "MultiEdit"):
         return None
     if is_secret_file(path):
-        return "deny", "writing secret files is blocked; use an .env.example with placeholder values"
+        return "deny", "writing secret files is blocked; use an .env.example with placeholder values", \
+            "secret-file-write", secret_tail(path) or ""
     text = written_text(tool, tool_input)
     for name, pattern in SECRET_PATTERNS:
         if pattern.search(text):
-            return "deny", f"content looks like a {name}; reference it via an environment variable instead"
+            return "deny", f"content looks like a {name}; reference it via an environment variable instead", \
+                "secret-content", name
     return None
 
 
@@ -105,9 +129,13 @@ def main() -> int:
         payload = json.load(sys.stdin)
     except json.JSONDecodeError:
         return 0
+    if not isinstance(payload, dict):
+        return 0
     result = decide(str(payload.get("tool_name", "")), payload.get("tool_input", {}) or {})
     if result:
-        decision, reason = result
+        decision, reason, rule, words = result
+        cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
+        guard_common.log(decision, rule, words, cwd, guard_common.settings()["log"])
         json.dump({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

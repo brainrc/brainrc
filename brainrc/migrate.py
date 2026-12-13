@@ -22,7 +22,7 @@ def _source() -> Path:
 # these (and no rules/*.local.md) is not a settings home and is never moved. Generic names such as
 # `rules`, `hooks` or `packs` alone don't count.
 HOME_MARKERS = ("apply.lock", "extensions.md", "instructions.md", "packs.local.toml",
-                "harnesses.local.toml", "mcp-owned.json", "active-run")
+                "harnesses.local.toml", "guard.local.toml", "mcp-owned.json", "active-run", "guard-log.jsonl")
 
 
 def _looks_like_home(source: Path) -> bool:

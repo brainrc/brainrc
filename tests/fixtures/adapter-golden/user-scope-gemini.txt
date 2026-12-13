@@ -632,7 +632,9 @@ FILE {BRAINRC_HOME}/extensions.md (rendered for every tool; not compared)
 FILE {BRAINRC_HOME}/guard-rules.json
 {
   "version": 1,
-  "generated_by": "brainrc apply from each pack's pack.toml",
+  "generated_by": "brainrc apply from each pack's pack.toml and guard.local.toml",
+  "mode": "balanced",
+  "log": true,
   "rules": [
     {
       "pack": "acme",

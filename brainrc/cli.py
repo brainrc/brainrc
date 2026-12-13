@@ -13,7 +13,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import adapters, capabilities, config, copies, guard
+from . import adapters, capabilities, config, copies, guard, guardlog
 from .config import (
     ConfigError,
     check_config,
@@ -849,6 +849,15 @@ def _parser() -> argparse.ArgumentParser:
     p = add("migrate", "move an old settings home (AICFG_HOME or ~/.config/ai-config) to "
             "BRAINRC_HOME, then apply; refuses a non-empty target")
     p.add_argument("--dry-run", action="store_true", help="only print the move")
+    p = add("guard", "see what the guard hooks decided", "The guard hooks log each decision they make "
+            "to guard-log.jsonl in the settings home: the rule, the decision, the tool and the words the "
+            "rule matched, never the whole command. Run `guard <action> --help` for its options.")
+    actions = p.add_subparsers(dest="action", metavar="<action>", title="actions", required=True)
+    p = actions.add_parser("stats", help="count the guards' decisions by rule and tool",
+                           description="Count the guards' decisions (deny, ask, allow) in guard-log.jsonl "
+                           "by rule and by the tool that made the call, newest days first. Reads only.")
+    p.add_argument("--days", type=int, default=7, help="how many days back to count (default 7)")
+    p.add_argument("--json", action="store_true", help="print the counts as JSON")
     add("tokens", "estimate the context cost of every skill, agent and command")
     add("plugin", "write the plugin manifests and plugins/brainrc/", hidden=True)
     p = add("capabilities", "print the capability matrix from harnesses.toml", hidden=True)
@@ -925,6 +934,8 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_release_notes(args.notes) if args.notes else cmd_release(dry_run=args.dry_run)
     if cmd == "doctor":
         return cmd_doctor()
+    if cmd == "guard":
+        return guardlog.cmd_stats(args.days, args.json)
     if cmd == "update":
         return cmd_update(args.packs, args.yes)
     if cmd == "search":

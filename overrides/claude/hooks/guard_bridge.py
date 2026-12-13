@@ -19,6 +19,12 @@ HERE = Path(__file__).resolve().parent
 OUTWARD, SECRETS = "guard_outward.py", "guard_secrets.py"
 
 
+def harness() -> str:
+    """The tool this hook runs for, for the guard's decision log: the adapter's folder
+    (overrides/<tool>/hooks/guard.py), whether linked, copied or in a plugin."""
+    return os.environ.get("BRAINRC_GUARD_HARNESS") or Path(sys.argv[0]).resolve().parent.parent.name
+
+
 def objection(guard: str, tool: str, tool_input: dict, cwd: str | None) -> tuple[str, str] | None:
     """(decision, reason) when the guard asks or denies, else None."""
     payload = {"tool_name": tool, "tool_input": tool_input}
@@ -26,7 +32,8 @@ def objection(guard: str, tool: str, tool_input: dict, cwd: str | None) -> tuple
         payload["cwd"] = cwd
     try:
         run = subprocess.run([sys.executable, str(HERE / guard)], input=json.dumps(payload),
-                             capture_output=True, text=True, timeout=5)
+                             capture_output=True, text=True, timeout=5,
+                             env={**os.environ, "BRAINRC_GUARD_HARNESS": harness()})
         decision = json.loads(run.stdout).get("hookSpecificOutput", {}) if run.stdout.strip() else {}
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
         return None

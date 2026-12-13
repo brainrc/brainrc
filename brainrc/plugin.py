@@ -25,6 +25,7 @@ OBSOLETE = (f"{PLUGIN_DIR}/plugin.json",)
 
 
 HOOK_FILE = re.compile(r'\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([\w.-]+\.py)')
+SIBLING = re.compile(r"^import (guard_\w+)", re.MULTILINE)  # a hook's helper module beside it
 ROOT_REF = re.compile(r'\$\{CLAUDE_PLUGIN_ROOT\}/([^\s"\'\\;|&)<>]+)')
 
 
@@ -62,6 +63,19 @@ def npm_package(version: str) -> dict:
             "bin": {PLUGIN_NAME: NPX_SHIM}, "files": [NPX_SHIM, "VERSION"], "engines": {"node": ">=18"}}
 
 
+def hook_files(names: set[str]) -> list[str]:
+    """The hooks the manifest runs and the guard_* modules they import, which the plugin ships
+    beside them (a hook that can't import its helper fails open)."""
+    todo, found = sorted(names), set()
+    while todo:
+        name = todo.pop()
+        found.add(name)
+        for module in SIBLING.findall(_read(f"overrides/claude/hooks/{name}")):
+            if f"{module}.py" not in found and (config.REPO / "overrides/claude/hooks" / f"{module}.py").is_file():
+                todo.append(f"{module}.py")
+    return sorted(found)
+
+
 def plugin_manifests() -> dict[str, str]:
     """The plugin manifests for core, built from the repo: Claude Code's plugin and marketplace
     (Codex reads them too), Cursor's plugin, Antigravity's root plugin.json, and package.json for
@@ -79,7 +93,7 @@ def plugin_manifests() -> dict[str, str]:
     manifests = {f"{PLUGIN_DIR}/marketplace.json": json.dumps(market, indent=2) + "\n",
                  f"{CLAUDE_PLUGIN}/{PLUGIN_DIR}/plugin.json": json.dumps(plugin, indent=2) + "\n"}
     commands = json.dumps(hooks)
-    for name in sorted(set(HOOK_FILE.findall(commands))):
+    for name in hook_files(set(HOOK_FILE.findall(commands))):
         manifests[f"{CLAUDE_PLUGIN}/hooks/{name}"] = _read(f"overrides/claude/hooks/{name}")
     for ref in sorted(set(ROOT_REF.findall(commands))):  # a file the plugin doesn't ship turns its hook off
         if f"{CLAUDE_PLUGIN}/{ref}" not in manifests:

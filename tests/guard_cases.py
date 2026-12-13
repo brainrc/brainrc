@@ -57,13 +57,13 @@ class SharedGuardRuleCases:
         cls.tmp = Path(tempfile.mkdtemp()).resolve()
         cls.home = cls.tmp / "brainrc-home"
         cls.home.mkdir()
+        cls.old_home = os.environ.get("BRAINRC_HOME")
+        os.environ["BRAINRC_HOME"] = str(cls.home)  # before the render, which reads guard.local.toml
         (cls.home / "guard-rules.json").write_text(guard.render([load_pack(ACME, "acme")]))
         cls.places = {"acme": _repo(cls.tmp, "app", "git@github.com:acme/app.git"),
                       "personal": _repo(cls.tmp, "dotfiles", "git@github.com:me/dotfiles.git"),
                       "outside": cls.tmp}
         cls.acme_repo, cls.personal_repo = cls.places["acme"], cls.places["personal"]
-        cls.old_home = os.environ.get("BRAINRC_HOME")
-        os.environ["BRAINRC_HOME"] = str(cls.home)
 
     @classmethod
     def tearDownClass(cls):

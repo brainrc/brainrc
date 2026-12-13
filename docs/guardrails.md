@@ -62,6 +62,118 @@ longer installs. The hook starts its own copy of each pinned server next to Clau
 All three are stdlib Python, tested in `tests/test_hooks.py` and `tests/test_mcp_pins.py`.
 Harness permission modes still apply.
 
+A step is approved once. Core's rules (`rules/10-git.md`, `rules/30-guardrails.md`) tell the model
+not to ask in chat for a step the hook will ask about, or that an active Gatework run's gate
+approved, so a push outside a run is approved once, by the hook. Messages
+to people and public posts, which no hook sees, are still asked about in chat.
+
+### Tiers and allow rules
+
+Each step the guard finds has a tier (E34):
+
+- **Hard stops** ask in every mode, and nothing covers them: force pushes (`--force`, `-f`,
+  `--force-with-lease`, `+refspec`), pushes to origin's default branch however it's spelled
+  (`feat:heads/main`), pushes to tags or other refs, `--tags`, `--mirror` and any long option the
+  guard doesn't know (git takes `--del` for `--delete`), refs the shell or git expands (`@`, `{a,b}`,
+  `$B`, globs), a bare `git push` that config can widen (`remote.origin.push` or `mirror`,
+  `push.default = matching` in any config file git reads or in `git -c`), remote branch deletes (`:branch`, `--delete`), `reset --hard`, `clean -f`, `rm -rf`, Terraform/OpenTofu
+  apply and destroy, `kubectl` and `helm` writes, Argo CD and Flux changes, AWS writes and secret
+  reads, migrations and SQL writes on non-local databases, publishing, releases, `gh` secrets,
+  repos, workflows, issues, `gh api` writes, merging, closing or commenting on a PR, and every
+  deny, and an MCP tool that merges, deletes, publishes, sends, replies, forwards, comments, invites
+  or shares (a tool that only gets, lists or searches isn't one). So is anything the guard can't read for sure, such as a push when it can't tell origin's
+  default branch (`git remote set-head origin --auto` records it).
+- **Tier 2** asks unless an allow rule covers it: MCP writes, a non-draft PR, `git branch -D`, a
+  push to another remote, to a protected name (`main`, `master`, `develop`, `release/*`, …) or with
+  options the guard doesn't know.
+- **Tier 1** is routine and runs with no prompt (logged as an allow) in balanced mode, the default:
+  a push of a branch of yours to `origin` that isn't the default or a protected name, with no
+  force or delete (`git push`, `git push -u origin feature`, `git push origin HEAD`), and
+  `gh pr create --draft` with no reviewer, assignee or other repo. The default branch is read from
+  git (`refs/remotes/origin/HEAD`), never assumed.
+
+A command runs with no prompt only when every simple command in it is tier 1, allowed or harmless
+(`cd`, `echo`, and `git add`, `commit`, `status`, `fetch`, `log`, `diff` and `show` with no option
+outside a short safe list, so `git fetch --upload-pack=…` or `git diff --output=…` isn't harmless),
+it substitutes no command and redirects only to `/dev/null`; otherwise the tool's own permissions decide, as before. A push after a `cd`
+the guard can't follow, or run through `sudo`, `env` or `VAR=value`, isn't tier 1.
+
+Allow rules come from packs (`[[guard.allow]]`, [guard rules](packs.md#guard-rules)) and from your
+own `guard.local.toml` in the settings home, never committed:
+
+```toml
+[guard]
+mode = "balanced"   # strict: today's asks, no allows; balanced (default); trusted, see below
+log = true          # the decision log below
+
+[[guard.allow]]
+match = "gh pr create"
+reason = "I open ready PRs on my own repos"
+scope = { remotes = ["github.com/acme/*"] }
+```
+
+An allow's words match the command's from the start, one for one, each a glob: `gh pr create`
+covers `gh pr create --title x` but not `gh pr edit 12 --title create`, and later words are open,
+so name the command up to the part you trust. After a target runner (`make`, `npm`, `just`, …)
+(also `uv`, `go`, `cargo`, `poetry`, `pip`, `bundle`, …) only a short list of options that change
+output or speed may follow (`make -j4 -k -s`, `npm --silent --if-present`, `go test -count=1`); any
+other option, any other word, or anything after `--` needs the allow to spell it out. So `make test`
+covers neither `make test deploy` nor `make test -f other.mk`, `npm run test` covers neither
+`npm run test --node-options=...` nor `npm run test -- --watch` (allow `npm run test -- --watch` for
+that), and `go test` doesn't cover `go test /tmp/x`, though each still trusts what the repo's own
+`test` target runs.
+
+An allow never covers a program that runs a command, file or package it's handed (`ssh`, `bash`,
+`xargs`, `python3`, `java`, `tsx`, `awk`, `npx`, `uvx`, `pipx`, …), nor a word anywhere in it that
+does (`npm exec`, `pnpm --filter web dlx`, `yarn workspace web node`, `npm create <pkg>`,
+`docker exec`, `mise exec`). It names what `uv run`, `go run`, `poetry run`, `pipenv run`,
+`conda run`, `bundle exec`, `dotnet run`, `nix run`, `docker run` and `bun` run exactly:
+`uv run pytest`, never `uv run *` (which would cover `uv run /tmp/x.py`), `poetry run bash` or
+`poetry run uv …`, and with no option before it that brainrc can't classify (`uv run --python 3.12 x`,
+`bun --cwd web x`): spell such a command out with no glob, or leave it to ask. An install names its
+packages (`npm install left-pad`, `pip install -r requirements.txt`), never a glob (`npm install *`,
+`pip install *`), since install scripts run as you. `npm run *`, `make *` and `just *` are fine,
+since they run the repo's own scripts and targets; `npm run x` and other scripts named like an exec
+word need asking.
+
+A `tool` allow names one MCP server, and one that names its tools by glob (`mcp__acme-jira__*`,
+`mcp__acme-jira__get*`) covers only reads: tools whose name starts with get, list, search, read
+and the like and has no word anywhere that can change something (`get_update`, `find_replace`,
+`list_sync`, `get_rerun`, `view_mark_read` and `query`, which can run any SQL, aren't reads), called
+with no HTTP method but GET, HEAD or OPTIONS. Some reads have such a word in them
+(`list_workflow_runs`, `get_lock_status`, `list_invites`): name each in its own allow, as you name
+each write tool you trust (`mcp__acme-jira__create_issue`). `validate` refuses a glob with a change
+word in any part (`mcp__acme__create_*`, `mcp__acme__*_create`), which covers nothing. Tool names
+are a stopgap: pinned annotations ([#413](https://github.com/brainrc/brainrc/issues/413)) are the
+lasting answer. No allow covers a tool whose name merges, deletes, publishes, sends, reviews or
+reaches people (reply, comment, message, email, mention, call, invite, share, react, …), a call
+whose input names people anywhere, nested too (attendees, guests, invites, participants,
+recipients, members, `to`, `cc`, `bcc`, `emails`), a change to an event or a booking or appointment
+unless every notification field in the call says none (`notificationLevel`, `sendUpdates`,
+`sendNotifications`), or SQL that isn't a plain read. SQL is a read only when every statement starts
+with SELECT, SHOW, DESCRIBE, VALUES, EXPLAIN (not ANALYZE) or WITH and has no word or built-in
+function that writes (INTO, DELETE, `dblink_exec`, …); it's read from any argument named like `sql`
+or `statement`, from ones like `query`, `command`, `script` or `input` on a database's tool, and
+from lists of them. A function the database defines can still write. A scoped allow is checked in the folder the command runs in,
+after any `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
+
+`apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`
+rather than loosening anything. A deny beats an ask beats an allow; the message and the log name
+the allow that let a step through (`allow:local`). `trusted` works like `balanced` for now:
+[#414](https://github.com/brainrc/brainrc/issues/414) gives it its own rule (tier 2 allowed inside
+a run with a live gate approval).
+
+### Decision log
+
+Every deny, ask and allow the two guards make, in any tool, goes to `$BRAINRC_HOME/guard-log.jsonl`, one
+JSON line each: the time, the tool (`claude`, `cursor`, `codex`, …), the rule's id (`git-push`,
+`secret-file-read`, `pack:acme`, …), the decision, the repository (its `origin`) and up to six
+words the rule matched. It never holds the whole command, a file's contents or anything shaped like
+a token. Past about 1 MB it moves to `guard-log.jsonl.1`, replacing the one before.
+[`brainrc guard stats`](commands.md#brainrc-guard-stats) counts it by rule and tool, which shows the
+asks worth turning into allows. `BRAINRC_GUARD_LOG=0` turns it off for a process; a log that can't be
+written is skipped and never changes a decision. `brainrc uninstall --purge` deletes it.
+
 ## Auditing what agents load
 
 `brainrc audit` lists, per harness, every skill, agent, command, rule, hook and MCP server brainrc

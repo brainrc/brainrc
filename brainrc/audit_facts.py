@@ -272,7 +272,7 @@ def refusal(argv: list[str], pack_rules: list[dict]) -> str | None:
     found = hook.pack_rule("Bash", command, [{**r, "scope": None} for r in pack_rules], config.REPO)
     for action in ("deny", "ask"):
         if action in found:
-            pack, reason = found[action]
+            pack, reason = found[action][:2]
             return f"{reason} ({pack} pack guard rule)"
     reason = hook.reason_for(command)
     return f"{reason} (brainrc guard)" if reason else None

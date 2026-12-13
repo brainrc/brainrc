@@ -32,6 +32,10 @@ Shipped in this gate: E16 (native Windows).
 - **E15** [Split and 1.0](https://github.com/brainrc/brainrc/issues/119): freeze the pack API, move `specs/` out of the way, and tag v1.0. Its README and concepts child (#296) is Gate A.
 - **E21** [Pack index and pack evals](https://github.com/brainrc/brainrc/issues/124): evals for packs, a searchable index, signing tiers, a publish scanner and badges. Its verified vendor packs child (#333) is Gate C.
 - **E14** [pack-builder skill](https://github.com/brainrc/brainrc/issues/122): an interview that plans and generates your own pack, with an eval case.
+- **E34** [Guard tiers](https://github.com/brainrc/brainrc/issues/407): a decision log, allow rules by risk tier and a gate-aware hook, so routine pushes and draft PRs stop asking while every hard stop stays.
+- **E35** [Selective human review by risk](https://github.com/brainrc/brainrc/issues/416): one risk classifier for the hook, Gatework and CI, so people review high-stakes changes and low-risk ones merge on green checks.
+- **E36** [Rules into checks](https://github.com/brainrc/brainrc/issues/422): the rules the agent breaks most become tests, lints and validate rules, and every other rule says what enforces it.
+- **E37** [Skills from pstack, and fewer of them](https://github.com/brainrc/brainrc/issues/431): pstack's habits adapted to brainrc and Gatework, with credit, and the skills nobody uses pruned.
 
 ## Gate C: team adoption
 - **E32** [Teams and org policy](https://github.com/brainrc/brainrc/issues/324): an org manifest, a `brainrc check` GitHub Action, and an agent bill of materials.

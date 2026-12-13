@@ -1589,6 +1589,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-guard-stats" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc guard stats
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-tokens" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2199,6 +2210,17 @@
     <span class="md-ellipsis">
       
         brainrc validate
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#brainrc-guard-stats" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc guard stats
       
     </span>
   </a>
@@ -2908,6 +2930,30 @@ token budgets and tripwires. CI runs it on brainrc itself; pack authors run it w
 <tr>
 <td><code>--local-tripwires FILE</code></td>
 <td>read local tripwire terms from FILE instead of <code>tripwires.local.toml</code>; FILE must exist and list a term (CI writes it from a secret)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="brainrc-guard-stats">brainrc guard stats<a class="headerlink" href="#brainrc-guard-stats" title="Permanent link">&para;</a></h2>
+<p>Count what the guard hooks decided, by rule and by the tool that made the call. Each hook logs every
+deny, ask and allow to <code>guard-log.jsonl</code> in the settings home (moved to <code>guard-log.jsonl.1</code> past about
+1 MB): the time, the tool, the rule's id, the decision, the repository and the words the rule matched,
+never the whole command or a secret. <code>log = false</code> under <code>[guard]</code> in <code>guard.local.toml</code> turns the log
+off (<a href="../guardrails/#decision-log">guardrails</a>). Reads only.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--days N</code></td>
+<td>count the last N days (default 7)</td>
+</tr>
+<tr>
+<td><code>--json</code></td>
+<td>print the counts as JSON</td>
 </tr>
 </tbody>
 </table>

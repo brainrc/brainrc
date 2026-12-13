@@ -1838,7 +1838,7 @@ span two gates sits under the gate where most of its open work is, and its line 
 that sits elsewhere.</p>
 <p>A sub-issue's <code>Roadmap ID</code> says where it belongs: <code>GA-</code>, <code>GB-</code> or <code>GC-</code> for Gate A, B or C, and
 <code>P0-</code> to <code>P4-</code> for the earlier waves 0 to 4, which the gates replaced.</p>
-<p>Shipped work is in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.51/CHANGELOG.md">CHANGELOG</a>. A closed epic drops off the lists; each
+<p>Shipped work is in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.52/CHANGELOG.md">CHANGELOG</a>. A closed epic drops off the lists; each
 gate's first line names the epics it has shipped.</p>
 <h2 id="gate-a-public-launch">Gate A: public launch<a class="headerlink" href="#gate-a-public-launch" title="Permanent link">&para;</a></h2>
 <p>Shipped in this gate: E4, E5, E6, E27 (lockfile), E28 (trust baseline) and E29 (pack naming).
@@ -1857,7 +1857,11 @@ Gate A's standalone issues, with no epic, are in its
 - <strong>E20</strong> <a href="https://github.com/brainrc/brainrc/issues/121">Stack packs</a>: official packs (starter, review, Go, Terraform, Kubernetes, Python, Node/TypeScript, Rust) as folders of <a href="https://github.com/brainrc/packs">brainrc/packs</a>, and domain skills moved out of core.
 - <strong>E15</strong> <a href="https://github.com/brainrc/brainrc/issues/119">Split and 1.0</a>: freeze the pack API, move <code>specs/</code> out of the way, and tag v1.0. Its README and concepts child (#296) is Gate A.
 - <strong>E21</strong> <a href="https://github.com/brainrc/brainrc/issues/124">Pack index and pack evals</a>: evals for packs, a searchable index, signing tiers, a publish scanner and badges. Its verified vendor packs child (#333) is Gate C.
-- <strong>E14</strong> <a href="https://github.com/brainrc/brainrc/issues/122">pack-builder skill</a>: an interview that plans and generates your own pack, with an eval case.</p>
+- <strong>E14</strong> <a href="https://github.com/brainrc/brainrc/issues/122">pack-builder skill</a>: an interview that plans and generates your own pack, with an eval case.
+- <strong>E34</strong> <a href="https://github.com/brainrc/brainrc/issues/407">Guard tiers</a>: a decision log, allow rules by risk tier and a gate-aware hook, so routine pushes and draft PRs stop asking while every hard stop stays.
+- <strong>E35</strong> <a href="https://github.com/brainrc/brainrc/issues/416">Selective human review by risk</a>: one risk classifier for the hook, Gatework and CI, so people review high-stakes changes and low-risk ones merge on green checks.
+- <strong>E36</strong> <a href="https://github.com/brainrc/brainrc/issues/422">Rules into checks</a>: the rules the agent breaks most become tests, lints and validate rules, and every other rule says what enforces it.
+- <strong>E37</strong> <a href="https://github.com/brainrc/brainrc/issues/431">Skills from pstack, and fewer of them</a>: pstack's habits adapted to brainrc and Gatework, with credit, and the skills nobody uses pruned.</p>
 <h2 id="gate-c-team-adoption">Gate C: team adoption<a class="headerlink" href="#gate-c-team-adoption" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>E32</strong> <a href="https://github.com/brainrc/brainrc/issues/324">Teams and org policy</a>: an org manifest, a <code>brainrc check</code> GitHub Action, and an agent bill of materials.</li>

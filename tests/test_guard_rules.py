@@ -106,16 +106,19 @@ class GuardRulesTest(TempRepoCase):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("can't tell what that option does there" in e for e in errors), errors)
-        for match in ("npm install *", "pip install *", "cargo install *", "uv pip install *", "go install *"):
+        for match in ("npm install *", "pip install *", "cargo install *", "uv pip install *", "go install *",
+                      "npm in *", "npm isnt *", "npm link *", "bundle add *"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("must name the packages" in e for e in errors), errors)
-        for match in ("tsx", "java -jar", "awk"):
+        for match in ("tsx", "java -jar", "awk", "python3.13t *", "python3-dbg *", "node22 *", "pythonw *",
+                      "npm.cmd exec *", "heroku run *", "gcloud compute ssh *", "nodemon *"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
         for match in ("npm install", "npm install left-pad", "pip install -r requirements.txt", "bundle exec rspec",
-                      "uv --quiet run pytest", "docker run postgres:16", "pipenv run pytest"):
+                      "uv --quiet run pytest", "docker run postgres:16", "pipenv run pytest", "php-cs-fixer fix",
+                      "phpunit", "npm.cmd test"):
             with self.subTest(match=match):
                 self.assertEqual(pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0], [])
         for tool in ("mcp__acme__create_*", "mcp__acme__update*", "mcp__acme__get_update*", "mcp__acme__query*",

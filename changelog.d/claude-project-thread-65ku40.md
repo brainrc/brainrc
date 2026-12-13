@@ -2,14 +2,18 @@
 bump: patch
 ---
 - `brainrc risk` grades a diff low, medium or high with its reasons, from one table of path classes
-  in `brainrc/risk.py`: hooks, guard rules, install, CI and release, secrets and the pack schema are
-  high; dependencies and other code are medium; docs, tests and examples are low. A pack's `[guard]`
-  rules or a new credential file make a diff high; a large diff or one that takes tests out is at
-  least medium. `--json` for CI and Gatework, `--table` to print the table (#417).
+  in `brainrc/risk.py`. High: hooks and their shipped copies and adapters, guard rules, what
+  installs and updates packs and from where, CI and release (with the templates people copy),
+  secrets, the pack schema, and the tests of the guard and of the table. Medium: dependencies,
+  shipped templates and other code. Low: docs, tests and examples. A pack's `[guard]` rules or a
+  new credential file make a diff high; a large diff, a release bump above patch, or one that takes
+  out, skips or shrinks tests is at least medium. `--json` for CI and Gatework, `--table` to print
+  the table (#417).
 - `.github/CODEOWNERS` now names the maintainer for the high-risk paths only, one line for each
   pattern in `brainrc risk`'s high classes, and a test keeps the two in step (#418).
-- A new `risk` workflow labels each pull request `risk:low`, `risk:medium` or `risk:high`, grading
-  it with the base commit's `brainrc risk`, and turns on squash auto-merge for a low-risk PR from
-  the repo's owner that is ready, targets `main` and has no `needs-human` label, once `main`
-  requires the `validate` check. It needs the `AUTO_MERGE_TOKEN` secret to merge; without it the
-  workflow only labels (#419).
+- A new `risk` workflow labels each pull request `risk:low`, `risk:medium` or `risk:high` with
+  main's `brainrc risk`, on `pull_request_target` so only main's copy runs and no PR code does. It
+  turns on squash auto-merge for a low-risk PR from the repo's owner that is ready, targets `main`
+  and has no `needs-human` label, once `main` requires the `validate` check from GitHub Actions,
+  and turns it off, failing closed, on any other outcome. The merge runs in a separate job whose
+  `auto-merge` environment holds the `AUTO_MERGE_TOKEN`; without it the workflow only labels (#419).

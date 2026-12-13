@@ -182,31 +182,42 @@ People review what is high-stakes and let routine changes merge on green checks 
 
 | Level | Classes | Review |
 |---|---|---|
-| high | `hooks`, `guard-rules`, `install`, `ci-release`, `review-rules`, `secrets`, `pack-schema` | a person, always: CODEOWNERS names the maintainer for exactly these paths |
-| medium | `dependencies`, and `code` for any path in no class | the usual review |
+| high | `hooks`, `guard-rules`, `install`, `sources`, `ci-release`, `review-rules`, `secrets`, `pack-schema` | a person, always: CODEOWNERS names the maintainer for exactly these paths |
+| medium | `dependencies`, `templates`, and `code` for any path in no class | the usual review |
 | low | `docs`, `tests`, `examples` | may merge on green checks |
 
 The levels follow the guard's tiers above: high is a hard stop, medium tier 2, low tier 1. A diff
 gets the highest level of any path it touches, a renamed file counting under both names, so a
-one-line hook change is high. A diff is also high when it changes a pack's `[guard]` tables in
-`pack.toml` (`pack-guard-rules`) or adds a file the secrets guard treats as a credential
-(`credential-file`), and at least medium when it deletes test files (`deleted-tests`), takes out
-more test definitions than it adds (`removed-tests`), or is `large` (over 400 changed lines or 25
-files). `review-rules` holds the table and CODEOWNERS themselves, so no change can lower its own
-level and merge unreviewed.
+one-line hook change is high. High covers what runs or installs code on someone's machine: the
+hooks and the shipped copies of them, the adapters that write hook entries, what installs and
+updates packs and from where, CI and release (and the workflow and pre-commit templates people
+copy), and the tests of the guard and of this table, which take their subject's class. Shipped
+templates and `mkdocs.yml` (which can name Python hooks) are medium.
+
+A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
+or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
+when it deletes test files (`deleted-tests`), takes out more test definitions than it adds
+(`removed-tests`), adds lines that skip or narrow tests (`skipped-tests`), takes more lines out of
+a test file than it adds (`shrinks-tests`), has a changelog fragment that asks for more than a
+patch release (`release-bump`), or is `large` (over 400 changed lines or 25 files). `review-rules`
+holds the table, CODEOWNERS and their tests, so no change can lower its own level and merge
+unreviewed.
 
 [`brainrc risk`](commands.md#brainrc-risk) prints the verdict with its reasons, and `--json` is
 what CI and Gatework read.
 
 On pull requests, `.github/workflows/risk.yml` labels each one `risk:low`, `risk:medium` or
-`risk:high`, grading it with the base commit's `brainrc risk` so a PR can't grade itself. It turns
-on squash auto-merge only for a PR that is low, ready (not a draft), from a branch of this repo,
-by an owner of the repo (or an agent working as one), aimed at the default branch, and without
-the `needs-human` label, and only when that branch requires the `validate` check, so GitHub waits
-for green. Anyone, an agent included, may add `needs-human` to keep a PR for a person. Each run
-turns auto-merge off before it grades, so a new push, a higher grade or the label stops a pending
-merge. The workflow uses `pull_request`, never `pull_request_target`, and a fine-grained
-`AUTO_MERGE_TOKEN` with no Workflows permission; without that secret it only labels.
+`risk:high`. It runs on `pull_request_target`, so only main's copy of the workflow runs, and it
+grades with main's `brainrc risk` and never runs the PR's code. It turns on squash auto-merge only
+for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or
+an agent working as one), aimed at the default branch, and without the `needs-human` label, and
+only when that branch requires the `validate` check from GitHub Actions, so GitHub waits for green.
+Anyone, an agent included, may add `needs-human` to keep a PR for a person. Each run turns
+auto-merge off before it grades, and again whenever the outcome isn't to turn it on, failing if it
+can't, so a new push, a higher grade, the label or an API error stops a pending merge. A separate
+job, in an `auto-merge` environment only main may use, holds the fine-grained `AUTO_MERGE_TOKEN`;
+without it the workflow only labels. Every merge to main cuts a release, an auto-merged one too,
+which is why a fragment asking for more than a patch is medium.
 
 ## Auditing what agents load
 

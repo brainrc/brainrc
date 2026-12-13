@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The risk workflow's decision (E35, #419): may this pull request auto-merge?
 
-.github/workflows/risk.yml runs it from main's checkout, never the PR's, with:
+.github/workflows/risk.yml runs it from main's checkout (pull_request_target), never the PR's, with:
   VERDICT     brainrc risk --json for the PR's head commit
   PR          the PR as GET repos/{repo}/pulls/{n} returns it now (labels, draft, head, base)
   PERMISSION  the author's permission on the repo (admin, maintain, write, read, none)
@@ -11,8 +11,9 @@
 It prints `enable` or `skip: <reason>` and exits 0. A PR auto-merges only when it is open, not a
 draft, has no needs-human label, comes from a branch of this repo (never a fork), targets the
 default branch, its author is an admin (the owner, or an agent working as the owner), the verdict
-is low and is for the PR's current head, and the default branch requires the `validate` check, so
-GitHub waits for green instead of merging at once.
+is low and is for the PR's current head, and the default branch requires the `validate` check from
+the GitHub Actions app, so GitHub waits for green instead of merging at once and a status that
+something else posts can't stand in for it.
 """
 from __future__ import annotations
 
@@ -21,14 +22,17 @@ import sys
 
 NEEDS_HUMAN = "needs-human"
 REQUIRED_CHECK = "validate"
+GITHUB_ACTIONS_APP = 15368  # the integration_id that pins a required check to GitHub Actions
 
 
 def required_checks(rules: list) -> set[str]:
+    """The checks the rules require, each pinned to the GitHub Actions app."""
     found = set()
     for rule in rules if isinstance(rules, list) else []:
         if isinstance(rule, dict) and rule.get("type") == "required_status_checks":
             for check in (rule.get("parameters") or {}).get("required_status_checks") or []:
-                if isinstance(check, dict) and isinstance(check.get("context"), str):
+                if (isinstance(check, dict) and isinstance(check.get("context"), str)
+                        and check.get("integration_id") == GITHUB_ACTIONS_APP):
                     found.add(check["context"])
     return found
 
@@ -53,7 +57,8 @@ def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, ru
     if not head.get("sha") or verdict.get("head") != head.get("sha"):
         return "skip: the grade is for an older commit"
     if REQUIRED_CHECK not in required_checks(rules):
-        return f"skip: {default} doesn't require the {REQUIRED_CHECK} check, so GitHub would merge at once"
+        return (f"skip: {default} doesn't require the {REQUIRED_CHECK} check from GitHub Actions, "
+                "so GitHub could merge without it")
     return "enable"
 
 

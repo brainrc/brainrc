@@ -27,7 +27,7 @@ SHA = "a" * 40
 PR = {"state": "open", "draft": False, "labels": [{"name": "risk:low"}],
       "head": {"sha": SHA, "repo": {"full_name": NAME}}, "base": {"ref": "main"}}
 RULES = [{"type": "required_status_checks",
-          "parameters": {"required_status_checks": [{"context": "validate"}]}}]
+          "parameters": {"required_status_checks": [{"context": "validate", "integration_id": 15368}]}}]
 LOW = {"level": "low", "head": SHA}
 
 
@@ -59,7 +59,11 @@ class DecideTest(unittest.TestCase):
         for permission in ("write", "maintain", "read", "none", ""):
             cases[f"permission {permission!r}"] = decide(permission=permission)
         for name, rules in {"no rules": [], "other check": [{"type": "required_status_checks", "parameters": {
-                "required_status_checks": [{"context": "lint"}]}}], "not a list": {}}.items():
+                "required_status_checks": [{"context": "lint", "integration_id": 15368}]}}], "not a list": {},
+                "any app": [{"type": "required_status_checks", "parameters": {
+                    "required_status_checks": [{"context": "validate"}]}}],
+                "another app": [{"type": "required_status_checks", "parameters": {
+                    "required_status_checks": [{"context": "validate", "integration_id": 1}]}}]}.items():
             cases[name] = decide(rules=rules)
         for name, result in cases.items():
             with self.subTest(case=name):
@@ -94,25 +98,49 @@ class DecideTest(unittest.TestCase):
 class WorkflowTest(unittest.TestCase):
     flow = (REPO / ".github/workflows/risk.yml").read_text(encoding="utf-8")
 
-    def test_runs_on_pull_request_with_least_privilege(self):
-        self.assertNotIn("pull_request_target", self.flow)
-        self.assertRegex(self.flow, r"(?m)^  pull_request:$")
+    def job(self, name: str) -> str:
+        jobs = self.flow[self.flow.index("\njobs:"):]
+        start = jobs.index(f"\n  {name}:")
+        nxt = re.search(r"\n  [a-z-]+:\n", jobs[start + 1:])
+        return jobs[start:start + 1 + nxt.start()] if nxt else jobs[start:]
+
+    def test_only_mains_copy_runs_and_no_pr_code_runs(self):
+        """pull_request_target runs this file as main has it; the job checks out main, never the
+        PR's head, and reads the PR's commits only as git objects."""
+        self.assertRegex(self.flow, r"(?m)^  pull_request_target:$")
+        self.assertNotRegex(self.flow, r"(?m)^  pull_request:$")
+        self.assertIn("ref: ${{ github.sha }}", self.flow)
+        self.assertNotIn("pull_request.head.ref", self.flow)
+        self.assertEqual(self.flow.count("actions/checkout@"), 1)
+        self.assertNotRegex(self.flow, r"github\.event\.pull_request\.(title|body|head\.ref|head\.label)")
+
+    def test_least_privilege(self):
         self.assertRegex(self.flow, r"(?m)^permissions: \{\}$")
-        granted = re.findall(r"(?m)^      ([a-z-]+): (read|write)", self.flow)
+        granted = re.findall(r"(?m)^      ([a-z-]+): (read|write)", self.job("grade"))
         self.assertEqual(sorted(granted), [("contents", "read"), ("pull-requests", "write")])
+        self.assertIn("permissions: {}", self.job("merge"))
 
     def test_grades_with_mains_code_and_defines_no_paths(self):
-        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", self.flow)
         self.assertIn("risk --base \"$BASE_SHA\" --head \"$HEAD_SHA\" --json", self.flow)
         self.assertIn("scripts/risk_pr.py", self.flow)
         self.assertNotRegex(self.flow, r"(?m)^\s+paths(-ignore)?:")
 
-    def test_turns_auto_merge_off_first_and_merges_only_the_graded_commit(self):
-        self.assertLess(self.flow.index("--disable-auto"), self.flow.index("risk --base"))
-        self.assertIn('--auto --squash --match-head-commit "$HEAD_SHA"', self.flow)
-        self.assertIn('GH_TOKEN="$MERGE_TOKEN"', self.flow)
+    def test_auto_merge_goes_off_first_and_stays_off_unless_enabled(self):
+        grade = self.job("grade")
+        self.assertLess(grade.index("--disable-auto"), grade.index("actions/checkout"))
+        self.assertEqual(grade.count("--disable-auto"), 2)
+        self.assertEqual(grade.count("set -euo pipefail # an API error fails the job"), 2)
+        self.assertIn("if: always() && steps.decide.outputs.decision != 'enable'", grade)
+
+    def test_only_the_merge_job_sees_the_token_and_it_checks_nothing_out(self):
+        merge = self.job("merge")
         self.assertEqual(self.flow.count("secrets."), 1)
-        self.assertIn("secrets.AUTO_MERGE_TOKEN", self.flow)
+        self.assertIn("secrets.AUTO_MERGE_TOKEN", merge)
+        self.assertIn("environment: auto-merge", merge)
+        self.assertIn("if: needs.grade.outputs.decision == 'enable'", merge)
+        self.assertNotIn("uses:", merge)
+        self.assertIn('--auto --squash --match-head-commit "$HEAD_SHA"', merge)
+        self.assertIn('GH_TOKEN="$MERGE_TOKEN"', merge)
 
     def test_actions_are_pinned_by_sha(self):
         for ref in re.findall(r"uses: (\S+)", self.flow):

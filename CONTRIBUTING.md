@@ -53,7 +53,8 @@ While the secret isn't set, the check skips with a notice instead of failing.
    for the issue. CI runs the same checks.
 
 The `risk` workflow labels each PR `risk:low`, `risk:medium` or `risk:high` from
-`brainrc risk`. A low-risk PR by the repo's owner merges by itself once `validate` passes; medium
+`brainrc risk`. A low-risk PR by the repo's owner merges by itself once `validate` passes, and
+that merge cuts a release like any other; medium
 and high wait for the maintainer, who also owns every high-risk path in `.github/CODEOWNERS`.
 Add the `needs-human` label to keep any PR for a person ([review by risk](docs/guardrails.md#review-by-risk)).
 

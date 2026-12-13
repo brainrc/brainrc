@@ -3,23 +3,37 @@
 # risk). tests/test_github_templates.py fails when this file and the table differ, so change both.
 # This file and the table are themselves high (review-rules).
 
-# hooks: hooks and plugins that run on every tool call or commit
+# hooks: hooks and plugins that run on every tool call or commit, and what installs them
 **/overrides/*/hooks/ @bxker
 **/overrides/*/plugin.js @bxker
 **/overrides/*/settings.fragment.json @bxker
+/plugins/*/hooks/ @bxker
+/.claude-plugin/ @bxker
+/.cursor-plugin/ @bxker
+/plugin.json @bxker
+/brainrc/adapters/ @bxker
+/brainrc/hookcmd.py @bxker
+/brainrc/settings.py @bxker
 /.githooks/ @bxker
 /.husky/ @bxker
-/.pre-commit-config.yaml @bxker
-/.pre-commit-hooks.yaml @bxker
+**/.pre-commit-config.yaml @bxker
+**/.pre-commit-hooks.yaml @bxker
+**/dot-pre-commit-config.yaml @bxker
+/tests/test_hooks.py @bxker
+/tests/test_windows_hooks.py @bxker
 
-# guard-rules: the guard's built-in rules and permissions
+# guard-rules: the guard's built-in rules and permissions, and their tests
 /brainrc/guard.py @bxker
 /brainrc/permissions.py @bxker
 /rules/30-guardrails.md @bxker
 /rules/40-security.md @bxker
+/tests/guard_cases.py @bxker
+/tests/test_guard_rules.py @bxker
+/tests/test_permissions.py @bxker
 
-# install: what installs, verifies and removes packs on a machine
+# install: what installs, updates, verifies and removes packs on a machine
 /brainrc/uninstall.py @bxker
+/brainrc/update.py @bxker
 /brainrc/frozen.py @bxker
 /brainrc/lock.py @bxker
 /brainrc/signing.py @bxker
@@ -27,17 +41,27 @@
 **/install.sh @bxker
 **/uninstall.sh @bxker
 
-# ci-release: CI, release and publishing
-/.github/workflows/ @bxker
-/.github/actions/ @bxker
+# sources: which packs and MCP servers install, and from where
+/brainrc/sources.py @bxker
+/packs.toml @bxker
+/mcp/servers.toml @bxker
+/brainrc/mcp_pins.py @bxker
+
+# ci-release: CI, release and publishing, in this repo and in templates people copy
+**/.github/workflows/ @bxker
+**/.github/actions/ @bxker
+**/dot-github/ @bxker
 /brainrc/release.py @bxker
 /scripts/check_dist.py @bxker
 /scripts/homebrew_formula.py @bxker
 /scripts/risk_pr.py @bxker
 
-# review-rules: what decides which changes need a person
+# review-rules: what decides which changes need a person, and its tests
 /.github/CODEOWNERS @bxker
 /brainrc/risk.py @bxker
+/tests/test_risk.py @bxker
+/tests/test_risk_pr.py @bxker
+/tests/test_github_templates.py @bxker
 
 # secrets: secret scanning and tripwires
 /.gitleaksignore @bxker

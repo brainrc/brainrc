@@ -86,7 +86,28 @@ class ClassifyTest(unittest.TestCase):
             "docs/guardrails.md": ("low", "docs"),
             "acme/README.md": ("low", "docs"),
             "changelog.d/x.md": ("low", "docs"),
-            "tests/test_hooks.py": ("low", "tests"),
+            "tests/test_a.py": ("low", "tests"),
+            "tests/test_hooks.py": ("high", "hooks"),
+            "tests/guard_cases.py": ("high", "guard-rules"),
+            "tests/test_risk.py": ("high", "review-rules"),
+            "plugins/brainrc/hooks/guard.py": ("high", "hooks"),
+            ".cursor-plugin/hooks.json": ("high", "hooks"),
+            ".claude-plugin/marketplace.json": ("high", "hooks"),
+            "plugin.json": ("high", "hooks"),
+            "brainrc/adapters/claude.py": ("high", "hooks"),
+            "brainrc/settings.py": ("high", "hooks"),
+            "brainrc/update.py": ("high", "install"),
+            "brainrc/sources.py": ("high", "sources"),
+            "packs.toml": ("high", "sources"),
+            "mcp/servers.toml": ("high", "sources"),
+            "brainrc/_templates/pack/dot-github/workflows/ci.yml": ("high", "ci-release"),
+            "brainrc/_templates/pack/dot-pre-commit-config.yaml": ("high", "hooks"),
+            "examples/pack-template/.github/workflows/ci.yml": ("high", "ci-release"),
+            "examples/pack-template/.pre-commit-config.yaml": ("high", "hooks"),
+            "brainrc/_templates/pack/tests/test_pack.py": ("medium", "templates"),
+            "brainrc/_templates/pack/README.md": ("medium", "templates"),
+            "examples/pack-template/README.md": ("medium", "templates"),
+            "mkdocs.yml": ("medium", "code"),
             "pkg/thing_test.go": ("low", "tests"),
             "examples/pack-acme/rules/x.md": ("low", "examples"),
         }
@@ -97,7 +118,7 @@ class ClassifyTest(unittest.TestCase):
 
     def test_near_misses(self):
         # Close to a high path but not one: a test about hooks, a doc about workflows, a hooks.md.
-        for path in ("tests/test_hooks.py", "docs/workflows.md", "docs/hooks/x.md", "brainrc/guardlog.py",
+        for path in ("tests/test_guard_log.py", "docs/workflows.md", "plugins/brainrc/LICENSE", "docs/hooks/x.md", "brainrc/guardlog.py",
                      "github/workflows/x.yml", "overrides/claude/hooks.md"):
             with self.subTest(path=path):
                 self.assertNotEqual(risk.level_of(path), "high")
@@ -140,6 +161,27 @@ class DiffTest(unittest.TestCase):
     def test_removing_a_test_definition_is_medium(self):
         v = Repo(self, BASE).verdict({"tests/test_a.py": "def helper():\n    pass\n"})
         self.assertEqual(classes(v), {"tests": "low", "removed-tests": "medium"})
+        self.assertEqual(v["level"], "medium")
+
+    def test_skipping_a_test_is_medium(self):
+        for skip in ("@unittest.skip('later')\n", "@pytest.mark.skip\n", "    self.skipTest('x')\n"):
+            with self.subTest(skip=skip):
+                v = Repo(self, BASE).verdict({"tests/test_a.py": skip + "def test_a():\n    pass\n"})
+                self.assertEqual(classes(v), {"tests": "low", "skipped-tests": "medium"})
+
+    def test_shrinking_a_test_file_is_medium(self):
+        base = {**BASE, "tests/test_b.py": 'CASES = [\n    "git push origin main",\n    "git push -f",\n]\n'}
+        v = Repo(self, base).verdict({"tests/test_b.py": 'CASES = [\n    "git push -f",\n]\n'})
+        self.assertEqual(classes(v), {"tests": "low", "shrinks-tests": "medium"})
+
+    def test_a_release_bump_above_patch_is_medium(self):
+        fragment = "---\nbump: {}\n---\n- A note.\n"
+        self.assertEqual(Repo(self, BASE).verdict({"changelog.d/x.md": fragment.format("patch")})["level"], "low")
+        for bump in ("minor", "major"):
+            with self.subTest(bump=bump):
+                v = Repo(self, BASE).verdict({"changelog.d/x.md": fragment.format(bump)})
+                self.assertEqual(classes(v), {"docs": "low", "release-bump": "medium"})
+        v = Repo(self, BASE).verdict({"changelog.d/x.md": "- no front matter\n"})
         self.assertEqual(v["level"], "medium")
 
     def test_renaming_a_test_is_not_a_removal(self):

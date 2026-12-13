@@ -184,13 +184,24 @@ def _allow_errors(rule_words: list[str], at: str) -> list[str]:
     if set(program) & set("*?[]"):
         return [f"{at}: an allow must name its program exactly, not `{program}`, a glob"]
     hook = _hook()
-    if program in SHELLS or hook.runner(program) or (
-            program in hook.TARGET_RUNNERS and hook.runner_execs([program, *rule_words[1:]])):
+    if program in SHELLS or hook.runner(program):
         return [f"{at}: an allow can't name `{' '.join(rule_words[:2])}`, which runs whatever it's given"]
-    if hook.run_slot_open([program, *rule_words[1:]]):
-        slot = hook.run_slot([program, *rule_words[1:]])
-        return [f"{at}: an allow must name what `{' '.join(rule_words[:slot])}` runs exactly, not "
-                f"`{rule_words[slot]}`, which could run any file or program"]
+    words = [program, *rule_words[1:]]
+    found = hook.hole(words, {i for i, w in enumerate(words) if hook._glob(w)},
+                      tail_open=program.lower().removesuffix(".exe") not in hook.TARGET_RUNNERS)
+    if found:
+        kind, i = found
+        said = " ".join(rule_words[:i])
+        word = rule_words[i] if i < len(rule_words) else "anything"
+        return [{
+            "exec": f"{at}: an allow can't name `{' '.join(rule_words[:i + 1])}`, which runs whatever it's given",
+            "option": f"{at}: an allow can't pass `{word}` before what `{said}` runs: brainrc can't tell "
+                      "what that option does there, so name the command without it",
+            "slot": f"{at}: an allow must name what `{said}` runs exactly, not `{word}`, which could run "
+                    "any file or program",
+            "install": f"{at}: an allow must name the packages `{' '.join(rule_words[:i + 1])}` installs, "
+                       "not a glob or nothing: their install scripts run as you",
+        }[kind]]
     if (stop := hard_stop(rule_words)):
         return [f"{at}: this allow would match `{stop}`, a hard stop the guard always asks about; "
                 "name the command more narrowly"]

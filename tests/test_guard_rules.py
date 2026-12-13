@@ -94,7 +94,32 @@ class GuardRulesTest(TempRepoCase):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("which could run any file or program" in e for e in errors), errors)
-        for tool in ("mcp__acme__create_*", "mcp__acme__update*", "mcp__acme__get_update*", "mcp__acme__query*"):
+        for match in ("pnpm --filter web exec *", "yarn workspace web dlx *", "docker compose exec *", "mise exec *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("pipenv run *", "bundle exec *", "docker run", "poetry run uv * *", "hatch env run *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("which could run any file or program" in e for e in errors), errors)
+        for match in ("uv run --python 3.12 *", "uv --directory web run *", "bun --cwd web *", "go run -tags x *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("can't tell what that option does there" in e for e in errors), errors)
+        for match in ("npm install *", "pip install *", "cargo install *", "uv pip install *", "go install *"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("must name the packages" in e for e in errors), errors)
+        for match in ("tsx", "java -jar", "awk"):
+            with self.subTest(match=match):
+                errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
+                self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
+        for match in ("npm install", "npm install left-pad", "pip install -r requirements.txt", "bundle exec rspec",
+                      "uv --quiet run pytest", "docker run postgres:16", "pipenv run pytest"):
+            with self.subTest(match=match):
+                self.assertEqual(pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0], [])
+        for tool in ("mcp__acme__create_*", "mcp__acme__update*", "mcp__acme__get_update*", "mcp__acme__query*",
+                     "mcp__acme__*_create", "mcp__acme__get_*_and_delete", "mcp__acme__list_*_sync"):
             with self.subTest(tool=tool):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\ntool = "{tool}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("covers no tools" in e for e in errors), errors)

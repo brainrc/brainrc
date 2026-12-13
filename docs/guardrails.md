@@ -115,30 +115,46 @@ scope = { remotes = ["github.com/acme/*"] }
 An allow's words match the command's from the start, one for one, each a glob: `gh pr create`
 covers `gh pr create --title x` but not `gh pr edit 12 --title create`, and later words are open,
 so name the command up to the part you trust. After a target runner (`make`, `npm`, `just`, …)
-(also `uv`, `go`, `cargo`, `poetry`) only a short list of options that change output or speed may
-follow (`make -j4 -k -s`, `npm --silent --if-present`, `go test -count=1`); any other option, any
-other word, or anything after `--` needs the allow to spell it out. So `make test` covers neither
-`make test deploy` nor `make test -f other.mk`, `npm run test` covers neither
-`npm run test --node-options=...` nor `npm run test -- --watch` (allow
-`npm run test -- --watch` for that), and `go test` doesn't cover `go test /tmp/x`, though each still
-trusts what the repo's own `test` target runs. An allow never covers a program that runs a command
-or package it's handed (`ssh`, `bash`, `xargs`, `python3`, `npx`, `uvx`, `pipx`, `npm exec`,
-`pnpm dlx`, `npm create <pkg>`, `npm init <pkg>`, `yarn node`, …), and it names what `uv run`,
-`go run`, `poetry run`, `hatch run`, `pdm run` and `bun` run exactly: `uv run pytest`, never
-`uv run *` (which would cover `uv run /tmp/x.py`) or `poetry run bash`. `npm run *`, `make *` and
-`just *` are fine, since they run the repo's own scripts and targets.
+(also `uv`, `go`, `cargo`, `poetry`, `pip`, `bundle`, …) only a short list of options that change
+output or speed may follow (`make -j4 -k -s`, `npm --silent --if-present`, `go test -count=1`); any
+other option, any other word, or anything after `--` needs the allow to spell it out. So `make test`
+covers neither `make test deploy` nor `make test -f other.mk`, `npm run test` covers neither
+`npm run test --node-options=...` nor `npm run test -- --watch` (allow `npm run test -- --watch` for
+that), and `go test` doesn't cover `go test /tmp/x`, though each still trusts what the repo's own
+`test` target runs.
+
+An allow never covers a program that runs a command, file or package it's handed (`ssh`, `bash`,
+`xargs`, `python3`, `java`, `tsx`, `awk`, `npx`, `uvx`, `pipx`, …), nor a word anywhere in it that
+does (`npm exec`, `pnpm --filter web dlx`, `yarn workspace web node`, `npm create <pkg>`,
+`docker exec`, `mise exec`). It names what `uv run`, `go run`, `poetry run`, `pipenv run`,
+`conda run`, `bundle exec`, `dotnet run`, `nix run`, `docker run` and `bun` run exactly:
+`uv run pytest`, never `uv run *` (which would cover `uv run /tmp/x.py`), `poetry run bash` or
+`poetry run uv …`, and with no option before it that brainrc can't classify (`uv run --python 3.12 x`,
+`bun --cwd web x`): spell such a command out with no glob, or leave it to ask. An install names its
+packages (`npm install left-pad`, `pip install -r requirements.txt`), never a glob (`npm install *`,
+`pip install *`), since install scripts run as you. `npm run *`, `make *` and `just *` are fine,
+since they run the repo's own scripts and targets; `npm run x` and other scripts named like an exec
+word need asking.
 
 A `tool` allow names one MCP server, and one that names its tools by glob (`mcp__acme-jira__*`,
 `mcp__acme-jira__get*`) covers only reads: tools whose name starts with get, list, search, read
 and the like and has no word anywhere that can change something (`get_update`, `find_replace`,
-`read_write_file` and `query`, which can run any SQL, aren't reads). Name each write tool you
-trust (`mcp__acme-jira__create_issue`); `validate` refuses a glob like `mcp__acme__create_*`,
-which covers nothing. No allow covers a tool whose name merges, deletes, publishes, sends,
-reviews or reaches people (reply, comment, message, email, mention, call, invite, share, react,
-…), a call whose input names attendees, guests, invitees or participants anywhere (nested too), a
-change to an event or a booking or appointment unless every notification field in the call says
-none (`notificationLevel`, `sendUpdates`, `sendNotifications`), or SQL that changes data or schema
-in an argument like `sql` or `query`. A scoped allow is checked in the folder the command runs in,
+`list_sync`, `get_rerun`, `view_mark_read` and `query`, which can run any SQL, aren't reads), called
+with no HTTP method but GET, HEAD or OPTIONS. Some reads have such a word in them
+(`list_workflow_runs`, `get_lock_status`, `list_invites`): name each in its own allow, as you name
+each write tool you trust (`mcp__acme-jira__create_issue`). `validate` refuses a glob with a change
+word in any part (`mcp__acme__create_*`, `mcp__acme__*_create`), which covers nothing. Tool names
+are a stopgap: pinned annotations ([#413](https://github.com/brainrc/brainrc/issues/413)) are the
+lasting answer. No allow covers a tool whose name merges, deletes, publishes, sends, reviews or
+reaches people (reply, comment, message, email, mention, call, invite, share, react, …), a call
+whose input names people anywhere, nested too (attendees, guests, invites, participants,
+recipients, members, `to`, `cc`, `bcc`, `emails`), a change to an event or a booking or appointment
+unless every notification field in the call says none (`notificationLevel`, `sendUpdates`,
+`sendNotifications`), or SQL that isn't a plain read. SQL is a read only when every statement starts
+with SELECT, SHOW, DESCRIBE, VALUES, EXPLAIN (not ANALYZE) or WITH and has no word or built-in
+function that writes (INTO, DELETE, `dblink_exec`, …); it's read from any argument named like `sql`
+or `statement`, from ones like `query`, `command`, `script` or `input` on a database's tool, and
+from lists of them. A function the database defines can still write. A scoped allow is checked in the folder the command runs in,
 after any `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
 
 `apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`

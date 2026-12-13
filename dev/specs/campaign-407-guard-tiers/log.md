@@ -58,3 +58,13 @@ or `npm create` runs; write words after a read word under a whole-server MCP all
 with write SQL; attendee fields other than Google Calendar's, nested ones, and booking tools) and
 two nits, fixed on the same branch by class: the run slot, change words anywhere in a read name,
 people keys anywhere in any call's input.
+
+## 2026-12-12T23:58:41Z · CI finished at 33931ff, the fifth review's fixes
+19 checks passed and 2 were skipped.
+
+## 2026-12-13T02:42:24Z · sixth review back
+Every fifth-round case held. Five gaps (options with a value before a runner's subcommand or run
+slot, other run-anything programs and installs, SQL writes the pattern missed, more people fields,
+more change words and POST under a whole-server MCP allow) and two nits, fixed on the same branch
+by turning each check into an allow-list: one classifier for what a runner runs, SQL read only when
+every statement parses as a plain read, and a glob with a change word in any part refused.

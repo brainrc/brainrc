@@ -144,24 +144,121 @@ MCP_SERVER_READ_WORDS = MCP_READ_WORDS - {"query"}
 MCP_CHANGE_WORDS = MCP_WRITE_WORDS | MCP_HARD_VERBS | {
     "replace", "insert", "upsert", "patch", "modify", "execute", "exec", "apply", "save", "clear", "reset",
     "toggle", "enable", "disable", "grant", "revoke", "kill", "restart", "install", "uninstall", "revert",
-    "rollback", "reschedule", "submit", "unlock", "upgrade", "migrate"}
+    "rollback", "reschedule", "submit", "unlock", "upgrade", "migrate", "sync", "run", "rerun", "start",
+    "stop", "import", "export", "subscribe", "unsubscribe", "pay", "mark", "lock", "pin", "unpin", "unstar",
+    "follow", "unfollow", "like", "unlike", "vote", "claim", "dismiss", "resolve", "refresh", "rotate",
+    "terminate", "suspend", "resume", "pause", "unpause", "retry", "dispatch", "invoke", "purchase", "buy",
+    "accept", "decline", "reject", "confirm", "unblock", "ban", "mute", "unmute", "snooze", "allow", "deny",
+    "enroll", "register", "unregister", "activate", "deactivate", "restore", "recover", "scale", "provision",
+    "spawn", "clone", "checkout", "rebase", "reboot", "shutdown", "halt", "rollout", "promote", "demote",
+    "increment", "decrement", "append", "attach", "detach", "mount", "unmount", "connect", "disconnect",
+    "join", "kick", "unschedule", "reopen", "unarchive", "transfer", "refund", "void", "redeem", "hide",
+    "unhide", "renew", "flush", "wipe", "erase", "truncate", "reindex", "vacuum", "authorize"}
+# A call whose input names an HTTP method other than these writes, whatever the tool is called
+# (fetch_url with method POST): a whole-server allow never covers it.
+MCP_SAFE_METHODS = {"get", "head", "options"}
 # Argument names that carry people a call reaches (attendees, requiredAttendees, guest_emails,
 # participants), anywhere in a call's input, and the ones that say whether they're told.
-MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invitee|participant", re.I)
+MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|people|^(to|cc|bcc|emails?)$", re.I)
 MCP_NOTIFY_KEY = re.compile(r"notif|send_?updates|send_?invit|send_?email", re.I)
 MCP_QUIET = {"none", "false", "0", "no", "off", "never"}
 # Changing an event mails its guests unless the call says not to; a booking or appointment
 # reaches its people even when it's made.
 MCP_BOOKING_WORDS = {"booking", "appointment", "reschedule", "invitation"}
-# SQL that changes data or schema at the start of a statement, in an argument named like sql or query.
-MCP_SQL_KEY = re.compile(r"sql|query|queries|statement", re.I)
-MCP_SQL_WRITE = re.compile(
-    r"(?:^|[;)]|\*/)\s*(?:DELETE\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE\s+\S+\s+SET|MERGE\s+INTO|"
-    r"REPLACE\s+INTO|UPSERT\s+INTO|TRUNCATE\s+TABLE\s|TRUNCATE\s+[\w.\"`]+\s*;|"
-    r"(?:DROP|CREATE(?:\s+OR\s+REPLACE)?|ALTER)\s+(?:TEMP(?:ORARY)?\s+|UNIQUE\s+|MATERIALIZED\s+)?"
-    r"(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW|FUNCTION|PROCEDURE|TRIGGER|SEQUENCE|USER|ROLE|TYPE|EXTENSION|POLICY)\b|"
-    r"(?:GRANT|REVOKE)\s+[\w ,]+\s+ON\s|COPY\s+[\w.\"]+(?:\s*\([^)]*\))?\s+(?:FROM|TO)\s+(?:'|STDIN|STDOUT|PROGRAM)|"
-    r"CALL\s+[\w.]+\s*\(|EXEC(?:UTE)?\s+(?:sp_|xp_|[\w.]+\s*\())", re.I | re.M)
+# SQL in a call's input counts as a read only when every statement is a plain read: it starts with
+# SELECT, SHOW, DESCRIBE, DESC, VALUES, EXPLAIN (not ANALYZE) or WITH, and no word or function in
+# it can write. Arguments named like sql or statement always hold SQL; ones named like query,
+# command, script or input do on a database tool, or when they start with a write.
+MCP_SQL_KEY = re.compile(r"sql|statement|stmt|quer(y|ies)|command|script|^q$|^input$|^code$", re.I)
+MCP_SQL_ONLY_KEY = re.compile(r"sql|statement|stmt", re.I)
+MCP_DB_WORDS = {"sql", "query", "queries", "db", "database", "databases", "statement", "statements", "table",
+                "tables", "postgres", "postgresql", "pg", "mysql", "mariadb", "sqlite", "mssql", "oracle",
+                "duckdb", "clickhouse", "snowflake", "bigquery", "redshift", "supabase", "neon", "turso",
+                "cockroach", "athena", "trino", "presto", "warehouse", "dbt", "prisma"}
+SQL_START = {"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "DROP", "CREATE",
+             "ALTER", "TRUNCATE", "GRANT", "REVOKE", "COPY", "CALL", "EXEC", "EXECUTE", "DO", "SET", "RESET",
+             "LOCK", "UNLOCK", "ATTACH", "DETACH", "PRAGMA", "VACUUM", "ANALYZE", "ANALYSE", "EXPLAIN", "SHOW",
+             "DESCRIBE", "DESC", "RENAME", "LOAD", "COMMENT", "BEGIN", "START", "COMMIT", "ROLLBACK",
+             "SAVEPOINT", "RELEASE", "USE", "VALUES", "TABLE", "REFRESH", "REINDEX", "CLUSTER", "DECLARE",
+             "PREPARE", "DEALLOCATE", "LISTEN", "NOTIFY", "UNLISTEN", "IMPORT", "HANDLER", "OPTIMIZE", "REPAIR",
+             "FLUSH", "KILL", "SHUTDOWN", "INSTALL", "UNINSTALL", "DISCARD", "CHECKPOINT", "ABORT", "REASSIGN",
+             "UNDROP", "PUT", "REMOVE", "UNLOAD", "BACKUP", "RESTORE", "DBCC", "BULK", "SECURITY", "PURGE"}
+SQL_READ_START = {"SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "VALUES", "EXPLAIN"}
+# Words that make a statement that starts as a read write something (WITH d AS (DELETE ...),
+# SELECT ... INTO, EXPLAIN ANALYZE runs the statement).
+SQL_WRITE_WORDS = {"INTO", "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "DROP", "ALTER", "CREATE",
+                   "TRUNCATE", "GRANT", "REVOKE", "EXEC", "EXECUTE", "ANALYZE", "ANALYSE", "CALL", "COPY"}
+# Built-in functions that write, reach another server or run SQL handed to them. A function the
+# database defines itself can write too, which this can't see.
+SQL_WRITE_FUNCS = re.compile(
+    r"^(dblink\w*|lo_\w+|set_config|nextval|setval|load_file|load_extension|readfile|writefile|edit|"
+    r"sys_\w+|xp_\w+|sp_\w+|query_to_xml\w*|cursor_to_xml\w*|\w*exec\w*|\w*write\w*|\w*import\w*|"
+    r"\w*export\w*|pg_(terminate|cancel|reload|rotate|switch|create|drop|read|ls|stat_reset|file|promote|"
+    r"logical|replication|advisory|try_advisory|backup|start|stop|import|export|copy|set|log)\w*)$", re.I)
+SQL_WRITE_TEXT = re.compile(r"\b(DELETE\s+FROM|INSERT\s+(\w+\s+)?INTO|UPDATE\s+\S+.*\bSET\b|DROP\s+\w+|"
+                            r"TRUNCATE\s+\w+|ALTER\s+\w+\s+\w+)", re.I | re.S)
+
+
+def _sql_strip(text: str) -> str | None:
+    """SQL with its comments, strings and quoted names blanked out, or None when it holds a part
+    that runs as SQL anyway (MySQL's /*! ... */) or a dollar-quoted body (DO $$ ... $$)."""
+    if "/*!" in text or re.search(r"\$\w*\$", text):
+        return None
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if text.startswith("--", i) or c == "#":
+            i = text.find("\n", i)
+            i = len(text) if i < 0 else i
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = len(text) if j < 0 else j + 2
+            out.append(" ")
+        elif c in "'\"`[":
+            close = "]" if c == "[" else c
+            j = i + 1
+            while j < len(text):
+                if text[j] == close and text[j + 1:j + 2] == close and close != "]":
+                    j += 2
+                elif text[j] == "\\" and c == "'":
+                    j += 2
+                elif text[j] == close:
+                    break
+                else:
+                    j += 1
+            out.append(" x ")
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def sql_read(text: str) -> bool:
+    """Every statement in this SQL only reads."""
+    stripped = _sql_strip(text)
+    if stripped is None:
+        return False
+    statements = [st for st in stripped.split(";") if st.strip()]
+    for st in statements:
+        words = re.findall(r"[A-Za-z_][\w$]*", st)
+        if not words or words[0].upper() not in SQL_READ_START:
+            return False
+        if {w.upper() for w in words} & SQL_WRITE_WORDS or re.search(r"\bFOR\s+(NO\s+KEY\s+)?(UPDATE|SHARE|KEY\s+SHARE)\b", st, re.I):
+            return False
+        if any(SQL_WRITE_FUNCS.match(f) for f in re.findall(r"([A-Za-z_][\w$.]*)\s*\(", st)
+               for f in [f.rsplit(".", 1)[-1]]):
+            return False
+    return bool(statements)
+
+
+def _sql_start(text: str) -> bool:
+    """Text that starts, after comments and brackets, with a word that starts a SQL statement."""
+    head = re.sub(r"^(\s|\(|--[^\n]*\n?|/\*.*?\*/)+", "", text, flags=re.S)
+    word = re.match(r"[A-Za-z_]+", head)
+    return bool(word) and word.group(0).upper() in SQL_START or head.startswith("/*!")
+
+
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -498,27 +595,45 @@ def rule_matches(words: list[str], seg: list[str]) -> bool:
     return all(any(fnmatch.fnmatchcase(tok, w) for tok in rest) for w in words[1:])
 
 
-# Programs that run a command handed to them, so an allow never covers them: the command they run
-# isn't one the guard reads (`ssh host 'kubectl delete ns prod'`, `python3 -c ...`).
+# Programs that run a command, file or code handed to them, so an allow never covers them: what they
+# run isn't one the guard reads (`ssh host 'kubectl delete ns prod'`, `python3 -c ...`, `java -jar x`).
 RUNNERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "pwsh", "powershell", "cmd", "eval",
            "exec", "xargs", "parallel", "watch", "ssh", "su", "sudo", "doas", "env", "nohup", "nice", "time",
            "timeout", "command", "builtin", "script", "busybox", "osascript", "node", "nodejs", "deno",
-           "perl", "ruby", "php", "lua", "rscript", "npx", "pnpx", "bunx", "uvx", "pipx"}
+           "perl", "ruby", "php", "lua", "rscript", "r", "npx", "pnpx", "bunx", "uvx", "pipx", "tsx", "ts-node",
+           "ts-node-esm", "esno", "vite-node", "babel-node", "coffee", "java", "javaw", "jshell", "jbang",
+           "kotlin", "groovy", "scala", "scala-cli", "julia", "elixir", "iex", "erl", "escript", "guile",
+           "racket", "tclsh", "expect", "awk", "gawk", "mawk", "nawk", "nix-shell", "dotnet-script"}
 INTERPRETER = re.compile(r"^(python|pypy)[\d.]*$|^(perl|ruby|php|lua)[\d.]*$")
 # Programs that run named targets: an allow for one target covers only options after it, never
 # another target (`make test` doesn't cover `make test deploy`).
 TARGET_RUNNERS = {"make", "gmake", "just", "rake", "task", "npm", "pnpm", "yarn", "bun", "invoke", "nox", "tox",
-                  "uv", "poetry", "pdm", "hatch", "go", "cargo"}
-# A package manager's subcommands that fetch and run any package (`npm exec`, `pnpm dlx`, `uv tool
-# run`, `npm init <pkg>`): an allow never covers them. create and init do so only with a word after.
+                  "uv", "poetry", "pdm", "hatch", "go", "cargo", "pipenv", "conda", "mamba", "micromamba", "rye",
+                  "pixi", "bundle", "mise", "nix", "dotnet", "pip", "pip3", "gem", "composer", "brew"}
+# Words that make a program fetch and run any package or command (`npm exec`, `pnpm dlx`, `uv tool
+# run`, `npm init <pkg>`, `docker exec`): an allow never covers them, wherever they stand
+# (`pnpm --filter web exec`, `yarn workspace web dlx`). create and init do so only with a word after.
 RUNNER_EXEC = {"npm": {"exec", "x", "create", "init"}, "pnpm": {"exec", "dlx", "create", "init"},
                "yarn": {"exec", "dlx", "create", "init", "node"}, "bun": {"x", "create", "init"},
-               "uv": {"tool"}, "go": {"tool"}}
+               "uv": {"tool"}, "go": {"tool"}, "mise": {"exec", "x"}, "dotnet": {"exec", "tool"},
+               "nix": {"shell", "develop"}, "docker": {"exec"}, "podman": {"exec"}}
 EXEC_WITH_WORD = {"create", "init"}
-# Runners whose word after `run` names the file, package or program to run (`uv run x.py`, `go run
-# /tmp/x`, `poetry run bash`); bun also runs a file named first (`bun x.ts`). An allow names that
-# word literally, and never a program that runs whatever it's given.
-RUN_SLOT = {"uv", "go", "poetry", "pdm", "hatch", "bun"}
+# Words after which the next word names the file, package, image or program to run (`uv run x.py`,
+# `go run /tmp/x`, `bundle exec rspec`, `docker run img`); bun also runs a file named first
+# (`bun x.ts`). An allow names that word literally, never a program that runs whatever it's given,
+# and every option before it must be one brainrc knows takes no value (`uv run --python 3.12 x`).
+RUN_WORDS = {"uv": {"run"}, "go": {"run"}, "poetry": {"run"}, "pdm": {"run"}, "hatch": {"run"}, "bun": {"run"},
+             "pipenv": {"run"}, "conda": {"run"}, "mamba": {"run"}, "micromamba": {"run"}, "rye": {"run"},
+             "pixi": {"run", "exec"}, "bundle": {"exec"}, "nix": {"run"}, "dotnet": {"run"},
+             "docker": {"run"}, "podman": {"run"}}
+# Words after which the next words name packages to install, whose install scripts run as you
+# (`npm install <pkg>`, `pip install <pkg>`): an allow names those packages, never a glob or nothing.
+INSTALL_WORDS = {"npm": {"install", "i", "add", "isntall"}, "pnpm": {"add", "install", "i"}, "yarn": {"add"},
+                 "bun": {"add", "install", "i"}, "pip": {"install", "download"}, "pip3": {"install", "download"},
+                 "uv": {"add", "install"}, "cargo": {"install", "add"}, "go": {"install", "get"},
+                 "gem": {"install"}, "poetry": {"add"}, "pdm": {"add"}, "pipenv": {"install"}, "rye": {"add"},
+                 "conda": {"install"}, "mamba": {"install"}, "micromamba": {"install"}, "pixi": {"add"},
+                 "brew": {"install"}, "composer": {"require"}, "dotnet": {"add"}}
 # Options that point a command at another repository, cluster or account than where it runs, so an
 # allow's scope can't vouch for it.
 ELSEWHERE = {"-R", "--repo", "--context", "--kube-context", "--kubeconfig", "--cluster", "--profile",
@@ -563,28 +678,66 @@ def runner_option_safe(prog: str, tok: str) -> bool:
     return len(tok) > 1 and all(f"-{c}" in safe for c in tok[1:])  # -ks bundles safe letters
 
 
-def runner_execs(words: list[str]) -> bool:
-    """A target runner's words that fetch and run a package (`npm exec`, `pnpm dlx`, `uv tool run`)."""
-    rest = [w for w in words[1:] if not w.startswith("-")]
-    return bool(rest) and rest[0] in RUNNER_EXEC.get(_prog(words[0]), ()) \
-        and (rest[0] not in EXEC_WITH_WORD or len(rest) > 1)
+def _glob(word: str) -> bool:
+    return bool(set(word) & set("*?["))
 
 
-def run_slot(words: list[str]) -> int | None:
-    """The index of the word that names what a runner runs (`uv run <x>`, `bun <x>`), or None."""
-    prog = _prog(words[0]) if words else ""
-    if prog not in RUN_SLOT:
+# Safe options that take a value as the next word: the run-slot scan can't tell that value from
+# what runs, so it treats them as unknown there.
+RUNNER_SAFE_VALUE = {"-count", "-run", "-timeout", "--loglevel", "-j", "--jobs"}
+
+
+def hole(words: list[str], open_at: set[int], tail_open: bool = False) -> tuple[str, int] | None:
+    """Why these words leave open what a program runs or installs, as (kind, index), or None.
+    Word i is open when i is in open_at (a glob, or a word past an allow's own); tail_open means any
+    word may follow the last one. Kinds: exec (a word that runs any package or command), option (an
+    option before what runs that brainrc can't classify), slot (what runs is open, or a program
+    that runs anything), install (packages to install left open)."""
+    if not words:
         return None
-    rest = [i for i, w in enumerate(words) if i and not w.startswith("-")]
-    if rest and words[rest[0]] == "run":
-        return rest[1] if len(rest) > 1 else None
-    return rest[0] if prog == "bun" and rest else None
+    prog = _prog(words[0]).lower().removesuffix(".exe")
+    pos = [i for i in range(1, len(words)) if not words[i].startswith("-")]
+    for n, i in enumerate(pos):
+        if words[i] in RUNNER_EXEC.get(prog, ()) and (
+                words[i] not in EXEC_WITH_WORD or n + 1 < len(pos) or tail_open):
+            return "exec", i
+    run_at = next((i for i in pos if words[i] in RUN_WORDS.get(prog, ())), None)
+    if run_at is not None or (prog == "bun" and pos):
+        scan_to = run_at if run_at is not None else pos[0]
+        slot = run_at + 1 if run_at is not None else pos[0]
+        for i in range(1, scan_to):
+            if words[i].startswith("-") and not _safe_flag(prog, words[i]):
+                return "option", i
+        while slot < len(words) and words[slot].startswith("-"):
+            if words[slot] == "--":
+                slot += 1
+                break
+            if not _safe_flag(prog, words[slot]):
+                return "option", slot
+            slot += 1
+        if slot >= len(words):
+            if tail_open:
+                return "slot", slot
+        elif slot in open_at or _glob(words[slot]) or _runs_anything(words[slot]):
+            return "slot", slot
+    for n, i in enumerate(pos):
+        if words[i] in INSTALL_WORDS.get(prog, ()):
+            later = [j for j in pos[n + 1:] if words[j] not in INSTALL_WORDS.get(prog, ())]
+            if any(j in open_at or _glob(words[j]) for j in later) or tail_open:
+                return "install", i
+            break
+    return None
 
 
-def run_slot_open(words: list[str]) -> bool:
-    """These words leave what a runner runs open: a glob or a program that runs anything there."""
-    slot = run_slot(words)
-    return slot is not None and (bool(set(words[slot]) & set("*?[")) or runner(_prog(words[slot])))
+def _safe_flag(prog: str, tok: str) -> bool:
+    """An option before what runs that takes no value and can't change what runs."""
+    return runner_option_safe(prog, tok) and ("=" in tok or tok not in RUNNER_SAFE_VALUE)
+
+
+def _runs_anything(word: str) -> bool:
+    """A word naming a program that runs what it's handed, or runs packages or targets itself."""
+    name = _prog(word).lower().removesuffix(".exe")
+    return runner(name) or name in TARGET_RUNNERS or name in RUN_WORDS or name in RUNNER_EXEC
 
 
 def runner(prog: str) -> bool:
@@ -603,9 +756,7 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
     if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
         return False
     prog = _prog(seg[0])
-    if prog in TARGET_RUNNERS and runner_execs(seg):
-        return False
-    if (slot := run_slot(seg)) is not None and slot < len(words) and (run_slot_open(seg) or set(words[slot]) & set("*?[")):
+    if hole(seg, {i for i in range(len(seg)) if i >= len(words) or _glob(words[i])}):
         return False  # `uv run *` doesn't cover `uv run /tmp/x.py`; nothing covers `uv run bash`
     if prog in TARGET_RUNNERS:
         # Words the allow spells out are its own choice; a glob word and every word after the
@@ -875,6 +1026,8 @@ def _walk(value, key: str = ""):
             yield from _walk(v, str(k))
     elif isinstance(value, list):
         for v in value:
+            if not isinstance(v, (dict, list)):
+                yield key, v  # {"queries": ["DELETE FROM t"]}
             yield from _walk(v, key)
 
 
@@ -906,10 +1059,27 @@ def _mcp_reaches_people(tool_name: str, tool_input) -> bool:
     return any(_stem_in(w, MCP_BOOKING_WORDS) for w in words) or event and not creates
 
 
-def mcp_sql_write(tool_input) -> bool:
-    """SQL that changes data or schema in an argument named like sql, query or statement."""
+def mcp_sql_write(tool_name: str, tool_input) -> bool:
+    """SQL in the call's input that isn't a plain read (see sql_read): in an argument named like
+    sql or statement, in one named like query or command on a database tool, or anywhere such an
+    argument starts with a statement that writes."""
+    if not isinstance(tool_input, dict):
+        return False
+    server, words = _tool_words(tool_name)
+    db = any(w in MCP_DB_WORDS or w.endswith(("db", "sql")) for w in server + words)
+    for key, value in _walk(tool_input):
+        if not (isinstance(value, str) and MCP_SQL_KEY.search(key) and _sql_start(value)):
+            continue
+        if (db or MCP_SQL_ONLY_KEY.search(key) or SQL_WRITE_TEXT.search(value)) and not sql_read(value):
+            return True
+    return False
+
+
+def mcp_method_write(tool_input) -> bool:
+    """The call's input names an HTTP method that writes (POST, PUT, DELETE, ...)."""
     return isinstance(tool_input, dict) and any(
-        isinstance(v, str) and MCP_SQL_KEY.search(k) and MCP_SQL_WRITE.search(v) for k, v in _walk(tool_input))
+        re.fullmatch(r"(http_?)?method|verb", k, re.I) and isinstance(v, str) and v.strip().lower() not in MCP_SAFE_METHODS
+        for k, v in _walk(tool_input))
 
 
 def mcp_hard(tool_name: str, tool_input: dict | None = None) -> str | None:
@@ -932,22 +1102,27 @@ def mcp_hard(tool_name: str, tool_input: dict | None = None) -> str | None:
             return f"MCP tool {parts[-1]} can {hard} on {parts[1]}"
     if _mcp_reaches_people(tool_name, tool_input):
         return f"MCP tool {parts[-1]} can mail the people on it on {parts[1]}"
-    if mcp_sql_write(tool_input):
+    if mcp_sql_write(tool_name, tool_input):
         return f"MCP tool {parts[-1]} runs SQL that changes data on {parts[1]}"
     return None
 
 
 def read_glob(glob: str) -> bool:
     """An allow's tool glob that can cover a tool: its literal start is empty or a read word
-    (mcp__acme__get_*), since a glob covers only reads. mcp__acme__create_* covers nothing."""
+    (mcp__acme__get_*), and no literal piece of it names a change (mcp__acme__*_create,
+    mcp__acme__get_*_and_delete), since a glob covers only reads."""
     tool = glob.split("__", 2)[-1]
-    head = re.split(r"[*?\[]", tool, maxsplit=1)[0]
-    if head == tool:
+    pieces = re.split(r"\*|\?|\[[^\]]*\]?", tool)
+    if len(pieces) == 1:
         return True
-    server, words = _tool_words(f"mcp__{glob.split('__')[1] if '__' in glob else ''}__{head}")
-    while words and words[0] in server:
-        words = words[1:]
-    return not words or words[0] in MCP_SERVER_READ_WORDS and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words)
+    server, _ = _tool_words(f"mcp__{glob.split('__')[1] if '__' in glob else ''}__x")
+    words = [w for piece in pieces for w in _tool_words(f"mcp__x__{piece}")[1]]
+    head = _tool_words(f"mcp__x__{pieces[0]}")[1]
+    while head and head[0] in server:
+        head = head[1:]
+    if head and head[0] not in MCP_SERVER_READ_WORDS:
+        return False
+    return not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words) and not set(words) & MCP_STEP_WORDS
 
 
 def one_server(glob: str) -> bool:
@@ -961,7 +1136,8 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path,
     rules = conf["rules"]
     # An allow names one server, and one that names its tools by glob covers only reads.
     usable = [r for r in rules if r.get("action") != "allow" or one_server(str(r.get("tool", "")))
-              and (mcp_read(tool_name) or not set(str(r["tool"]).split("__", 2)[-1]) & set("*?["))]
+              and (mcp_read(tool_name) and not mcp_method_write(tool_input)
+                   or not set(str(r["tool"]).split("__", 2)[-1]) & set("*?["))]
     found = pack_rule(tool_name, "", usable, cwd) if rules else {}
     if "deny" in found:
         pack, reason, words = found["deny"]

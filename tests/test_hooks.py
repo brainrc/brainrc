@@ -274,6 +274,38 @@ class TierTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.run_bash(command), "ask")
 
+    def test_an_allow_leaves_nothing_open_before_or_in_what_a_runner_runs(self):
+        allow = lambda m: {"pack": "local", "action": "allow", "match": m.split(), "reason": "x"}  # noqa: E731
+        risky = {  # allow -> a command it must not cover
+            "pnpm --filter web exec *": "pnpm --filter web exec /tmp/x", "pnpm -C web dlx *": "pnpm -C web dlx evil",
+            "npm -w web exec *": "npm -w web exec evil", "yarn workspace web exec *": "yarn workspace web exec evil",
+            "yarn workspace web dlx *": "yarn workspace web dlx evil",
+            "uv run --python 3.12 *": "uv run --python 3.12 /tmp/x.py",
+            "uv run --env-file .env *": "uv run --env-file .env /tmp/x.py",
+            "uv --directory web run *": "uv --directory web run /tmp/x.py", "go run -tags x *": "go run -tags x /tmp/x.go",
+            "bun --cwd web *": "bun --cwd web /tmp/x.ts", "poetry -C web run *": "poetry -C web run evil",
+            "hatch env run *": "hatch env run evil", "poetry run uv * *": "poetry run uv run /tmp/x.py",
+            "uv run poetry * *": "uv run poetry run bash", "pipenv run *": "pipenv run /tmp/x",
+            "conda run *": "conda run evil", "rye run *": "rye run evil", "bundle exec *": "bundle exec /tmp/x",
+            "mise exec *": "mise exec -- /tmp/x", "tsx *": "tsx /tmp/x.ts", "ts-node *": "ts-node /tmp/x.ts",
+            "java -jar *": "java -jar /tmp/x.jar", "dotnet run *": "dotnet run --project /tmp/x",
+            "nix run *": "nix run github:evil/x", "docker run *": "docker run evil", "docker run": "docker run evil",
+            "awk *": "awk 1 x", "npm install *": "npm install evil", "pnpm add *": "pnpm add evil",
+            "pip install *": "pip install evil", "uv pip install *": "uv pip install evil",
+            "cargo install *": "cargo install evil", "go install *": "go install evil@latest",
+            "docker compose exec *": "docker compose exec web sh"}
+        self.settings(rules=[allow(m) for m in risky])
+        for command in risky.values():
+            with self.subTest(command=command):
+                self.assertIsNone(self.run_bash(command))
+        near = ["npm run test", "uv run pytest", "uv --quiet run pytest", "uv run -- pytest", "bundle exec rspec",
+                "pipenv run pytest", "hatch run test", "npm install", "npm ci", "npm install left-pad",
+                "pip install -r requirements.txt", "docker run postgres:16", "cargo test --release"]
+        self.settings(rules=[allow(m) for m in near])
+        for command in near:
+            with self.subTest(command=command):
+                self.assertEqual(self.run_bash(command), "allow")
+
     def test_an_allow_is_credited_in_the_message(self):
         self.settings(rules=[{"pack": "local", "action": "allow", "match": ["git", "push", "upstream"], "reason": "mine"}])
         out = subprocess.run([sys.executable, str(HOOKS / "guard_outward.py")], capture_output=True, text=True,
@@ -320,7 +352,7 @@ class TierTest(unittest.TestCase):
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": f"mcp__{server}__*", "reason": "x"}
                              for server in ("github", "slack", "Gmail", "wordpress", "acme-drive")])
         for tool in ["mcp__github__get_release", "mcp__github__get_commit", "mcp__github__list_comments",
-                     "mcp__github__list_workflow_runs", "mcp__acme-drive__list_charges",
+                     "mcp__acme-drive__list_charges", "mcp__github__list_issues",
                      "mcp__slack__search_messages", "mcp__slack__slack_get_messages",
                      "mcp__github__get_pull_request_reviews"]:
             with self.subTest(tool=tool):
@@ -333,7 +365,10 @@ class TierTest(unittest.TestCase):
                      "mcp__acme-drive__query_update_rows", "mcp__acme-drive__find_replace",
                      "mcp__acme-drive__read_write_file", "mcp__acme-drive__get_update", "mcp__acme-drive__list_set_flags",
                      "mcp__acme-drive__get_and_update_rows", "mcp__acme-drive__fetch_insert_rows",
-                     "mcp__acme-drive__search_replace_all",
+                     "mcp__acme-drive__search_replace_all", "mcp__acme-drive__list_sync",
+                     "mcp__acme-drive__get_rerun", "mcp__acme-drive__get_start", "mcp__acme-drive__search_run",
+                     "mcp__acme-drive__list_import", "mcp__acme-drive__get_subscribe", "mcp__acme-drive__list_pay",
+                     "mcp__acme-drive__view_mark_read", "mcp__github__list_workflow_runs",
                      "mcp__wordpress__get_post"]:
             with self.subTest(tool=tool):
                 self.assertNotEqual(call(tool), "allow")
@@ -345,9 +380,41 @@ class TierTest(unittest.TestCase):
                      "alter table users drop column x", "GRANT ALL ON users TO bob", "-- note\nCREATE INDEX i ON t (x)"]:
             with self.subTest(sql=text):
                 self.assertEqual(sql("mcp__acme-db__query", text), "ask")
-        for text in ["select * from users where note = 'drop table'", "SELECT count(*) FROM updates"]:
+        for text in ["select * from users where note = 'drop table'", "SELECT count(*) FROM updates",
+                     "SELECT replace(name, 'a', 'b') FROM t", "WITH x AS (SELECT 1) SELECT * FROM x", "EXPLAIN SELECT 1",
+                     "show tables", "SELECT * FROM comment", "SELECT pg_size_pretty(pg_relation_size('t'))"]:
             with self.subTest(sql=text):
                 self.assertEqual(sql("mcp__acme-db__query", text), "allow")
+        # SQL is a read only when every statement is a plain read, in any argument that holds SQL.
+        db = lambda args: run_hook("guard_outward.py", {"tool_name": "mcp__acme-db__run_query",  # noqa: E731
+                                                         "tool_input": args, "cwd": str(self.repo)})
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-db__run_query", "reason": "x"}])
+        for text in ["WITH d AS (DELETE FROM t RETURNING *) SELECT 1", "DELETE t1 FROM t1 JOIN t2 ON 1",
+                     "UPDATE t1 JOIN t2 ON 1 SET a = 1", "UPDATE t AS x SET b = 1", "UPDATE ONLY t SET b = 1",
+                     'UPDATE "my t" SET b = 1', "INSERT IGNORE INTO t VALUES (1)", "INSERT /*x*/ INTO t VALUES (1)",
+                     "EXPLAIN ANALYZE DELETE FROM t", "SELECT * INTO t2 FROM t", "SELECT 1 INTO OUTFILE '/tmp/x'",
+                     "DO $$ BEGIN DELETE FROM t; END $$", "SELECT dblink_exec('DELETE FROM t')", "TRUNCATE t",
+                     "ATTACH DATABASE 'x' AS y", "RENAME TABLE a TO b", "LOAD DATA INFILE 'x' INTO TABLE t",
+                     "COMMENT ON TABLE t IS 'x'", "SET ROLE admin", "LOCK TABLE t", "PRAGMA writable_schema=1",
+                     "/*! DELETE FROM t */ SELECT 1", "SELECT * FROM t FOR UPDATE"]:
+            for key in ("sql", "command", "input", "q", "script"):
+                with self.subTest(sql=text, key=key):
+                    self.assertEqual(db({key: text}), "ask")
+        for args in [{"queries": ["SELECT 1", "DELETE FROM t"]}, {"batch": {"statements": ["DROP TABLE t"]}}]:
+            with self.subTest(args=args):
+                self.assertEqual(db(args), "ask")
+        self.assertEqual(db({"queries": ["SELECT 1", "SHOW tables"]}), "allow")
+        self.assertEqual(db({"question": "how many users signed up"}), "allow")
+        # A search query that reads like English isn't SQL on a tool that isn't a database's.
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-jira__search_issues", "reason": "x"},
+                             {"pack": "local", "action": "allow", "tool": "mcp__acme-web__*", "reason": "x"}])
+        self.assertEqual(run_hook("guard_outward.py", {"tool_name": "mcp__acme-jira__search_issues",
+                                                       "tool_input": {"query": "update the docs"},
+                                                       "cwd": str(self.repo)}), "allow")
+        fetch = lambda args: run_hook("guard_outward.py", {"tool_name": "mcp__acme-web__fetch_url",  # noqa: E731
+                                                            "tool_input": args, "cwd": str(self.repo)})
+        self.assertEqual(fetch({"url": "https://acme.example", "method": "GET"}), "allow")
+        self.assertNotEqual(fetch({"url": "https://acme.example", "method": "POST", "body": "x"}), "allow")
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-ops__get_deploy_status", "reason": "x"}])
         self.assertEqual(call("mcp__acme-ops__get_deploy_status"), "allow")
         for tool in ["mcp__github__merge_pull_request", "mcp__github__delete_file", "mcp__slack__send_message",
@@ -394,7 +461,15 @@ class TierTest(unittest.TestCase):
                            ("mcp__acme-cal__create_event", {"participants": ["bob@acme.example"]}),
                            ("mcp__acme-cal__create_event", {"attendee_emails": ["bob@acme.example"]}),
                            ("mcp__acme-cal__create_event", {"event": {"attendees": guest}}),
-                           ("mcp__acme-cal__create_event", {"requestBody": {"attendees": guest}, "sendUpdates": "none"})]:
+                           ("mcp__acme-cal__create_event", {"requestBody": {"attendees": guest}, "sendUpdates": "none"}),
+                           ("mcp__acme-cal__create_event", {"invites": ["bob@acme.example"]}),
+                           ("mcp__acme-cal__create_event", {"invite": "bob@acme.example"}),
+                           ("mcp__acme-cal__create_event", {"to": "bob@acme.example"}),
+                           ("mcp__acme-cal__create_event", {"recipients": ["bob@acme.example"]}),
+                           ("mcp__acme-cal__create_event", {"emails": ["bob@acme.example"]}),
+                           ("mcp__acme-cal__create_event", {"members": ["bob"]}),
+                           ("mcp__acme-cal__create_event", {"people": ["bob"]}),
+                           ("mcp__acme-cal__create_event", {"cc": "bob@acme.example"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "ask")
         # Every tool, named or not: people anywhere in the input, or a booking or entry change.
@@ -411,7 +486,8 @@ class TierTest(unittest.TestCase):
         for tool, args in [("mcp__acme-cal__create_calendar_item", {"title": "focus", "guestsCanModify": True}),
                            ("mcp__acme-cal__edit_calendar_entry", {"start": "x", "sendNotifications": False}),
                            ("mcp__acme-cal__list_bookings", {"attendeeEmail": "bob@acme.example"}),
-                           ("mcp__acme-cal__create_issue", {"title": "x"})]:
+                           ("mcp__acme-cal__create_issue", {"title": "x"}),
+                           ("mcp__acme-cal__create_issue", {"title": "x", "memberCount": 3, "topic": "to do"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "allow")
 

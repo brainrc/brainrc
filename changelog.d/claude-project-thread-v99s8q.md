@@ -12,10 +12,14 @@ bump: patch
   checked where the command runs and never covers `--repo` or `--context` elsewhere; a `tool` allow
   names one MCP server, covers only read tools when it names them by glob, and never covers a tool
   that merges, deletes, publishes, sends, reviews or reaches people, a call that names attendees
-  or guests anywhere in its input, an event or booking change that may mail them, or write SQL.
-  After `make`, `npm`, `go`, `cargo`, `uv` and other target runners an allow covers only options
-  that change output or speed, never `npx`, `uvx`, `pipx`, `npm exec` or `npm create`, and names
-  what `uv run`, `go run`, `poetry run` or `bun` runs exactly. A deny beats
+  or other people anywhere in its input, an event or booking change that may mail them, a call
+  with an HTTP method that writes, or SQL that isn't a plain read (every statement a SELECT, SHOW,
+  DESCRIBE, VALUES, EXPLAIN without ANALYZE or WITH, with nothing in it that writes).
+  After `make`, `npm`, `go`, `cargo`, `uv`, `pip` and other target runners an allow covers only
+  options that change output or speed, never `npx`, `uvx`, `java`, `tsx` or a word anywhere that
+  runs any package (`npm exec`, `pnpm --filter web dlx`, `docker exec`), names what `uv run`,
+  `go run`, `poetry run`, `bundle exec`, `docker run` or `bun` runs exactly with no unknown option
+  before it, and names the packages an install installs. A deny beats
   an ask beats an allow; `validate` refuses an allow that would match a hard stop, names a program
   by glob or one that runs what it's handed (`ssh`, a shell, an interpreter, `npx`), and the hook
   never lets one cover a hard stop (#410).

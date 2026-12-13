@@ -36,7 +36,8 @@ jobs:
     # Not for the release commit this job pushed itself with the deploy key.
     if: >-
       github.event_name != 'push' || !(startsWith(github.event.head_commit.message, 'Release v')
-      && github.event.head_commit.author.email == '41898282+github-actions[bot]@users.noreply.github.com')
+      && github.event.head_commit.author.email == '41898282+github-actions[bot]@users.noreply.github.com'
+      && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release # only main may use it; it holds RELEASE_DEPLOY_KEY
@@ -64,6 +65,7 @@ jobs:
           remote=origin
           if [ -n "$DEPLOY_KEY" ]; then
             # Push over SSH with the deploy key, trusting only GitHub's published ed25519 host key.
+            trap 'rm -f "$RUNNER_TEMP/deploy_key"' EXIT # gone as soon as the pushes are done
             ( umask 077; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key" )
             echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" \
               > "$RUNNER_TEMP/known_hosts"
@@ -77,6 +79,12 @@ jobs:
             git commit -m "Release v${version}"
           fi
           if git rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+            # The tag must be on the commit that set VERSION, the release commit: a tag pushed
+            # anywhere else would have dist, PyPI and Homebrew build from it.
+            if [ "$(git rev-list -n 1 "v${version}")" != "$(git log -1 --format=%H -- VERSION)" ]; then
+              echo "::error::v${version} isn't on the commit that set VERSION; check who pushed it before releasing."
+              exit 1
+            fi
             echo "v${version} already tagged"
             git push "$remote" HEAD:main
           else

@@ -144,6 +144,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("StrictHostKeyChecking=yes", release)
         self.assertIn('git push --atomic "$remote" HEAD:main', release)
         self.assertIn("startsWith(github.event.head_commit.message, 'Release v')", release)
+        self.assertIn("head_commit.committer.email ==", release)
+        self.assertIn("trap 'rm -f \"$RUNNER_TEMP/deploy_key\"' EXIT", release)
+        self.assertIn('"$(git rev-list -n 1 "v${version}")" != "$(git log -1 --format=%H -- VERSION)"', release)
         self.assertIn("environment: release", job(self.text, "homebrew"))
 
     def test_pypi_publishes_by_trusted_publishing_from_environment_pypi(self):

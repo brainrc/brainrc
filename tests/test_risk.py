@@ -91,6 +91,10 @@ class ClassifyTest(unittest.TestCase):
             "tests/test_homebrew_formula.py": ("high", "ci-release"),
             "tests/test_pack_schemas.py": ("high", "pack-schema"),
             "tests/test_ci_tripwires.py": ("high", "secrets"),
+            "tests/test_cli_args.py": ("high", "install"),
+            "tests/test_init.py": ("high", "install"),
+            "tests/test_brainrc.py": ("high", "install"),
+            "tests/test_pack_settings_keys.py": ("high", "hooks"),
             "rules/10-git.md": ("medium", "code"),
             "docs/guardrails.md": ("low", "docs"),
             "acme/README.md": ("low", "docs"),
@@ -201,6 +205,29 @@ class DiffTest(unittest.TestCase):
                 self.assertEqual(classes(v), {"tests": "low", "edits-tests": "medium"})
         early = base["tests/test_b.py"].replace("    def test_b(self):\n", "    def test_b(self):\n        return\n")
         self.assertIn("edits-tests", classes(Repo(self, base).verdict({"tests/test_b.py": early})))
+        # a new test, with its own helper's return, added to an existing file stays low
+        grown = base["tests/test_b.py"] + ("\n    def helper(self):\n        return 1\n"
+                                           "\n    def test_c(self):\n        return self.assertEqual(self.helper(), 1)\n")
+        self.assertEqual(Repo(self, base).verdict({"tests/test_b.py": grown})["level"], "low")
+
+    def test_moving_a_test_out_of_discovery_is_medium(self):
+        for dest in ("tests/helper_a.py", "brainrc/old_a.py"):
+            with self.subTest(dest=dest):
+                repo = Repo(self, BASE)
+                repo.git("mv", "tests/test_a.py", dest)
+                self.assertIn("edits-tests", classes(repo.verdict()))
+
+    def test_patching_out_the_runner_is_medium(self):
+        for patch in ("import unittest\nunittest.TestCase.assertEqual = lambda *a, **k: None\n",
+                      "import unittest\nunittest.TestCase.run = lambda self, result=None: None\n",
+                      "def test_a():\n    pass\n\n\nassertTrue = lambda *a: None\n"):
+            with self.subTest(patch=patch):
+                v = Repo(self, BASE).verdict({"tests/conftest_x.py": patch})
+                self.assertIn("skipped-tests", classes(v))
+
+    def test_skip_words_outside_tests_dont_count(self):
+        v = Repo(self, BASE).verdict({"docs/testing.md": "Mark a known bug with `@unittest.expectedFailure`.\n"})
+        self.assertEqual(v["level"], "low")
 
     def test_new_tests_stay_low(self):
         v = Repo(self, BASE).verdict({"tests/test_new.py": "def helper():\n    return 1\n\n\ndef test_n():\n    pass\n",

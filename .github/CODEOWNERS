@@ -24,6 +24,7 @@
 /tests/test_hook_latency.py @bxker
 /tests/test_adapters.py @bxker
 /tests/test_adapter_goldens.py @bxker
+/tests/test_pack_settings_keys.py @bxker
 
 # guard-rules: the guard's built-in rules and permissions, and their tests
 /brainrc/guard.py @bxker
@@ -56,6 +57,9 @@
 /tests/test_copy_mode.py @bxker
 /tests/test_plan_cases.py @bxker
 /tests/test_npx_shim.py @bxker
+/tests/test_brainrc.py @bxker
+/tests/test_cli_args.py @bxker
+/tests/test_init.py @bxker
 
 # sources: which packs and MCP servers install, and from where, and its tests
 /brainrc/sources.py @bxker

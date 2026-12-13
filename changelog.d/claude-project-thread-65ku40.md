@@ -19,4 +19,5 @@ bump: patch
   `auto-merge` environment holds the `AUTO_MERGE_TOKEN`; without it the workflow only labels (#419).
 - `release.yml` pushes the release commit and tag with a deploy key, `RELEASE_DEPLOY_KEY` in a
   `release` environment only `main` may use, so `main`'s ruleset can let the key bypass it instead
-  of GitHub Actions. Without the key it pushes with `GITHUB_TOKEN` as before (#419).
+  of GitHub Actions. Without the key it pushes with `GITHUB_TOKEN` as before. A tag for the version
+  that isn't on the commit that set `VERSION` stops the release (#419).

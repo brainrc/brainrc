@@ -81,8 +81,9 @@ upload of that version gets it on the next run, or when you run the workflow by 
 release → Run workflow**). If publishing fails, run it again before the next merge; once `VERSION`
 moves on, the earlier version stays off PyPI. Users pin a tag ([install](docs/install.md)). The release
 commit and tag go to `main` with a deploy key, secret `RELEASE_DEPLOY_KEY` in GitHub environment
-`release` (deployments from `main` only). When `main` has a ruleset, put **Deploy keys**, not GitHub
-Actions, on its bypass list: any workflow's `GITHUB_TOKEN` with `contents: write`, a pull request's
+`release` (deployments from `main` only). An existing tag must be on the commit that set `VERSION`,
+or the run fails. When `main` and the `v*` tags have rulesets, put **Deploy keys**, not GitHub
+Actions, on their bypass lists: any workflow's `GITHUB_TOKEN` with `contents: write`, a pull request's
 included, could push past the rule as GitHub Actions. Without the key the workflow pushes with
 `GITHUB_TOKEN`, which works only while no rule protects `main`.
 

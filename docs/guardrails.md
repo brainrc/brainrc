@@ -197,8 +197,9 @@ copy), and the tests of all of these, which take their subject's class. Shipped 
 A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
 or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
 when it deletes test files (`deleted-tests`), takes out more test definitions than it adds
-(`removed-tests`), adds lines that skip or narrow tests (`skipped-tests`), changes or takes out
-any line of an existing test file or adds a `return` to one (`edits-tests`: low is new tests only),
+(`removed-tests`), adds lines to a test file that skip or narrow tests or patch out the runner or
+its asserts (`skipped-tests`), changes, moves or takes out any line of an existing test file or
+adds a `return` inside a test it already had (`edits-tests`: low is new tests only),
 has a changelog fragment that asks for more than a patch release, read as the release reads it
 (`release-bump`), or is `large` (over 400 changed lines or 25 files). `review-rules`
 holds the table, CODEOWNERS and their tests, so no change can lower its own level and merge

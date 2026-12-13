@@ -47,7 +47,7 @@ CLASSES = (
         "brainrc/hookcmd.py", "brainrc/settings.py", ".githooks/", ".husky/", "**/.pre-commit-config.yaml",
         "**/.pre-commit-hooks.yaml", "**/dot-pre-commit-config.yaml", "tests/test_hooks.py",
         "tests/test_windows_hooks.py", "tests/test_hook_latency.py", "tests/test_adapters.py",
-        "tests/test_adapter_goldens.py")),
+        "tests/test_adapter_goldens.py", "tests/test_pack_settings_keys.py")),
     PathClass("guard-rules", "high", "the guard's built-in rules and permissions, and their tests", (
         "brainrc/guard.py", "brainrc/permissions.py", "rules/30-guardrails.md", "rules/40-security.md",
         "tests/guard_cases.py", "tests/test_guard_rules.py", "tests/test_permissions.py")),
@@ -57,7 +57,7 @@ CLASSES = (
         "brainrc/signing.py", "bin/", "**/install.sh", "**/uninstall.sh", "scripts/check_install.py",
         "tests/test_uninstall.py", "tests/test_lock.py", "tests/test_lockfile_spec.py",
         "tests/test_frozen.py", "tests/test_copy_mode.py", "tests/test_plan_cases.py",
-        "tests/test_npx_shim.py")),
+        "tests/test_npx_shim.py", "tests/test_brainrc.py", "tests/test_cli_args.py", "tests/test_init.py")),
     PathClass("sources", "high", "which packs and MCP servers install, and from where, and its tests", (
         "brainrc/sources.py", "packs.toml", "mcp/servers.toml", "brainrc/mcp_pins.py",
         "tests/test_mcp_pins.py", "tests/test_pins.py")),
@@ -97,6 +97,9 @@ TEST_SKIP = re.compile(r"unittest\.skip|\bskipTest\(|\bskipIf\(|\bskipUnless\(|\
                        r"|pytest\.mark\.(?:skip|xfail)"
                        r"|pytest\.(?:skip|xfail)\(|\bt\.Skip(?:f|Now)?\(|\b(?:it|test|describe)\.(?:skip|only|todo)\("
                        r"|\bx(?:it|describe|test)\(")
+# A line that patches the test runner or its asserts, which can make every test pass.
+TEST_PATCH = re.compile(r"\bTestCase\.\w+\s*=(?!=)|\.(?:assert\w*|run|fail\w*)\s*=(?!=)|\bassert\w*\s*=\s*lambda"
+                        r"|setattr\([^)]*(?:TestCase|['\"](?:assert|run|fail))|\bunittest\.main\s*=(?!=)")
 
 
 @dataclass
@@ -221,42 +224,72 @@ def diff(cwd: Path, base: str, head: str | None) -> tuple[list[Change], str, str
     return sorted(by_path.values(), key=lambda c: c.path), text, start
 
 
-def _net(text: str, pattern: re.Pattern[str]) -> int:
-    """How many more diff lines matching pattern the diff takes out than it puts in."""
-    net, in_hunk = 0, False
+def is_test(path: str) -> bool:
+    return "tests" in {cls.name for cls in classes_of(path)}
+
+
+def _diff_lines(text: str):
+    """(path, sign, line, new line number or None) for each line a `-U0` diff adds (+) or removes (-)."""
+    old = new = None
+    in_hunk, n = False, 0
     for line in text.splitlines():
         if line.startswith("diff --git"):
+            old = new = None
             in_hunk = False
+        elif not in_hunk and line.startswith("--- "):
+            old = line[6:] if line.startswith("--- a/") else None
+        elif not in_hunk and line.startswith("+++ "):
+            new = line[6:] if line.startswith("+++ b/") else None
         elif line.startswith("@@"):
             in_hunk = True
-        elif in_hunk and line[:1] in "+-" and pattern.search(line[1:]):
-            net += 1 if line[0] == "-" else -1
-    return net
+            m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line)
+            n = int(m.group(1)) if m else 0
+        elif in_hunk and line[:1] == "+":
+            yield new or old, "+", line[1:], n
+            n += 1
+        elif in_hunk and line[:1] == "-":
+            yield new or old, "-", line[1:], None
 
 
 def removed_tests(text: str) -> int:
     """How many more test definitions the diff takes out than it puts in."""
-    return max(_net(text, TEST_DEF), 0)
-
-
-def added_returns(text: str) -> set[str]:
-    """Files the diff adds a `return` line to: in an existing test, that can end it early."""
-    found, path, in_hunk = set(), None, False
-    for line in text.splitlines():
-        if line.startswith("diff --git"):
-            path, in_hunk = None, False
-        elif line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
-        elif line.startswith("@@"):
-            in_hunk = True
-        elif in_hunk and path and line.startswith("+") and re.match(r"\s*return\b", line[1:]):
-            found.add(path)
-    return found
+    net = sum(1 if sign == "-" else -1 for _, sign, line, _ in _diff_lines(text) if TEST_DEF.search(line))
+    return max(net, 0)
 
 
 def skipped_tests(text: str) -> int:
-    """How many more lines that skip or narrow tests the diff puts in than it takes out."""
-    return max(-_net(text, TEST_SKIP), 0)
+    """How many more lines that skip, narrow or patch out tests the diff puts into test files than it
+    takes out."""
+    net = sum(1 if sign == "+" else -1 for path, sign, line, _ in _diff_lines(text)
+              if path and is_test(path) and (TEST_SKIP.search(line) or TEST_PATCH.search(line)))
+    return max(net, 0)
+
+
+def added_returns(text: str) -> dict[str, list[int]]:
+    """The new line numbers of each `return` line the diff adds to a test file."""
+    found: dict[str, list[int]] = {}
+    for path, sign, line, n in _diff_lines(text):
+        if sign == "+" and path and is_test(path) and re.match(r"\s*return\b", line):
+            found.setdefault(path, []).append(n)
+    return found
+
+
+def returns_in_old_tests(cwd: Path, start: str, head: str | None, change: Change, lines: list[int]) -> bool:
+    """True when an added `return` sits in a test function the file already had: it can end that test
+    early. A helper's return, or one in a new test, is fine."""
+    new = (_show(cwd, head, change.path) or "").splitlines()
+    old_tests = set(re.findall(r"(?m)^\s*(?:async\s+)?def (test\w*)", _show(cwd, start, change.old or change.path) or ""))
+    for n in lines:
+        if not 0 < n <= len(new):
+            return True
+        indent = len(new[n - 1]) - len(new[n - 1].lstrip())
+        for above in reversed(new[:n - 1]):
+            m = re.match(r"(\s*)(?:async\s+)?def (\w+)", above)
+            if m and len(m.group(1)) < indent:
+                if m.group(2) in old_tests:
+                    return True
+                break
+    return False
 
 
 def release_bump(cwd: Path, head: str | None, change: Change) -> str | None:
@@ -293,25 +326,27 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
         if path not in r["paths"]:
             r["paths"].append(path)
 
+    edits = "changes, moves or takes out lines of existing tests (low is new tests only)"
     for c in changes:
         for path in filter(None, (c.old, c.path)):
             for cls in classes_of(path):
                 add(cls.level, cls.name, cls.why, path)
             if c.status != "D" and _secrets_guard().is_secret_file(path):
                 add("high", "credential-file", "a file the secrets guard treats as a credential", path)
-        if "tests" in {cls.name for cls in classes_of(c.path)}:
-            if c.status == "D":
-                add("medium", "deleted-tests", "deletes test files", c.path)
-            elif c.deleted or (c.status == "M" and c.path in returns):
-                add("medium", "edits-tests", "changes or takes out lines of existing tests (low is new tests only)",
-                    c.path)
+        if c.status == "D" and is_test(c.path):
+            add("medium", "deleted-tests", "deletes test files", c.path)
+        elif c.old and c.status == "R" and (is_test(c.old) or is_test(c.path)):
+            add("medium", "edits-tests", edits, c.old)  # a move can take a test out of discovery
+        elif is_test(c.path) and (c.deleted or (c.status == "M" and c.path in returns)):
+            add("medium", "edits-tests", edits, c.path)
     for path in guard_files:
         add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
     for path, bump in (bumps or {}).items():
         add("medium", "release-bump", "a changelog fragment asks for more than a patch release", f"{path} ({bump})")
     if skipped:
         reasons["skipped-tests"] = {"level": "medium", "class": "skipped-tests",
-                                    "why": f"adds {skipped} line(s) that skip or narrow tests", "paths": []}
+                                    "why": f"adds {skipped} line(s) that skip, narrow or patch out tests",
+                                    "paths": []}
     if removed:
         reasons["removed-tests"] = {"level": "medium", "class": "removed-tests",
                                     "why": f"takes out {removed} more test definition(s) than it adds", "paths": []}
@@ -333,8 +368,11 @@ def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
     guard_files = [c.path for c in changes if PurePosixPath(c.path).name == "pack.toml"
                    and guard_rules_changed(cwd, start, head, c)]
     bumps = {c.path: bump for c in changes if (bump := release_bump(cwd, head, c))}
+    found = added_returns(text)
+    returns = {c.path for c in changes if c.status == "M" and c.path in found
+               and returns_in_old_tests(cwd, start, head, c, found[c.path])}
     verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text),
-                     skipped=skipped_tests(text), bumps=bumps, returns=added_returns(text))
+                     skipped=skipped_tests(text), bumps=bumps, returns=returns)
     return {**verdict, "base": base, "head": head}
 
 

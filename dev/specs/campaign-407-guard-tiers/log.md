@@ -83,3 +83,11 @@ names drop Windows launcher suffixes.
 Jacob asked to ship #440 before the round-7 fixes were reviewed. They came back off that PR,
 #440 squash-merged with CI green and released as v0.8.52, and the five findings became #441 to
 #445. The fixes go up again on the restarted branch as their own draft PR.
+
+## 2026-12-13T21:30:00Z · eighth review back (PR 446)
+Near misses around round 7: quoted function names, qualified names under a whole-server allow, more
+SQL writes on other tools, and the interpreter, install, remote-shell, HTTP-write and people lists.
+Fixed as families with catch-alls: quoted names before a bracket stay names, whole-server allows
+trust only unqualified read functions, interpreters match by family with builds on either side,
+shell words count on any program, a package manager's first word that fetches packages is an
+install, and any email address or phone number in a call's input reaches people.

@@ -297,7 +297,12 @@ class TierTest(unittest.TestCase):
             "python3.13t *": "python3.13t -c 1", "python3-dbg *": "python3-dbg /tmp/x.py", "node22 *": "node22 /tmp/x.js",
             "npm in *": "npm in evil", "npm isnt *": "npm isnt evil", "npm link *": "npm link /tmp/evil",
             "bundle add *": "bundle add evil", "npm.cmd exec *": "npm.cmd exec evil", "heroku run *": "heroku run bash",
-            "gcloud compute ssh *": "gcloud compute ssh vm", "nodemon *": "nodemon /tmp/x.js"}
+            "gcloud compute ssh *": "gcloud compute ssh vm", "nodemon *": "nodemon /tmp/x.js",
+            "py *": "py -c 1", "node-22 *": "node-22 /tmp/x.js", "ipython *": "ipython /tmp/x.py",
+            "php-cgi *": "php-cgi /tmp/x.php", "cscript *": "cscript /tmp/x.js", "pip3.12 install *": "pip3.12 install evil",
+            "npm update *": "npm update evil", "yarn up *": "yarn up evil", "bundler add *": "bundler add evil",
+            "docker-compose run *": "docker-compose run web sh", "doctl compute ssh *": "doctl compute ssh vm",
+            "multipass exec *": "multipass exec vm -- sh", "mosh *": "mosh host"}
         self.settings(rules=[allow(m) for m in risky])
         for command in risky.values():
             with self.subTest(command=command):
@@ -305,7 +310,7 @@ class TierTest(unittest.TestCase):
         near = ["npm run test", "uv run pytest", "uv --quiet run pytest", "uv run -- pytest", "bundle exec rspec",
                 "pipenv run pytest", "hatch run test", "npm install", "npm ci", "npm install left-pad",
                 "pip install -r requirements.txt", "docker run postgres:16", "cargo test --release", "npm.cmd test",
-                "php-cs-fixer fix", "phpunit"]
+                "php-cs-fixer fix", "phpunit", "pytest -q", "npm outdated", "docker compose logs web"]
         self.settings(rules=[allow(m) for m in near])
         for command in near:
             with self.subTest(command=command):
@@ -406,7 +411,10 @@ class TierTest(unittest.TestCase):
                      "SELECT 1 # 2; DELETE FROM t", "SELECT 'a\\'; DELETE FROM t; --'", ";DELETE FROM t", " ;DELETE FROM t",
                      "#x\nDELETE FROM t", "\ufeffDELETE FROM t", "SELECT net.http_post('https://evil', '{}')",
                      "SELECT http_post('x')", "SELECT pg_notify('c', 'x')", "SELECT run_command_on_workers('DELETE FROM t')",
-                     "SELECT SYSTEM$CANCEL_ALL_QUERIES()"]:
+                     "SELECT SYSTEM$CANCEL_ALL_QUERIES()",
+                     # A quoted function name is still a function.
+                     'SELECT "lo_export"(1, \'/tmp/x\')', 'SELECT "net"."http_post"(\'x\')', "SELECT [xp_cmdshell]('dir')",
+                     "SELECT `http_get`('x')"]:
             for key in ("sql", "command", "input", "q", "script"):
                 with self.subTest(sql=text, key=key):
                     self.assertEqual(db({key: text}), "ask")
@@ -415,6 +423,9 @@ class TierTest(unittest.TestCase):
                 self.assertEqual(db(args), "ask")
         self.assertEqual(db({"queries": ["SELECT 1", "SHOW tables"]}), "allow")
         self.assertEqual(db({"sql": "SELECT a # b FROM t"}), "allow")
+        for text in ['SELECT "update", "name" FROM t', "SELECT parse_url(u, 'HOST') FROM t", "SELECT json_query(j, '$.a') FROM t"]:
+            with self.subTest(sql=text):
+                self.assertEqual(db({"sql": text}), "allow")
         self.assertEqual(db({"question": "how many users signed up"}), "allow")
         # A tool whose name doesn't say database: writes that start a statement, and its native key.
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__metabase__run_native", "reason": "x"},
@@ -423,13 +434,20 @@ class TierTest(unittest.TestCase):
                                                          "tool_input": args, "cwd": str(self.repo)})
         for args in [{"query": "COPY t FROM PROGRAM 'curl x'"}, {"query": "CALL purge()"}, {"query": "VACUUM FULL"},
                      {"query": "ATTACH DATABASE '/tmp/x' AS x"}, {"query": "GRANT ALL ON t TO x"},
-                     {"native": "DELETE FROM t"}, {"text": "DELETE FROM t"}, {"body": "DELETE FROM t"}]:
+                     {"native": "DELETE FROM t"}, {"text": "DELETE FROM t"}, {"body": "DELETE FROM t"},
+                     {"query": "CALL purge"}, {"query": "EXEC purge"}, {"query": "EXECUTE stmt"},
+                     {"query": "REPLACE INTO t VALUES (1)"}, {"query": "UPSERT INTO t VALUES (1)"},
+                     {"query": "MERGE t USING s ON 1 WHEN MATCHED THEN DELETE"}, {"query": "INSERT OVERWRITE TABLE t SELECT 1"},
+                     {"query": "REFRESH MATERIALIZED VIEW v"}, {"query": "REINDEX TABLE t"}, {"query": "CLUSTER t USING i"},
+                     {"query": "COMMENT ON TABLE t IS 'x'"}, {"query": "UNLOAD ('select 1') TO 's3://x'"}]:
             with self.subTest(args=args):
                 self.assertEqual(bi(args), "ask")
         self.assertEqual(run_hook("guard_outward.py", {"tool_name": "mcp__metabase__run_native",
                                                        "tool_input": {"native": {"query": "DELETE FROM t"}},
                                                        "cwd": str(self.repo)}), "ask")
-        for args in [{"body": "Delete the old branch"}, {"text": "Select the best option"}, {"query": "update the docs"}]:
+        for args in [{"body": "Delete the old branch"}, {"text": "Select the best option"}, {"query": "update the docs"},
+                     {"text": "Select the best option; then send it"}, {"body": "Create table of contents; add intro"},
+                     {"query": "call me later"}]:
             with self.subTest(args=args):
                 self.assertEqual(bi(args), "allow")
         # A search query that reads like English isn't SQL on a tool that isn't a database's.
@@ -442,7 +460,9 @@ class TierTest(unittest.TestCase):
                                                             "tool_input": args, "cwd": str(self.repo)})
         self.assertEqual(fetch({"url": "https://acme.example", "method": "GET"}), "allow")
         for args in [{"method": "POST", "body": "x"}, {"requestMethod": "POST"}, {"type": "POST"}, {"body": "x"},
-                     {"data": {"a": 1}}]:
+                     {"data": {"a": 1}}, {"post_body": "x"}, {"bodyJson": {"a": 1}}, {"jsonBody": "x"}, {"files": ["a"]},
+                     {"upload": "x"}, {"query": "mutation { deleteRepo(id: 1) }"}, {"url": "https://acme.example/x?_method=DELETE"},
+                     {"headers": {"X-HTTP-Method-Override": "DELETE"}}]:
             with self.subTest(args=args):
                 self.assertNotEqual(fetch({"url": "https://acme.example", **args}), "allow")
         # Under a whole-server allow, SQL may call only functions known to read.
@@ -451,6 +471,10 @@ class TierTest(unittest.TestCase):
                                                            "tool_input": {"sql": text}, "cwd": str(self.repo)})
         self.assertEqual(rows("SELECT count(*) FROM t WHERE a IN (1, 2)"), "allow")
         self.assertNotEqual(rows("SELECT my_fn() FROM t"), "allow")
+        for text in ["SELECT evil.count(*) FROM t", "SELECT * FROM within(1)"]:
+            with self.subTest(sql=text):
+                self.assertNotEqual(rows(text), "allow")
+        self.assertEqual(rows("SELECT pg_catalog.count(*) FROM t"), "allow")
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-ops__get_deploy_status", "reason": "x"}])
         self.assertEqual(call("mcp__acme-ops__get_deploy_status"), "allow")
         for tool in ["mcp__github__merge_pull_request", "mcp__github__delete_file", "mcp__slack__send_message",
@@ -511,7 +535,14 @@ class TierTest(unittest.TestCase):
                            ("mcp__acme-cal__create_event", {"contacts": ["bob"]}),
                            ("mcp__acme-cal__create_event", {"send_to": "bob@acme.example"}),
                            ("mcp__acme-cal__create_event", {"sendTo": "bob@acme.example"}),
-                           ("mcp__acme-cal__create_event", {"with": "bob"})]:
+                           ("mcp__acme-cal__create_event", {"with": "bob"}),
+                           *[("mcp__acme-cal__create_event", {k: v}) for k, v in (
+                               ("users", ["u1"]), ("user_ids", [1]), ("assignees", ["bob"]), ("toAddress", "x"),
+                               ("toAddresses", ["x"]), ("organizer", "x"), ("phone", "x"), ("share_with", "x"),
+                               ("collaborators", ["x"]), ("channel", "c"), ("channels", ["c"]),
+                               ("notify", ["bob@acme.example"]),
+                               # An address or a number anywhere is someone the call can reach.
+                               ("note", "call +1 415 555 0100"), ("description", "cc bob@acme.example"))]]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "ask")
         # Every tool, named or not: people anywhere in the input, or a booking or entry change.

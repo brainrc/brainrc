@@ -107,18 +107,26 @@ class GuardRulesTest(TempRepoCase):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("can't tell what that option does there" in e for e in errors), errors)
         for match in ("npm install *", "pip install *", "cargo install *", "uv pip install *", "go install *",
-                      "npm in *", "npm isnt *", "npm link *", "bundle add *"):
+                      "npm in *", "npm isnt *", "npm link *", "bundle add *", "pip3.12 install *", "npm update *",
+                      "npm up *", "pnpm up *", "yarn up *", "bun link *", "bun update *", "bundle update *",
+                      "bundler add *", "composer update *"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("must name the packages" in e for e in errors), errors)
         for match in ("tsx", "java -jar", "awk", "python3.13t *", "python3-dbg *", "node22 *", "pythonw *",
-                      "npm.cmd exec *", "heroku run *", "gcloud compute ssh *", "nodemon *"):
+                      "npm.cmd exec *", "heroku run *", "gcloud compute ssh *", "nodemon *", "py *", "py3 *",
+                      "node-22 *", "node_22 *", "ruby-3.3 *", "ipython *", "graalpy *", "micropython *",
+                      "truffleruby *", "php-cgi *", "bun1 *", "cscript *", "wscript *", "docker-compose exec *",
+                      "docker-compose run *", "podman-compose run *", "az vm run-command invoke *",
+                      "fly machine exec *", "railway run *", "doctl compute ssh *", "mosh *", "multipass exec *",
+                      "lxc exec *", "composer run *"):
             with self.subTest(match=match):
                 errors = pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0]
                 self.assertTrue(any("runs whatever it's given" in e for e in errors), errors)
         for match in ("npm install", "npm install left-pad", "pip install -r requirements.txt", "bundle exec rspec",
                       "uv --quiet run pytest", "docker run postgres:16", "pipenv run pytest", "php-cs-fixer fix",
-                      "phpunit", "npm.cmd test"):
+                      "phpunit", "npm.cmd test", "pytest *", "rubocop *", "perltidy *", "node-gyp rebuild",
+                      "npm ci", "npm outdated", "docker compose logs *"):
             with self.subTest(match=match):
                 self.assertEqual(pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{match}"\nreason = "r"\n'))[0], [])
         for tool in ("mcp__acme__create_*", "mcp__acme__update*", "mcp__acme__get_update*", "mcp__acme__query*",

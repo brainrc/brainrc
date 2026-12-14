@@ -133,6 +133,22 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 if m and not m.group(1).startswith("./"):
                     self.assertRegex(m.group(1), r"@[0-9a-f]{40}$", f"{wf.name}: {line.strip()}")
 
+    def test_release_pushes_to_main_with_the_deploy_key_from_a_main_only_environment(self):
+        """main's ruleset lets the deploy key bypass it, not GitHub Actions, so a pull request's own
+        workflow can't push to main (E35). The push trusts only GitHub's ed25519 host key, and the
+        run the key's push starts stops at its own release commit."""
+        release = job(self.text, "release")
+        self.assertIn("environment: release", release)
+        self.assertIn("secrets.RELEASE_DEPLOY_KEY", release)
+        self.assertEqual(self.text.count("RELEASE_DEPLOY_KEY }}"), 1)
+        self.assertIn("StrictHostKeyChecking=yes", release)
+        self.assertIn('git push --atomic "$remote" HEAD:main', release)
+        self.assertIn("startsWith(github.event.head_commit.message, 'Release v')", release)
+        self.assertIn("head_commit.committer.email ==", release)
+        self.assertIn("trap 'rm -f \"$RUNNER_TEMP/deploy_key\"' EXIT", release)
+        self.assertIn('"$(git rev-list -n 1 "v${version}")" != "$(git log -1 --format=%H -- VERSION)"', release)
+        self.assertIn("environment: release", job(self.text, "homebrew"))
+
     def test_pypi_publishes_by_trusted_publishing_from_environment_pypi(self):
         pypi = job(self.text, "pypi")
         self.assertIn("name: pypi\n", pypi)
@@ -148,8 +164,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("contents: read", self.text.split("jobs:")[0])
 
     def test_dist_builds_from_the_tag_with_pinned_tools_and_no_write_token(self):
+        """By the release commit's SHA, which the tag is on: a tag can move after the push (E35)."""
         dist = job(self.text, "dist")
-        self.assertIn("ref: v${{ needs.release.outputs.version }}", dist)
+        self.assertIn("ref: ${{ needs.release.outputs.sha }}", dist)
+        self.assertIn("ref: ${{ needs.release.outputs.sha }}", job(self.text, "homebrew"))
+        self.assertNotIn("ref: v${{", self.text)
+        self.assertIn('sha="$(git rev-list -n 1 "v${version}")"', job(self.text, "release"))
         self.assertIn("persist-credentials: false", dist)
         self.assertIn("contents: read", dist)
         self.assertNotIn("contents: write", dist)

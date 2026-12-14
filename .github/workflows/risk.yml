@@ -1,0 +1,141 @@
+name: risk
+
+# Grade each pull request with `brainrc risk` and label it risk:low, risk:medium or risk:high
+# (E35, #419). A low-risk PR from one of the repo's owners (or an agent working as one) gets squash
+# auto-merge, so it merges once the required `validate` check passes; anything else waits for a
+# person. The needs-human label, which anyone may add, keeps a PR out of auto-merge.
+#
+# Only main's copy of this file ever runs: it triggers on pull_request_target, which runs the
+# workflow from the default branch, so a PR that edits this file changes nothing until it merges
+# (and such a PR is high). Nothing here runs the PR's code: the job checks out main and fetches the
+# PR's commits only as git objects for `git diff` and `git show`. main's brainrc risk grades them,
+# so a PR can't lower its own grade, and scripts/risk_pr.py, also from main, decides.
+#
+# Each run first turns auto-merge off, and if the outcome is anything but `enable` it turns it off
+# again and fails when it can't. If GitHub refuses both calls, auto-merge from an earlier grade stays
+# on; the red run is the sign, so look at any open PR whose `risk` run failed.
+#
+# The merge job alone sees AUTO_MERGE_TOKEN, an environment secret of the `auto-merge` environment,
+# which only main may use; it checks out nothing. A merge that GITHUB_TOKEN turned on starts no
+# other workflow, and release.yml must run on every merge to main, so the token is a person's:
+# a fine-grained token for this repo only with Contents and Pull requests read and write and no
+# Workflows permission. Without the secret the job only labels. Every auto-merge cuts a release.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+
+permissions: {}
+
+concurrency:
+  group: risk-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  grade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # the risk label, and turning auto-merge off
+    outputs:
+      decision: ${{ steps.decide.outputs.decision }}
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Turn auto-merge off until the new grade is in
+        run: |
+          set -euo pipefail # an API error fails the job instead of leaving auto-merge on
+          on="$(gh api "repos/$REPO/pulls/$PR" --jq '.auto_merge != null')"
+          if [ "$on" = true ]; then
+            gh pr merge "$PR" --repo "$REPO" --disable-auto
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }} # main, the commit this workflow file came from; never the PR's
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Grade the PR with main's brainrc risk
+        id: grade
+        run: |
+          if [ ! -f brainrc/risk.py ]; then
+            echo "::notice::main has no brainrc risk yet, so nothing grades this PR."
+            exit 0
+          fi
+          git fetch --no-tags --quiet origin "+refs/pull/$PR/head:refs/remotes/pr/head"
+          if [ "$(git rev-parse refs/remotes/pr/head)" != "$HEAD_SHA" ]; then
+            echo "::notice::The PR has a newer commit; its own run grades it."
+            exit 0
+          fi
+          python3 scripts/brainrc.py risk --base "$BASE_SHA" --head "$HEAD_SHA" --json > "$RUNNER_TEMP/risk.json"
+          { echo '```'; python3 scripts/brainrc.py risk --base "$BASE_SHA" --head "$HEAD_SHA"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          level="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["level"])' "$RUNNER_TEMP/risk.json")"
+          echo "level=$level" >> "$GITHUB_OUTPUT"
+      - name: Label the PR with its risk
+        if: steps.grade.outputs.level != ''
+        env:
+          LEVEL: ${{ steps.grade.outputs.level }}
+        run: |
+          for other in low medium high; do
+            if [ "$other" != "$LEVEL" ]; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/risk:$other" --silent 2>/dev/null || true
+            fi
+          done
+          gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=risk:$LEVEL" --silent
+      - name: Decide on auto-merge
+        id: decide
+        if: steps.grade.outputs.level != ''
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          permission="$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission 2>/dev/null || echo none)"
+          gh api "repos/$REPO/rules/branches/$DEFAULT_BRANCH" > "$RUNNER_TEMP/rules.json" 2>/dev/null \
+            || echo '[]' > "$RUNNER_TEMP/rules.json"
+          decision="$(python3 scripts/risk_pr.py "$RUNNER_TEMP/risk.json" "$RUNNER_TEMP/pr.json" "$permission" \
+            "$REPO" "$DEFAULT_BRANCH" "$RUNNER_TEMP/rules.json")"
+          echo "Auto-merge: $decision" >> "$GITHUB_STEP_SUMMARY"
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          if [ "$decision" != enable ]; then
+            echo "::notice::Auto-merge stays off: ${decision#skip: }."
+          fi
+      - name: Keep auto-merge off
+        if: always() && steps.decide.outputs.decision != 'enable'
+        run: |
+          set -euo pipefail # an API error fails the job instead of leaving auto-merge on
+          on="$(gh api "repos/$REPO/pulls/$PR" --jq '.auto_merge != null')"
+          if [ "$on" = true ]; then
+            gh pr merge "$PR" --repo "$REPO" --disable-auto
+          fi
+
+  merge:
+    needs: grade
+    if: needs.grade.outputs.decision == 'enable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: auto-merge # only main may use it, and only it holds the token
+    permissions: {}
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO: ${{ github.repository }}
+      MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
+    steps:
+      - name: Turn on auto-merge for the graded commit
+        run: |
+          if [ -z "$MERGE_TOKEN" ]; then
+            echo "::notice::Low risk, but the auto-merge environment has no AUTO_MERGE_TOKEN, so a person merges it."
+            exit 0
+          fi
+          # --match-head-commit: only the commit just graded merges. When the required checks have
+          # already passed, gh merges at once instead of waiting.
+          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR" --repo "$REPO" --auto --squash --match-head-commit "$HEAD_SHA"

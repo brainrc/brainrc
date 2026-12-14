@@ -52,6 +52,13 @@ While the secret isn't set, the check skips with a notice instead of failing.
 5. Open a pull request that says why, what changed, and how to verify it, with `Closes #N`
    for the issue. CI runs the same checks.
 
+The `risk` workflow labels each PR `risk:low`, `risk:medium` or `risk:high` from
+`brainrc risk`. Docs, examples and test data are low; any change to code, tests included, is at
+least medium. A low-risk PR by the repo's owner merges by itself once `validate` passes, and
+that merge cuts a release like any other; medium
+and high wait for the maintainer, who also owns every high-risk path in `.github/CODEOWNERS`.
+Add the `needs-human` label to keep any PR for a person ([review by risk](docs/guardrails.md#review-by-risk)).
+
 PRs are **squash-merged**: one commit per change on `main`, titled by the PR. A Gatework
 branch's checkpoint commits stay on the branch; its `dev/specs/<slug>/` folder carries the record.
 
@@ -73,9 +80,13 @@ that secret the step skips with a notice. Each run works on the
 version in `VERSION` at `main`'s tip: a tag without a release, a missing asset or a missing PyPI
 upload of that version gets it on the next run, or when you run the workflow by hand (**Actions →
 release → Run workflow**). If publishing fails, run it again before the next merge; once `VERSION`
-moves on, the earlier version stays off PyPI. Users pin a tag ([install](docs/install.md)). If `main` is
-protected, add GitHub Actions to the rule's bypass list so the workflow can push its release
-commit and tag.
+moves on, the earlier version stays off PyPI. Users pin a tag ([install](docs/install.md)). The release
+commit and tag go to `main` with a deploy key, secret `RELEASE_DEPLOY_KEY` in GitHub environment
+`release` (deployments from `main` only). An existing tag must be on the commit that set `VERSION`,
+or the run fails. When `main` and the `v*` tags have rulesets, put **Deploy keys**, not GitHub
+Actions, on their bypass lists: any workflow's `GITHUB_TOKEN` with `contents: write`, a pull request's
+included, could push past the rule as GitHub Actions. Without the key the workflow pushes with
+`GITHUB_TOKEN`, which works only while no rule protects `main`.
 
 After each release, the `docs` workflow builds the docs site from the new tag (`mkdocs.yml`, one
 version per minor release with mike) and pushes it to the `gh-pages` branch. GitHub Pages serves

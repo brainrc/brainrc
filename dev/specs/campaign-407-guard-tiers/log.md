@@ -68,3 +68,38 @@ slot, other run-anything programs and installs, SQL writes the pattern missed, m
 more change words and POST under a whole-server MCP allow) and two nits, fixed on the same branch
 by turning each check into an allow-list: one classifier for what a runner runs, SQL read only when
 every statement parses as a plain read, and a glob with a change word in any part refused.
+
+## 2026-12-13T06:53:18Z · CI finished at 72f025c, the sixth review's fixes
+19 checks passed and 2 were skipped.
+
+## 2026-12-13T07:23:49Z · seventh review back
+Every sixth-round case held. Five gaps (SQL a dialect reads differently, functions that reach out,
+SQL on tools not named for a database, interpreter builds, and smaller list gaps) fixed on the same
+branch by class: SQL is read every way a dialect could and called a read only if every reading is,
+whole-server allows trust only known-read SQL functions, interpreters match by family, and program
+names drop Windows launcher suffixes.
+
+## 2026-12-13T13:52:50Z · #440 shipped at 72f025c's code, round 7 moved
+Jacob asked to ship #440 before the round-7 fixes were reviewed. They came back off that PR,
+#440 squash-merged with CI green and released as v0.8.52, and the five findings became #441 to
+#445. The fixes go up again on the restarted branch as their own draft PR.
+
+## 2026-12-13T21:30:00Z · eighth review back (PR 446)
+Near misses around round 7: quoted function names, qualified names under a whole-server allow, more
+SQL writes on other tools, and the interpreter, install, remote-shell, HTTP-write and people lists.
+Fixed as families with catch-alls: quoted names before a bracket stay names, whole-server allows
+trust only unqualified read functions, interpreters match by family with builds on either side,
+shell words count on any program, a package manager's first word that fetches packages is an
+install, and any email address or phone number in a call's input reaches people.
+
+## 2026-12-13T23:21:00Z · re-review back (PR 446)
+Round 8's catch-alls over-blocked (shell words in arguments, fetch keys, addresses inside text) and
+lists kept missing cases. SQL on other tools flipped: a statement word that isn't English means only a
+plain read passes. Shell words count only where a subcommand goes; fetch writes come from the
+request's own fields; an address or number counts only as a whole value.
+
+## 2026-12-14T01:30:00Z · second re-review back (PR 446)
+The English rule read only one dialect and counted English words used as names; it now needs every
+reading to be English, skips names, and lets verbs missing SQL's own words ("Update docs") stay
+English. Address lists and display names count again; fetch bodies match by key parts. Two test edits
+from the last round were undone; the free-text address cases now pass on purpose, noted in the test.

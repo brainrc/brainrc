@@ -188,7 +188,7 @@ def _allow_errors(rule_words: list[str], at: str) -> list[str]:
         return [f"{at}: an allow can't name `{' '.join(rule_words[:2])}`, which runs whatever it's given"]
     words = [program, *rule_words[1:]]
     found = hook.hole(words, {i for i, w in enumerate(words) if hook._glob(w)},
-                      tail_open=program.lower().removesuffix(".exe") not in hook.TARGET_RUNNERS)
+                      tail_open=hook._name(program) not in hook.TARGET_RUNNERS)
     if found:
         kind, i = found
         said = " ".join(rule_words[:i])

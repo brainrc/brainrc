@@ -476,7 +476,7 @@ class TierTest(unittest.TestCase):
                                                        "tool_input": {"native": {"query": "DELETE FROM t"}},
                                                        "cwd": str(self.repo)}), "ask")
         for args in [{"body": "Delete the old branch"}, {"text": "Select the best option"}, {"query": "update the docs"},
-                     {"text": "Select the best option; then send it"}, {"body": "Create the table of contents; add intro"},
+                     {"text": "Select the best option; then send it"}, {"body": "Create table of contents; add intro"},
                      {"query": "call me later"}]:
             with self.subTest(args=args):
                 self.assertEqual(bi(args), "allow")
@@ -571,8 +571,8 @@ class TierTest(unittest.TestCase):
                                ("toAddresses", ["x"]), ("organizer", "x"), ("phone", "x"), ("share_with", "x"),
                                ("collaborators", ["x"]), ("channel", "c"), ("channels", ["c"]),
                                ("notify", ["bob@acme.example"]),
-                               # An address or a number anywhere is someone the call can reach.
-                               ("note", "+1 415 555 0100"), ("description", "bob@acme.example"))]]:
+                               # A field whose whole value is an address or a number is someone the call reaches.
+                               ("note", "+1 415 555 0100"), ("description", "Bob <bob@acme.example>"))]]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "ask")
         # Every tool, named or not: people anywhere in the input, or a booking or entry change.
@@ -594,6 +594,11 @@ class TierTest(unittest.TestCase):
                            ("mcp__acme-cal__create_issue", {"title": "x", "photo": "a.png", "auto": "yes"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "allow")
+        # An address or a number inside free text reaches no one by itself (a note, a co-author line):
+        # these two asked until the re-review of #446 and now pass on purpose.
+        for args in [{"note": "call +1 415 555 0100"}, {"description": "cc bob@acme.example"}]:
+            with self.subTest(args=args):
+                self.assertEqual(call("mcp__acme-cal__create_issue", {"title": "x", **args}), "allow")
 
     def _mcp(self, tool, args):
         return run_hook("guard_outward.py", {"tool_name": tool, "tool_input": args, "cwd": str(self.repo)})
@@ -647,6 +652,43 @@ class TierTest(unittest.TestCase):
                            ("mcp__acme__create_issue", {"title": "x", "user_agent": "x"})]:
             with self.subTest(args=args):
                 self.assertEqual(self._mcp(tool, args), "allow")
+
+    def test_english_words_in_comments_strings_or_names_do_not_make_sql_english(self):
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-bi__run_card", "reason": "x"}])
+        for text in ["KILL 123 # stop the query", "SHUTDOWN # the end", "INSTALL PLUGIN x SONAME 'y.so' # the plugin",
+                     "CALL purge # the", "NOTIFY c, 'x\\' the'", "OPTIMIZE TABLE it.payroll", "ANALYZE us.orders",
+                     "PURGE TABLE it", "CALL it -- x", "NOTIFY us", "DELETE payroll", "LIST 's3://x'"]:
+            with self.subTest(sql=text):
+                self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "ask")
+        for text in ["Insert a row into the sheet", "Update docs", "Delete old branches", "List open issues",
+                     "Set up the repo", "Update issue #42 for the release"]:
+            with self.subTest(text=text):
+                self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "allow")
+
+    def test_fetch_bodies_by_key_parts_and_mutations_in_any_field(self):
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-web__*", "reason": "x"}])
+        fetch = lambda args: self._mcp("mcp__acme-web__fetch_url", {"url": "https://acme.example", **args})  # noqa: E731
+        for args in [{"payload_json": "x"}, {"content_body": "x"}, {"q": "mutation { x }"},
+                     {"doc": "mutation B($i: ID) { d }"}, {"operationString": "query A { a } mutation B { d }"},
+                     {"type": "post"}]:
+            with self.subTest(args=args):
+                self.assertNotEqual(fetch(args), "allow")
+        for args in [{"format": "POST"}, {"title": "DELETE"}, {"q": "mutation testing (fast)"},
+                     {"headers": {"Content-Type": "text/html", "Content-Disposition": "inline"}}]:
+            with self.subTest(args=args):
+                self.assertEqual(fetch(args), "allow")
+
+    def test_address_lists_numbers_and_thread_keys_reach_people_and_settings_do_not(self):
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme__create_item", "reason": "x"}])
+        for args in [{"x": "Bob <bob@acme.example>"}, {"x": "<bob@acme.example>"}, {"x": '"Bob" <bob@acme.example>'},
+                     {"x": "bob@acme.example, eve@acme.example"}, {"x": "tel:+14155550100"},
+                     {"to_number": "4155550100"}, {"number": "4155550100"}, {"chat_id": 123}, {"reply_to_id": "m"},
+                     {"thread_ts": "1.2"}, {"conversation_id": "c"}]:
+            with self.subTest(args=args):
+                self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", **args}), "ask")
+        for args in [{"user_story": "x"}, {"channel_type": "x"}, {"mobile_friendly": True}, {"sms_enabled": True}]:
+            with self.subTest(args=args):
+                self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", **args}), "allow")
 
     def test_mcp_allows(self):
         rules = [{"pack": "local", "action": "allow", "tool": t, "reason": "x"}

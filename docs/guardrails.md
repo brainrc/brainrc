@@ -148,8 +148,9 @@ A `tool` allow names one MCP server, and one that names its tools by glob (`mcp_
 and the like and has no word anywhere that can change something (`get_update`, `find_replace`,
 `list_sync`, `get_rerun`, `view_mark_read` and `query`, which can run any SQL, aren't reads), called
 with no HTTP method but GET, HEAD or OPTIONS (under `method`, `verb` or `type`), no body, file or
-upload in the request's own fields (`body`, `post_body`, `bodyJson`, `files`, and `raw`, `input` or
-`text` on a fetch tool), no method override (`?_method=DELETE`) and no GraphQL mutation in a query, and SQL that calls only functions known to
+upload under a key named for one (`body`, `post_body`, `payload_json`, `files`, but not
+`max_body_length` or `output_file`; and `raw`, `input` or `text` on a fetch tool), no method override
+(`?_method=DELETE`) and no GraphQL mutation in any field, and SQL that calls only functions known to
 read, unqualified or from `pg_catalog` (`count`, `coalesce`, …). Some reads have such a word in them
 (`list_workflow_runs`, `get_lock_status`, `list_invites`): name each in its own allow, as you name
 each write tool you trust (`mcp__acme-jira__create_issue`). `validate` refuses a glob with a change
@@ -159,8 +160,10 @@ lasting answer. No allow covers a tool whose name merges, deletes, publishes, se
 reaches people (reply, comment, message, email, mention, call, invite, share, react, …), a call
 whose input names people anywhere, nested too (attendees, guests, invites, participants,
 recipients, members, emails, contacts, users, assignees, organizers, collaborators, channels,
-chats, rooms, spaces, owners, approvers, audiences, webhooks, handles, `to`, `send_to`, `cc`, `bcc`,
-`with`), or has a field whose whole value is an email address or phone number, a
+chats, threads, rooms, spaces, owners, approvers, audiences, webhooks, handles, `to`, `send_to`, `cc`,
+`bcc`, `with`, but not settings like `channel_type` or `sms_enabled`), or has a field whose whole value
+is one or more addresses or numbers (`Bob <bob@acme.example>`, `tel:+14155550100`, ten or more digits
+under a phone or number key; an address inside free text doesn't count), a
 change to an event or a booking or appointment
 unless every notification field in the call says none (`notificationLevel`, `sendUpdates`,
 `sendNotifications`), or SQL that isn't a plain read. SQL is a read only when every statement starts
@@ -171,7 +174,9 @@ backslash as an escape or not).
 Every string under an argument named like `sql` or `statement` is checked, and so is every one
 named like `query`, `command`, `script`, `native`, `text` or `input` on a database's tool, lists
 included. On another tool such a string is SQL when it starts with a statement word and doesn't read
-as English ("update the docs", "call me later"), and then only a plain read passes. A named allow for a SQL tool trusts every function
+as English ("update the docs", "call me later") under every dialect reading: English words in a
+comment, a string or a name (`CALL it`, `ANALYZE us.orders`) don't count. SQL is then a plain read or
+it asks. A named allow for a SQL tool trusts every function
 the database defines, which can write. A scoped allow is checked in the folder the command runs in,
 after any `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
 

@@ -160,11 +160,13 @@ MCP_CHANGE_WORDS = MCP_WRITE_WORDS | MCP_HARD_VERBS | {
 MCP_SAFE_METHODS = {"get", "head", "options"}
 MCP_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE", "CONNECT", "TRACE", "MKCOL", "COPY", "MOVE", "LOCK",
                      "UNLOCK", "PROPPATCH", "PURGE", "LINK", "UNLINK"}
-# The request's own body fields, with case, - and _ taken out (post_body, bodyJson, form-data).
-MCP_BODY_KEYS = {"body", "data", "json", "payload", "form", "formdata", "content", "file", "files", "upload",
-                 "uploads", "attachment", "attachments", "multipart", "postbody", "postdata", "requestbody",
-                 "requestdata", "bodyjson", "jsonbody", "httpbody", "bodytext", "rawbody", "bodyraw", "jsondata"}
-MCP_GRAPHQL_KEYS = {"query", "graphql", "document", "gql", "operation", "operations", "querystring", "graphqlquery"}
+# Parts of a key that name a body to send (post_body, bodyJson, payload_json, form-data), and parts
+# that make it a setting about the response or a limit instead (max_body_length, output_file).
+MCP_BODY_PARTS = {"body", "data", "json", "payload", "form", "formdata", "content", "file", "files", "upload",
+                  "uploads", "attachment", "attachments", "multipart"}
+MCP_BODY_NOT = {"max", "min", "length", "size", "limit", "include", "exclude", "parse", "output", "response",
+                "return", "save", "download", "type", "format", "encoding", "mode", "dir", "as", "read", "accept",
+                "disposition", "language", "location", "security", "policy", "range", "md"}
 # Argument names that carry people a call reaches (attendees, requiredAttendees, guest_emails,
 # participants), anywhere in a call's input, and the ones that say whether they're told.
 MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|people|email|contact|send_?to|"
@@ -172,13 +174,19 @@ MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|
                             r"assignee|organi[sz]er|phone|share|collaborat|^channels?$|address(es)?$|reviewer|"
                             r"watcher|subscriber|mention|notify|channel|^(chat|room|thread|dm)_?ids?$|"
                             r"^spaces?(_?(ids?|names?))?$|owner_?ids?$|(^|_)users?($|_)(?!agent)|user_?ids?$|"
-                            r"approver|audience|webhook|handles?$|msisdn|mobile|^sms|^tel$", re.I)
+                            r"approver|audience|webhook|handles?$|msisdn|mobile|^sms|^tel$|reply_?to|thread_?ts|conversation", re.I)
 MCP_PEOPLE_KEY_CASED = re.compile(r"[a-z](To|Cc|Bcc|Address|Addresses)$")  # sendTo, replyTo, toAddress
 # Values that are a person's address or number, under any key (notify: ["b@acme.example"]).
-MCP_PERSON_VALUE = re.compile(r"\s*(mailto:)?[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\s*|"
-                              r"\s*\+\d[\d\s().-]{6,}\d\s*")
+_ADDR = r"(mailto:)?[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+_ONE = rf"(\"[^\"]*\"|[^<>,;@\"\n]*)\s*<\s*{_ADDR}\s*>|{_ADDR}|(tel:|sms:)\+?\d[\d\s().-]{{5,}}\d|\+\d[\d\s().-]{{6,}}\d"
+# A value that is one or more addresses or numbers and nothing else ("Bob" <bob@acme.example>,
+# a@acme.example; b@acme.example, tel:+14155550100), under any key.
+MCP_PERSON_VALUE = re.compile(rf"\s*({_ONE})(\s*[,;]\s*({_ONE}))*\s*[,;]?\s*")
 # Keys whose plain digits are a phone number (msisdn: "14155550100").
-MCP_PHONE_KEY = re.compile(r"phone|msisdn|mobile|^sms|^tel$|^to$", re.I)
+MCP_PHONE_KEY = re.compile(r"phone|msisdn|mobile|sms|^tel$|(^|_)to($|_)|number$", re.I)
+# Key endings that describe a setting, not the people themselves (user_story, channel_type).
+MCP_NOT_PEOPLE_KEY = re.compile(r"[_-]?(type|story|stories|friendly|enabled|disabled|count|kind|format|mode|"
+                                r"style|settings?|template|limit)$", re.I)
 MCP_NOTIFY_KEY = re.compile(r"notif|send_?updates|send_?invit|send_?email", re.I)
 MCP_QUIET = {"none", "false", "0", "no", "off", "never"}
 # Changing an event mails its guests unless the call says not to; a booking or appointment
@@ -257,10 +265,26 @@ SQL_WRITE_TEXT = re.compile(
     r"INSERT\s+OVERWRITE|REFRESH\s+(MATERIALIZED|TABLE|DYNAMIC)|REINDEX\b|CLUSTER\s+([\w.]+\s*)?(USING\b|;|$)|"
     r"COMMENT\s+ON\s+\w+|UNLOAD\s*\()", re.I | re.S)
 # Words that make text English rather than SQL, and SQL words that make it SQL whatever else it has.
-ENGLISH_WORDS = {"the", "me", "my", "your", "our", "their", "his", "her", "it", "them", "us", "him", "you",
-                 "please", "this", "these", "those", "we", "they", "i"}
-SQL_CLAUSE_WORDS = {"FROM", "WHERE", "INTO", "SET", "VALUES", "USING", "JOIN", "RETURNING", "LIMIT", "OWNED",
-                    "OPTIONS", "GO"}
+ENGLISH_WORDS = {"the", "a", "an", "of", "me", "my", "your", "our", "their", "his", "her", "it", "them", "us",
+                 "him", "you", "please", "this", "these", "those", "we", "they", "i", "about"}
+# Words a statement needs after its verb to be SQL (an empty set: it needs a stage or a path, which
+# has a symbol or a quote), and words after which a table or routine name goes.
+SQL_OBJECTS = {"TABLE", "TABLES", "VIEW", "INDEX", "DATABASE", "SCHEMA", "FUNCTION", "PROCEDURE", "TRIGGER",
+               "SEQUENCE", "USER", "ROLE", "TYPE", "EXTENSION", "POLICY", "SERVER", "STAGE", "TASK", "STREAM",
+               "COLUMN", "CONSTRAINT", "MATERIALIZED", "TEMP", "TEMPORARY", "UNIQUE", "OR", "IF", "PIPE",
+               "WAREHOUSE", "SHARE", "INTEGRATION", "CATALOG", "VOLUME", "MODEL", "EVENT", "PUBLICATION",
+               "SUBSCRIPTION", "DOMAIN", "COLLATION", "RULE", "TABLESPACE", "OWNED", "PLUGIN", "LOGIN", "EXTERNAL"}
+SQL_NEEDS = {"UPDATE": {"SET"}, "INSERT": {"INTO", "VALUES", "SELECT", "OVERWRITE", "DEFAULT"},
+             "DELETE": {"FROM", "WHERE", "USING"}, "CREATE": SQL_OBJECTS, "DROP": SQL_OBJECTS,
+             "ALTER": SQL_OBJECTS, "GRANT": {"ON", "TO"}, "REVOKE": {"ON", "FROM"}, "LIST": set(),
+             "LS": set(), "GET": set(), "PUT": set(), "REMOVE": set(), "RM": set()}
+SQL_NAME_AFTER = SQL_OBJECTS | {"CALL", "EXEC", "EXECUTE", "NOTIFY", "LISTEN", "UNLISTEN", "FROM", "INTO",
+                                "JOIN", "UPDATE", "TRUNCATE", "ANALYZE", "OPTIMIZE", "VACUUM", "PURGE", "KILL",
+                                "DESCRIBE", "DESC", "USE", "ON", "TO", "LOCK", "CLUSTER", "REINDEX", "REFRESH",
+                                "BY", "USING", "AS", "EXISTS"}
+SQL_KEYWORDS = SQL_NAME_AFTER | {"ADD", "RENAME", "OWNER", "IF", "NOT", "CASCADE", "RESTRICT", "WITH", "FOR",
+                                 "IN", "ALL", "PARTITION", "FULL", "VERBOSE", "FINAL", "WHERE", "SET", "VALUES",
+                                 "SELECT", "RETURNING", "LIMIT", "GO", "AND", "OR", "COLUMN", "IS", "NULL"}
 # Characters some tools send before SQL that a database ignores (a byte-order mark, zero-width spaces).
 SQL_INVISIBLE = "\ufeff\u200b\u200c\u200d\u2060"
 
@@ -1191,6 +1215,20 @@ def _quiet(value) -> bool:
     return value is False or str(value).strip().lower() in MCP_QUIET
 
 
+def _people_pair(k: str, v) -> bool:
+    """A key that names people with a value set, or a value that is an address or a number."""
+    phone = isinstance(v, (str, int)) and not isinstance(v, bool) and MCP_PHONE_KEY.search(k) \
+        and re.fullmatch(r"\s*\+?\d{10,15}\s*", str(v))
+    if isinstance(v, str) and MCP_PERSON_VALUE.fullmatch(v) or phone:
+        return True
+    if not (MCP_PEOPLE_KEY.search(k) or MCP_PEOPLE_KEY_CASED.search(k)) or MCP_NOT_PEOPLE_KEY.search(k) \
+            or v in (None, "", [], {}) or isinstance(v, (bool, float)):
+        return False
+    if isinstance(v, int):  # a count is no one; an id is someone (chat_id: 123)
+        return bool(re.search(r"(^|_)ids?$|[a-z]Ids?$", k))
+    return not (MCP_NOTIFY_KEY.search(k) and _quiet(v))
+
+
 def _mcp_reaches_people(tool_name: str, tool_input) -> bool:
     """A call that reaches people: it names attendees, guests, invitees or participants anywhere in
     its input, or it changes an event or makes or changes a booking or appointment and not every
@@ -1203,12 +1241,8 @@ def _mcp_reaches_people(tool_name: str, tool_input) -> bool:
             and not set(words) & MCP_STEP_WORDS and not any(_stem_in(w, MCP_CHANGE_WORDS) for w in words):
         return False
     pairs = list(_walk(tool_input))
-    if any((MCP_PEOPLE_KEY.search(k) or MCP_PEOPLE_KEY_CASED.search(k)) and v not in (None, "", [], {}) and not isinstance(v, (bool, int, float))
-           and not (MCP_NOTIFY_KEY.search(k) and _quiet(v)) for k, v in pairs):
+    if any(_people_pair(k, v) for k, v in pairs):
         return True  # adding people reaches them even when no mail goes out
-    if any(isinstance(v, str) and (MCP_PERSON_VALUE.fullmatch(v) or MCP_PHONE_KEY.search(k)
-                                   and re.fullmatch(r"\s*\d{10,15}\s*", v)) for k, v in pairs):
-        return True  # a value that is an email address or a phone number, whatever the key
     notify = [v for k, v in pairs if MCP_NOTIFY_KEY.search(k)]
     if notify and all(_quiet(v) for v in notify):
         return False
@@ -1241,14 +1275,46 @@ def _sql_strings(tool_name: str, tool_input):
 
 
 def _english(text: str) -> bool:
-    """Text that starts with a SQL word but reads as English ("update the docs", "call me later"):
-    a word like the, me or your, and none of SQL's clause words or symbols, with strings and comments
-    taken out. Anything else that starts like SQL is SQL, and only a plain read passes."""
-    stripped = _sql_strip(text, False, False)
-    if stripped is None or re.search(r"[=*(@]", stripped):
+    """Text that starts with a SQL word but reads as English ("update the docs", "call me later"),
+    however a dialect reads # and backslashes: in every reading, each statement that starts with a
+    SQL word does. Anything else that starts like SQL is SQL, and then only a plain read passes."""
+    quoted = bool(re.search(r"['\"`]", text))
+    for h in (True, False):
+        for b in (True, False):
+            stripped = _sql_strip(text, h, b)
+            if stripped is None:
+                return False
+            for st in stripped.split(";"):
+                words = re.findall(r"[A-Za-z_][\w$]*", st)
+                if words and words[0].upper() in SQL_START and not _english_statement(st, quoted):
+                    return False
+    return True
+
+
+def _english_statement(st: str, quoted: bool) -> bool:
+    """One statement, comments and strings taken out, that is English: no SQL symbol or dotted
+    name, and either its verb lacks the words SQL needs after it (UPDATE with no SET, LIST with no
+    stage) or it has a word like the, a or me where no table or routine name goes. A word right
+    after the verb or after TABLE, CALL, FROM and the like is a name when nothing or a SQL word
+    follows it (CALL it, PURGE TABLE it, NOTIFY us)."""
+    if re.search(r"[=*()@\[\]{}<>|$\\`]|\w\s*\.\s*\w", st):
         return False
-    words = {w.lower() for w in re.findall(r"[A-Za-z_]+", stripped)}
-    return bool(words & ENGLISH_WORDS) and not {w.upper() for w in words} & SQL_CLAUSE_WORDS
+    tokens = re.findall(r"[A-Za-z_][\w$]*|\d+|[^\s\w]", st)
+    words = [w for w in tokens if re.match(r"[A-Za-z_\d]", w)]
+    upper = [w.upper() for w in words]
+    verb = upper[0]
+    if verb in SQL_NEEDS and not set(upper) & SQL_NEEDS[verb] and (
+            len(words) > 2 or verb not in ("DELETE",)) and not (quoted and not SQL_NEEDS[verb]):
+        return True
+    for i, tok in enumerate(tokens[1:], 1):
+        if tok.lower() not in ENGLISH_WORDS:
+            continue
+        prev, nxt = tokens[i - 1].upper(), tokens[i + 1].upper() if i + 1 < len(tokens) else ""
+        name_slot = i == 1 or prev in SQL_NAME_AFTER
+        if name_slot and (not nxt or nxt in SQL_KEYWORDS or not re.match(r"[A-Z_\d]", nxt)):
+            continue
+        return True
+    return False
 
 
 def mcp_sql_write(tool_name: str, tool_input) -> bool:
@@ -1273,20 +1339,19 @@ def mcp_method_write(tool_input, tool_name: str = "") -> bool:
         text = v.strip().lstrip("\ufeff") if isinstance(v, str) else ""
         if key in ("method", "verb", "httpmethod", "requestmethod", "httpverb") and text \
                 and text.lower() not in MCP_SAFE_METHODS \
-                or key in ("type", "kind", "action", "operation") and re.fullmatch(r"[A-Z]{3,12}", text) \
-                and text.lower() not in MCP_SAFE_METHODS and text not in ("JSON", "XML", "HTML", "TEXT") \
-                or text.upper() in MCP_WRITE_METHODS and text.isupper():
+                or key in ("type", "kind", "action", "operation") and text.upper() in MCP_WRITE_METHODS:
             return True
-        if (key in MCP_BODY_KEYS or fetching and key in ("raw", "input", "text")) \
+        parts = {w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", k)}
+        if (parts & MCP_BODY_PARTS and not parts & MCP_BODY_NOT or fetching and key in ("raw", "input", "text")) \
                 and v not in (None, "", [], {}) and not isinstance(v, (bool, int, float)):
             return True
         if key in ("xhttpmethod", "xhttpmethodoverride", "xmethodoverride", "method_") or k == "_method":
             return True
         if text and re.search(r"[?&](_method|x-http-method(-override)?|x-method-override)=", text, re.I):
             return True  # a method override in a URL's query
-        if key in MCP_GRAPHQL_KEYS and text and re.search(
-                r"(^|[}\s])mutation\b[^{}]*\{", re.sub(r"#[^\n]*", "", text), re.I):
-            return True  # a GraphQL mutation anywhere in the document
+        if text and re.search(r"(^|[}\s])mutation(\s+\w+)?\s*(\([^)]*\)\s*)?(@\w+\s*)*\{",
+                              re.sub(r"#[^\n]*", "", text), re.I):
+            return True  # a GraphQL mutation in any field, not "mutation testing"
     return False
 
 

@@ -97,3 +97,9 @@ Round 8's catch-alls over-blocked (shell words in arguments, fetch keys, address
 lists kept missing cases. SQL on other tools flipped: a statement word that isn't English means only a
 plain read passes. Shell words count only where a subcommand goes; fetch writes come from the
 request's own fields; an address or number counts only as a whole value.
+
+## 2026-12-14T01:30:00Z · second re-review back (PR 446)
+The English rule read only one dialect and counted English words used as names; it now needs every
+reading to be English, skips names, and lets verbs missing SQL's own words ("Update docs") stay
+English. Address lists and display names count again; fetch bodies match by key parts. Two test edits
+from the last round were undone; the free-text address cases now pass on purpose, noted in the test.

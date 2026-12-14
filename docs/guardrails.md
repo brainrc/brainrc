@@ -207,7 +207,7 @@ People review what is high-stakes and let routine changes merge on green checks 
 |---|---|---|
 | high | `hooks`, `guard-rules`, `install`, `sources`, `ci-release`, `review-rules`, `secrets`, `pack-schema` | a person, always: CODEOWNERS names the maintainer for exactly these paths |
 | medium | `dependencies`, `templates`, and `code` for any path in no class | the usual review |
-| low | `docs`, `tests`, `examples` (test code that a diff adds or changes is medium, so low is docs, examples and test data) | may merge on green checks |
+| low | `docs`, `tests`, `examples` (under a test path only data files stay low, such as JSON, YAML, TOML, Markdown or text fixtures; any other file a diff adds or changes is test code, medium) | may merge on green checks |
 
 The levels follow the guard's tiers above: high is a hard stop, medium tier 2, low tier 1. A diff
 gets the highest level of any path it touches, a renamed file counting under both names, so a
@@ -219,8 +219,9 @@ copy), and the tests of all of these, which take their subject's class. Shipped 
 
 A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
 or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
-when it adds or changes test code in any language (`test-code`: a person reads every test change,
-so a test-only PR never auto-merges), deletes test files (`deleted-tests`), takes out more test definitions than it adds
+when it adds or changes test code (`test-code`: any file under a test path that isn't a known data
+file, so a compiled module, a binary or a script in any language counts; a person reads every test
+change, so a test-only PR never auto-merges), deletes test files (`deleted-tests`), takes out more test definitions than it adds
 (`removed-tests`), adds to a test file lines that skip or narrow tests, patch out the runner, its
 asserts, a test or a result, reach into the runner's frames or memory, or end the run (`os._exit`,
 `os.exec*`, `atexit`, an exit at import, a test defined again under a name already used, an empty

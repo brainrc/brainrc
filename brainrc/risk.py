@@ -10,7 +10,7 @@ looks; medium is like tier 2, the usual review; low is like tier 1, routine work
 green checks. A path gets the highest level of every class it matches, and a path no class matches
 is code, medium. Besides paths, a diff is high when it changes a pack's [guard] rules or adds a
 credential file the secrets guard knows, and at least medium when it is large, changes dependencies,
-adds or changes test code (any language in TEST_CODE: low keeps docs, examples and test data),
+adds or changes test code (any file under a test path but the data files in TEST_DATA),
 changes, removes, skips or switches off existing tests, or asks for more than a patch release. A
 test of a high path is in that path's class. A renamed file counts under its old and its new path.
 """
@@ -93,10 +93,12 @@ CLASSES = (
 )
 DEFAULT = PathClass("code", "medium", "code outside the other classes", ())
 LARGE_LINES, LARGE_FILES = 400, 25  # a low diff bigger than either is medium
-# Test files in these languages are code: any line a diff adds to one is medium (E35: a person reads
-# every test change, so a test can't switch others off and merge unreviewed). Test data stays low.
-TEST_CODE = (".py", ".pyi", ".go", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".sh",
-             ".bash", ".rb", ".rs", ".java", ".kt", ".swift", ".ps1")
+# Under a test path, only these data files stay low; any other file a diff adds or changes is test code,
+# medium (E35: a person reads every test change, so a test can't switch others off and merge
+# unreviewed). An allowlist, so a compiled module (.pyc), a binary or a script in an unlisted
+# language counts as code.
+TEST_DATA = (".json", ".jsonl", ".yaml", ".yml", ".toml", ".md", ".mdc", ".txt", ".csv", ".tsv", ".lock")
+TEST_DATA_NAMES = (".cursorrules", ".windsurfrules")
 # A line that defines a test, in the languages brainrc's packs cover.
 TEST_DEF = re.compile(r"^\s*(?:async\s+)?def test_|^func Test|^\s*(?:it|test)\(")
 # A line that skips or narrows tests: unittest, pytest, Go and the JavaScript runners.
@@ -138,6 +140,7 @@ class Change:
     status: str = "M"  # git's A, M, D or R
     added: int = 0
     deleted: int = 0
+    binary: bool = False  # git can't count its lines
 
 
 def _regex(pattern: str) -> re.Pattern[str]:
@@ -244,6 +247,7 @@ def diff(cwd: Path, base: str, head: str | None) -> tuple[list[Change], str, str
             i += 1
         if name in by_path:
             by_path[name].added = int(added) if added.isdigit() else 0  # "-" for a binary file
+            by_path[name].binary = not added.isdigit()
             by_path[name].deleted = int(deleted) if deleted.isdigit() else 0
     if head is None:
         for name in _git(cwd, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
@@ -255,6 +259,18 @@ def diff(cwd: Path, base: str, head: str | None) -> tuple[list[Change], str, str
 
 def is_test(path: str) -> bool:
     return "tests" in {cls.name for cls in classes_of(path)}
+
+
+def is_test_data(path: str) -> bool:
+    """A data file under a test path (a fixture that isn't code): the only kind a diff adds at low."""
+    name = PurePosixPath(path).name.lower()
+    return name.endswith(TEST_DATA) or name in TEST_DATA_NAMES
+
+
+def pure_rename(c: Change) -> bool:
+    """A rename that keeps every line and the file's type (its suffix): it adds no code."""
+    return (c.status == "R" and c.old is not None and not (c.added or c.deleted or c.binary)
+            and PurePosixPath(c.old).suffix.lower() == PurePosixPath(c.path).suffix.lower())
 
 
 def _diff_lines(text: str):
@@ -461,7 +477,7 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
             add("medium", "edits-tests", edits, c.old)  # a move can take a test out of discovery
         elif is_test(c.path) and (c.deleted or (c.status in ("M", "R") and c.path in returns)):
             add("medium", "edits-tests", edits, c.path)
-        if c.status != "D" and c.added and is_test(c.path) and c.path.lower().endswith(TEST_CODE):
+        if c.status != "D" and is_test(c.path) and not is_test_data(c.path) and not pure_rename(c):
             add("medium", "test-code", "adds or changes test code, which a person reads (low is test data)",
                 c.path)
     for path in guard_files:

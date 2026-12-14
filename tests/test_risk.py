@@ -307,6 +307,36 @@ class DiffTest(unittest.TestCase):
                                       "docs/a.md": "a\n", "examples/pack-acme/rules/x.md": "x\n"})
         self.assertEqual(v["level"], "low")
 
+    def test_only_known_data_stays_low_under_tests(self):
+        """Low under a test path is an allowlist of data files: a compiled module, a binary or a script
+        in a language no list names is test code (E35, last review)."""
+        for path in ("tests/helper.pl", "tests/run.bat", "tests/run.cmd", "tests/tool", "tests/x.php"):
+            with self.subTest(path=path):
+                v = Repo(self, BASE).verdict({path: "exit 0\n"})
+                self.assertEqual(v["level"], "medium")
+                self.assertIn("test-code", classes(v))
+        repo = Repo(self, BASE)
+        (repo.dir / "tests" / "__pycache__").mkdir(parents=True)
+        (repo.dir / "tests" / "__pycache__" / "os.cpython-311.pyc").write_bytes(b"\x00\xa7\r\n\x00\x01\xff")
+        (repo.dir / "tests" / "unittest.pyc").write_bytes(b"\x00\xa7\r\n\x00\x01\xff")
+        v = repo.verdict()
+        self.assertEqual(v["level"], "medium")
+        self.assertEqual(set(next(r for r in v["reasons"] if r["class"] == "test-code")["paths"]),
+                         {"tests/__pycache__/os.cpython-311.pyc", "tests/unittest.pyc"})
+        v = Repo(self, BASE).verdict({"tests/fixtures/a.toml": "a = 1\n", "tests/fixtures/x.brainrc.lock": "{}\n",
+                                      "tests/fixtures/import/cursor/.cursorrules": "Be brief.\n",
+                                      "tests/fixtures/a.yaml": "a: 1\n", "tests/fixtures/a.csv": "a,b\n"})
+        self.assertEqual(v["level"], "low")
+
+    def test_a_rename_that_turns_data_into_code_is_medium(self):
+        repo = Repo(self, {**BASE, "tests/fixtures/case.json": "{\"a\": 1, \"b\": 2, \"c\": 3}\n"})
+        repo.git("mv", "tests/fixtures/case.json", "tests/fixtures/case.py")
+        v = repo.verdict()
+        self.assertIn("test-code", classes(v))
+        repo = Repo(self, BASE)
+        repo.git("mv", "tests/test_a.py", "tests/test_b.py")
+        self.assertNotIn("test-code", classes(repo.verdict()))
+
     def test_a_release_bump_above_patch_is_medium(self):
         fragment = "---\nbump: {}\n---\n- A note.\n"
         self.assertEqual(Repo(self, BASE).verdict({"changelog.d/x.md": fragment.format("patch")})["level"], "low")

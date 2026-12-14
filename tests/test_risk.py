@@ -225,6 +225,48 @@ class DiffTest(unittest.TestCase):
                 v = Repo(self, BASE).verdict({"tests/conftest_x.py": patch})
                 self.assertIn("skipped-tests", classes(v))
 
+    def test_ending_the_run_at_import_is_medium(self):
+        """A test file that exits at import stops unittest before it reports, and the run passes."""
+        for body in ("import os\nos._exit(0)\n", "import sys\nsys.exit(0)\n", "raise SystemExit\n",
+                     "import atexit, os\natexit.register(os._exit, 0)\n",
+                     "import sys\n\n\ndef stop():\n    sys.exit()\n\n\nstop()\n",
+                     "import sys, unittest\n\n\nclass T(unittest.TestCase):\n    sys.exit(0)\n"):
+            with self.subTest(body=body):
+                v = Repo(self, BASE).verdict({"tests/test_aaa_new.py": body + "\n\ndef test_n():\n    pass\n"})
+                self.assertIn("skipped-tests", classes(v))
+
+    def test_exits_in_stubs_and_main_guards_stay_low(self):
+        new = ('import sys\nimport unittest\n\nSTUB = "import sys\\nsys.exit(3)\\n"\n\n\n'
+               'class T(unittest.TestCase):\n    def test_n(self):\n        with self.assertRaises(SystemExit):\n'
+               '            sys.exit(1)\n\n\nif __name__ == "__main__":\n    unittest.main()\n')
+        self.assertEqual(Repo(self, BASE).verdict({"tests/test_new.py": new})["level"], "low")
+
+    def test_additions_that_switch_tests_off_are_medium(self):
+        base = {**BASE, "tests/test_b.py": 'import unittest\n\n\nclass PackAuditTest(unittest.TestCase):\n'
+                '    def test_b(self):\n        self.assertTrue(1)\n'}
+        for tail in ("\n\ndef load_tests(loader, tests, pattern):\n    return unittest.TestSuite()\n",
+                     "\n\nPackAuditTest.test_b = lambda self: None\n",
+                     "\n\ndel PackAuditTest\n",
+                     "\n    def test_b(self):\n        pass\n",
+                     "\n    test_b = None\n",
+                     "\n\nclass PackAuditTest:\n    pass\n",
+                     "\n\nT = unittest.TestCase\nn = 'assert' + 'True'\nsetattr(T, n, lambda *a: None)\n",
+                     "\n\nimport builtins\nbuiltins.AssertionError = type('E', (Exception,), {})\n",
+                     "\n\nunittest.result.TestResult.addFailure = lambda *a: None\n",
+                     "\n\nglobals()['PackAuditTest'] = object\n"):
+            with self.subTest(tail=tail):
+                v = Repo(self, base).verdict({"tests/test_b.py": base["tests/test_b.py"] + tail})
+                self.assertEqual(v["level"], "medium")
+                self.assertIn("skipped-tests", classes(v))
+
+    def test_renaming_a_test_file_where_discovery_still_finds_it_is_low(self):
+        repo = Repo(self, BASE)
+        repo.git("mv", "tests/test_a.py", "tests/test_b.py")
+        self.assertEqual(repo.verdict()["level"], "low")
+        repo = Repo(self, BASE)
+        repo.git("mv", "tests/test_a.py", "tests/test_b.py")
+        self.assertIn("edits-tests", classes(repo.verdict({"tests/test_b.py": "def test_a():\n    return\n"})))
+
     def test_skip_words_outside_tests_dont_count(self):
         v = Repo(self, BASE).verdict({"docs/testing.md": "Mark a known bug with `@unittest.expectedFailure`.\n"})
         self.assertEqual(v["level"], "low")

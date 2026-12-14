@@ -164,8 +164,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("contents: read", self.text.split("jobs:")[0])
 
     def test_dist_builds_from_the_tag_with_pinned_tools_and_no_write_token(self):
+        """By the release commit's SHA, which the tag is on: a tag can move after the push (E35)."""
         dist = job(self.text, "dist")
-        self.assertIn("ref: v${{ needs.release.outputs.version }}", dist)
+        self.assertIn("ref: ${{ needs.release.outputs.sha }}", dist)
+        self.assertIn("ref: ${{ needs.release.outputs.sha }}", job(self.text, "homebrew"))
+        self.assertNotIn("ref: v${{", self.text)
+        self.assertIn('sha="$(git rev-list -n 1 "v${version}")"', job(self.text, "release"))
         self.assertIn("persist-credentials: false", dist)
         self.assertIn("contents: read", dist)
         self.assertNotIn("contents: write", dist)

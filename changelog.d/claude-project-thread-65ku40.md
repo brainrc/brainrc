@@ -7,7 +7,8 @@ bump: patch
   copy), secrets, the pack schema, and the tests of each. Medium: dependencies,
   shipped templates and other code. Low: docs, tests and examples. A pack's `[guard]` rules or a
   new credential file make a diff high; a large diff, a release bump above patch, or one that
-  changes, takes out or skips existing tests is at least medium. `--json` for CI and Gatework, `--table` to print
+  changes, takes out, skips or switches off existing tests, or ends the test run early, is at least
+  medium. `--json` for CI and Gatework, `--table` to print
   the table (#417).
 - `.github/CODEOWNERS` now names the maintainer for the high-risk paths only, one line for each
   pattern in `brainrc risk`'s high classes, and a test keeps the two in step (#418).
@@ -21,3 +22,7 @@ bump: patch
   `release` environment only `main` may use, so `main`'s ruleset can let the key bypass it instead
   of GitHub Actions. Without the key it pushes with `GITHUB_TOKEN` as before. A tag for the version
   that isn't on the commit that set `VERSION` stops the release (#419).
+  The dist and Homebrew jobs build from the release commit's SHA, not the tag by name.
+- `validate` runs the tests through `scripts/check_test_run.py`, which fails unless unittest
+  reported the whole run passing, with at least the base commit's test count less the tests the
+  diff takes out, so a test file that exits at import or empties the suite can't pass (#419).

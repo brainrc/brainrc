@@ -84,8 +84,10 @@
 # review-rules: what decides which changes need a person, and its tests
 /.github/CODEOWNERS @bxker
 /brainrc/risk.py @bxker
+/scripts/check_test_run.py @bxker
 /tests/test_risk.py @bxker
 /tests/test_risk_pr.py @bxker
+/tests/test_check_test_run.py @bxker
 /tests/test_github_templates.py @bxker
 
 # secrets: secret scanning and tripwires

@@ -59,7 +59,13 @@ jobs:
         uses: ./.github/actions/validate-pack
         with:
           path: examples/pack-template
-      - run: python3 -m unittest discover -s tests -v
+      # Runs `python3 -m unittest discover -s tests -v` and fails unless unittest reported every test:
+      # a test file that exits at import or empties the suite would otherwise pass (E35, #419). The
+      # count must reach the base commit's, less the test definitions the diff takes out.
+      - name: Run the tests and check the run reported all of them
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 scripts/check_test_run.py --base "$BASE" -- -v
       # A Windows machine without Developer Mode can't make symlinks, so apply copies (#177) and
       # writes native hook commands (#178). Every cell checks copy mode end to end in a temp HOME.
       - name: Apply, check and uninstall in copy mode in a temp HOME

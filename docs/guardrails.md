@@ -197,9 +197,11 @@ copy), and the tests of all of these, which take their subject's class. Shipped 
 A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
 or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
 when it deletes test files (`deleted-tests`), takes out more test definitions than it adds
-(`removed-tests`), adds lines to a test file that skip or narrow tests or patch out the runner or
-its asserts (`skipped-tests`), changes, moves or takes out any line of an existing test file or
-adds a `return` inside a test it already had (`edits-tests`: low is new tests only),
+(`removed-tests`), adds to a test file lines that skip or narrow tests, patch out the runner, its
+asserts or a test, or end the run (`os._exit`, `atexit`, an exit at import, a test defined again
+under a name already used, an empty `load_tests`: `skipped-tests`), changes, moves out of discovery
+or takes out any line of an existing test file or adds a `return` inside a test it already had
+(`edits-tests`: low is new tests only),
 has a changelog fragment that asks for more than a patch release, read as the release reads it
 (`release-bump`), or is `large` (over 400 changed lines or 25 files). `review-rules`
 holds the table, CODEOWNERS and their tests, so no change can lower its own level and merge
@@ -222,6 +224,11 @@ the only sign, so a red `risk` run on an open PR wants a look. A separate
 job, in an `auto-merge` environment only main may use, holds the fine-grained `AUTO_MERGE_TOKEN`;
 without it the workflow only labels. Every merge to main cuts a release, an auto-merged one too,
 which is why a fragment asking for more than a patch is medium.
+
+The `validate` check runs the tests through `scripts/check_test_run.py`, which fails unless
+unittest itself reported the run complete and passing, with at least as many tests as the base
+commit less the test definitions the diff takes out. A test file that exits early or empties the
+suite can't turn it green, so neither the grading nor the check alone has to catch every trick.
 
 ## Auditing what agents load
 

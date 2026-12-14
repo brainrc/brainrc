@@ -9,9 +9,9 @@ name: release
 # as before. A push with the key starts this workflow again; that run sees its own release commit
 # and stops.
 #
-# Then build the sdist and wheel from the tag, attach them to the GitHub Release, and publish them
-# to PyPI by trusted publishing (OIDC): the `pypi` job runs in environment `pypi`, which PyPI's
-# trusted publisher for `brainrc` names, and holds no token. Every step is safe to re-run: a
+# Then build the sdist and wheel from the release commit (by its SHA, which the tag is on), attach
+# them to the GitHub Release, and publish them to PyPI by trusted publishing (OIDC): the `pypi` job
+# runs in environment `pypi`, which PyPI's trusted publisher for `brainrc` names, and holds no token. Every step is safe to re-run: a
 # release, an asset or a PyPI file that already exists is skipped.
 #
 # Last, the `homebrew` job writes Formula/brainrc.rb for the release and pushes it to the
@@ -45,6 +45,7 @@ jobs:
       contents: write # the release commit, the tag and the GitHub Release
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }} # the release commit the tag is on; later jobs build from it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,7 +104,11 @@ jobs:
             gh release create "v${version}" --verify-tag --title "v${version}" --notes-file "$RUNNER_TEMP/notes.md"
           fi
       - id: version
-        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+        run: |
+          version="$(cat VERSION)"
+          sha="$(git rev-list -n 1 "v${version}")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 
   dist:
     needs: release
@@ -114,7 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v${{ needs.release.outputs.version }}
+          ref: ${{ needs.release.outputs.sha }} # not the tag by name, which could move after the push
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -204,7 +209,7 @@ jobs:
       - if: steps.key.outputs.present == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v${{ needs.release.outputs.version }}
+          ref: ${{ needs.release.outputs.sha }} # not the tag by name, which could move after the push
           persist-credentials: false
       - if: steps.key.outputs.present == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

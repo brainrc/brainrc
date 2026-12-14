@@ -10,11 +10,12 @@ looks; medium is like tier 2, the usual review; low is like tier 1, routine work
 green checks. A path gets the highest level of every class it matches, and a path no class matches
 is code, medium. Besides paths, a diff is high when it changes a pack's [guard] rules or adds a
 credential file the secrets guard knows, and at least medium when it is large, changes dependencies,
-changes, removes or skips existing tests, or asks for more than a patch release. A test of a high
-path is in that path's class. A renamed file counts under its old and its new path.
+changes, removes, skips or switches off existing tests, or asks for more than a patch release. A
+test of a high path is in that path's class. A renamed file counts under its old and its new path.
 """
 from __future__ import annotations
 
+import ast
 import functools
 import importlib.util
 import json
@@ -66,7 +67,8 @@ CLASSES = (
         "scripts/check_dist.py", "scripts/homebrew_formula.py", "scripts/risk_pr.py",
         "tests/test_release_dist.py", "tests/test_homebrew_formula.py", "tests/test_validate_pack_action.py")),
     PathClass("review-rules", "high", "what decides which changes need a person, and its tests", (
-        ".github/CODEOWNERS", "brainrc/risk.py", "tests/test_risk.py", "tests/test_risk_pr.py",
+        ".github/CODEOWNERS", "brainrc/risk.py", "scripts/check_test_run.py", "tests/test_risk.py",
+        "tests/test_risk_pr.py", "tests/test_check_test_run.py",
         "tests/test_github_templates.py")),
     PathClass("secrets", "high", "secret scanning and tripwires", (
         ".gitleaksignore", ".gitleaks.toml", "scripts/ci_tripwires.py", "**/tripwires.toml",
@@ -97,9 +99,20 @@ TEST_SKIP = re.compile(r"unittest\.skip|\bskipTest\(|\bskipIf\(|\bskipUnless\(|\
                        r"|pytest\.mark\.(?:skip|xfail)"
                        r"|pytest\.(?:skip|xfail)\(|\bt\.Skip(?:f|Now)?\(|\b(?:it|test|describe)\.(?:skip|only|todo)\("
                        r"|\bx(?:it|describe|test)\(")
-# A line that patches the test runner or its asserts, which can make every test pass.
-TEST_PATCH = re.compile(r"\bTestCase\.\w+\s*=(?!=)|\.(?:assert\w*|run|fail\w*)\s*=(?!=)|\bassert\w*\s*=\s*lambda"
-                        r"|setattr\([^)]*(?:TestCase|['\"](?:assert|run|fail))|\bunittest\.main\s*=(?!=)")
+# A line that patches the test runner, its asserts or a test, or ends the run, which can make every
+# test pass or none run. (scripts/check_test_run.py also checks in CI that the run reported them all.)
+_RUNNER = r"(?:TestCase|TestResult|TextTestResult|TestSuite|TestLoader|TextTestRunner|TestProgram)"
+TEST_PATCH = re.compile(
+    r"\bTestCase\.\w+\s*=(?!=)|\.(?:assert\w*|fail\w*|test_\w*|add[A-Z]\w*|wasSuccessful"
+    r"|failureException|countTestCases)\s*=(?!=)|(?<!\bself)\.run\s*=(?!=)|\bassert\w*\s*=\s*lambda"
+    r"|\bunittest\.[\w.]+\s*=(?!=)|\bAssertionError\s*=(?!=)|\b(?:builtins|__builtins__)\b\s*(?:\.\w+|\[[^]]*\])\s*=(?!=)"
+    r"|setattr\([^)]*(?:TestCase|['\"](?:assert|run|fail|test_))|setattr\(\s*(?:builtins|__builtins__|\w*Test\w*)\b"
+    r"|\bdelattr\(|^\s*del\b[^#\n]*\b(?:\w*Test\w*|test_\w+)\b|\bglobals\(\)\s*\[[^]]*\]\s*=(?!=)|\bload_tests\b"
+    r"|=\s*(?:unittest\.(?:\w+\.)*)?" + _RUNNER + r"\s*(?:#.*)?$|\bimport\b.*\b" + _RUNNER + r"\s+as\b"
+    r"|^\s*import\s+unittest\s+as\b|\bos\.(?:_exit|abort)\b|\batexit\b")
+# A call, at import time, that ends the process: sys.exit and the like at a module's or class's top
+# level (unittest stops there and the run passes with none of the tests after it).
+EXITS = {"sys.exit", "exit", "quit", "os._exit", "os.abort", "os.kill", "unittest.main", "atexit.register"}
 
 
 @dataclass
@@ -265,6 +278,74 @@ def skipped_tests(text: str) -> int:
     return max(net, 0)
 
 
+def _call_name(node: ast.AST) -> str:
+    return ast.unparse(node.func) if isinstance(node, ast.Call) else ""
+
+
+def import_exits(text: str | None) -> int:
+    """How many places in a Python test file end the process at import: an exit call (or a call of a
+    function of the file that exits) at module or class level, outside `if __name__ == "__main__":`."""
+    try:
+        tree = ast.parse(text or "")
+    except (SyntaxError, ValueError):
+        return 0  # an import error fails the run on its own
+
+    def exits(node: ast.AST) -> bool:
+        return any(_call_name(n) in EXITS or (isinstance(n, ast.Raise) and n.exc is not None
+                   and re.match(r"(?:SystemExit|KeyboardInterrupt)\b", ast.unparse(n.exc)))
+                   for n in ast.walk(node))
+
+    stoppers = {f.name for f in tree.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and exits(f)}
+    found = 0
+
+    def visit(body: list[ast.stmt]) -> None:
+        nonlocal found
+        for stmt in body:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if isinstance(stmt, ast.If) and "__main__" in ast.unparse(stmt.test):
+                continue
+            if isinstance(stmt, (ast.ClassDef, ast.If, ast.For, ast.While, ast.With, ast.Try)):
+                for name in ("body", "orelse", "finalbody"):
+                    visit(getattr(stmt, name, []))
+                for handler in getattr(stmt, "handlers", []):
+                    visit(handler.body)
+                parts = [getattr(stmt, f) for f in ("test", "iter", "items") if hasattr(stmt, f)]
+                found += any(exits(p) for p in parts if isinstance(p, ast.AST))
+                continue
+            found += exits(stmt) or any(_call_name(n) in stoppers for n in ast.walk(stmt))
+    visit(tree.body)
+    return found
+
+
+def shadowed_tests(text: str | None) -> int:
+    """How many tests a Python file defines again under a name it already used, so only the last one
+    runs: a second `def test_x` (or `test_x = ...`) in a class, or a second top-level class or test."""
+    seen: set[tuple[str | None, str]] = set()
+    dups, cls, body = 0, None, None
+    for line in (text or "").splitlines():
+        indent = len(line) - len(line.lstrip())
+        if not line.strip() or line.lstrip().startswith(("#", "@")):
+            continue
+        if indent == 0:
+            m = re.match(r"(?:class|(?:async\s+)?def)\s+(\w+)|(\w+)\s*=(?!=)", line)
+            name = m and (m.group(1) or m.group(2))
+            cls, body = (name, None) if line.startswith("class") else (None, None)
+            key = (None, name)
+        else:
+            if cls is None:
+                continue
+            body = body if body is not None else indent
+            m = re.match(r"\s*(?:(?:async\s+)?def\s+(test\w*)|(test\w*)\s*=(?!=))", line)
+            name = m and indent == body and (m.group(1) or m.group(2))
+            key = (cls, name)
+        if name and (indent or name.startswith(("test", "Test")) or name.endswith("Test")
+                     or line.startswith("class")):
+            dups += key in seen
+            seen.add(key)
+    return dups
+
+
 def added_returns(text: str) -> dict[str, list[int]]:
     """The new line numbers of each `return` line the diff adds to a test file."""
     found: dict[str, list[int]] = {}
@@ -290,6 +371,31 @@ def returns_in_old_tests(cwd: Path, start: str, head: str | None, change: Change
                     return True
                 break
     return False
+
+
+def switched_off(cwd: Path, start: str, head: str | None, changes: list[Change]) -> int:
+    """How many more import-time exits and shadowed tests the changed Python test files have than
+    before."""
+    more = 0
+    for c in changes:
+        if c.status != "D" and c.path.endswith(".py") and is_test(c.path):
+            new, old = _show(cwd, head, c.path), _show(cwd, start, c.old or c.path) if c.status != "A" else None
+            more += max(import_exits(new) - import_exits(old), 0) + max(shadowed_tests(new) - shadowed_tests(old), 0)
+    return more
+
+
+def same_discovery(old: str, new: str) -> bool:
+    """True when a renamed test file stays where the same runner finds it: same folder, same kind of
+    test file name."""
+    def kind(path: str) -> str | None:
+        name = PurePosixPath(path).name
+        if re.fullmatch(r"test.*\.py", name):
+            return "unittest"
+        if name.endswith("_test.go"):
+            return "go"
+        return "js" if re.search(r"\.(?:test|spec)\.", name) else None
+    return (is_test(old) and is_test(new) and PurePosixPath(old).parent == PurePosixPath(new).parent
+            and kind(old) is not None and kind(old) == kind(new))
 
 
 def release_bump(cwd: Path, head: str | None, change: Change) -> str | None:
@@ -335,9 +441,9 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
                 add("high", "credential-file", "a file the secrets guard treats as a credential", path)
         if c.status == "D" and is_test(c.path):
             add("medium", "deleted-tests", "deletes test files", c.path)
-        elif c.old and c.status == "R" and (is_test(c.old) or is_test(c.path)):
+        elif c.old and c.status == "R" and (is_test(c.old) or is_test(c.path)) and not same_discovery(c.old, c.path):
             add("medium", "edits-tests", edits, c.old)  # a move can take a test out of discovery
-        elif is_test(c.path) and (c.deleted or (c.status == "M" and c.path in returns)):
+        elif is_test(c.path) and (c.deleted or (c.status in ("M", "R") and c.path in returns)):
             add("medium", "edits-tests", edits, c.path)
     for path in guard_files:
         add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
@@ -345,7 +451,7 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
         add("medium", "release-bump", "a changelog fragment asks for more than a patch release", f"{path} ({bump})")
     if skipped:
         reasons["skipped-tests"] = {"level": "medium", "class": "skipped-tests",
-                                    "why": f"adds {skipped} line(s) that skip, narrow or patch out tests",
+                                    "why": f"adds {skipped} place(s) that skip, narrow, patch out or stop tests",
                                     "paths": []}
     if removed:
         reasons["removed-tests"] = {"level": "medium", "class": "removed-tests",
@@ -369,10 +475,11 @@ def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
                    and guard_rules_changed(cwd, start, head, c)]
     bumps = {c.path: bump for c in changes if (bump := release_bump(cwd, head, c))}
     found = added_returns(text)
-    returns = {c.path for c in changes if c.status == "M" and c.path in found
+    returns = {c.path for c in changes if c.status in ("M", "R") and c.path in found
                and returns_in_old_tests(cwd, start, head, c, found[c.path])}
     verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text),
-                     skipped=skipped_tests(text), bumps=bumps, returns=returns)
+                     skipped=skipped_tests(text) + switched_off(cwd, start, head, changes), bumps=bumps,
+                     returns=returns)
     return {**verdict, "base": base, "head": head}
 
 

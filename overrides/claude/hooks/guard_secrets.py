@@ -65,21 +65,24 @@ def gate_file(path: str, home_too: bool = False) -> str | None:
     path = path.strip("\"'")
     if not path:
         return None
-    pure = PurePath(path)
+    parent, _, base = path.replace("\\", "/").rpartition("/")  # either slash, as on Windows
     for name in GATE_FILES:
-        if pure.name == name:
+        if base == name:
             return name
-        if set(pure.name) & set("*?[") and fnmatch.fnmatchcase(name, pure.name) \
-                and ("gate" in pure.name or _is_home(str(pure.parent))):
+        if set(base) & set("*?[") and fnmatch.fnmatchcase(name, base) \
+                and ("gate" in base or _is_home(parent or ".")):
             return name
     return "settings home" if home_too and _is_home(path) else None
 
 
 def bash_gate_file(command: str) -> str | None:
-    try:
-        tokens = shlex.split(command, posix=True)
-    except ValueError:
-        tokens = command.split()
+    """Read both ways: a POSIX split drops the backslashes of a bare Windows path."""
+    tokens = command.split()
+    for posix in (True, False):
+        try:
+            tokens += shlex.split(command, posix=posix)
+        except ValueError:
+            pass
     for tok in tokens:
         for candidate in re.split(r"[=<>]", tok):
             if (found := gate_file(candidate, home_too=True)):

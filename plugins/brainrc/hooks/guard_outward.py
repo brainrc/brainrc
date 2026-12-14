@@ -1056,13 +1056,15 @@ def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path |
 
 def _wheres(command: str, segments: list[list[str]], cwd: Path) -> list[Path | None]:
     """The directory each simple command runs in, following `cd dir` before it; None after a cd the
-    guard can't follow (no argument, `cd -`, a variable, pushd and popd, or one inside parentheses)."""
+    guard can't follow (no argument, `cd -`, a variable, pushd and popd, one inside parentheses, or
+    any in a command with a backslash, which the split may have dropped from a bare Windows path)."""
     found, here = [], cwd
     for seg in segments:
         found.append(here)
         if seg and _prog(seg[0]) in ("cd", "pushd", "popd"):
             args = [a for a in seg[1:] if not a.startswith("-")]
-            plain = _prog(seg[0]) == "cd" and len(args) == 1 and "$" not in args[0] and not set("()") & set(command)
+            plain = _prog(seg[0]) == "cd" and len(args) == 1 and "$" not in args[0] \
+                and not set("()\\") & set(command)  # a backslash may be a bare Windows path the split dropped
             here = here / os.path.expanduser(args[0]) if plain and here is not None else None
     return found
 

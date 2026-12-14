@@ -96,6 +96,8 @@ class GateTest(unittest.TestCase):
         (other / ".git").mkdir(parents=True)
         self.assertEqual(self.bash(PUSH, cwd=other), "ask")
         self.assertEqual(self.bash(f"cd {other} && {PUSH}"), "ask")
+        self.assertEqual(self.bash(f"cd dev\\other && {PUSH}"), "ask")  # a bare Windows path, not followed
+        self.assertEqual(self.bash(f"cd dev && {PUSH}"), "allow")  # the near miss
 
     def test_a_missing_stale_or_unreadable_state_asks(self):
         self.approve(PUSH)
@@ -195,6 +197,14 @@ class GateKeyTest(unittest.TestCase):
         for tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call(tool, tool_input), "deny")
+
+    def test_bare_windows_paths_keep_their_backslashes(self):
+        for command in [r"cat C:\Users\a\gate.key", r"type C:\b\gate-used.json", r"copy C:\b\gate.* D:\k"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.call("Bash", {"command": command}), "deny")
+        for command in [r"cat C:\Users\a\gate.md", r"dir C:\b\docs"]:  # near misses
+            with self.subTest(command=command):
+                self.assertIsNone(self.call("Bash", {"command": command}))
 
     def test_near_misses_pass(self):
         for tool, tool_input in [("Read", {"file_path": "/p/docs/gate.md"}), ("Bash", {"command": "ls *"}),

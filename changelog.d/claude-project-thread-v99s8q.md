@@ -7,12 +7,14 @@ bump: patch
   checked. Functions that reach out or run SQL (`net.http_post`, `pg_notify`,
   `run_command_on_workers`, `SYSTEM$...`) aren't reads, quoted or not, and a whole-server allow
   trusts only functions known to read, unqualified or from `pg_catalog`. On other tools, SQL in
-  `native`, `text` and `body` is checked too, with more write statements (`CALL`, `EXEC`, `MERGE`,
-  `REFRESH`, `UNLOAD`, …). (#441, #442, #443)
+  `native`, `text` and `body` is checked too, and once a string starts with a statement word and
+  doesn't read as English, only a plain read passes. A comment between a quoted name and its
+  bracket no longer hides a call. (#441, #442, #443)
 - Guard: interpreters match by family with any build before or after the name (`python3.13t`, `py3`,
   `ipython`, `node-22`, `php-cgi`), program names drop their folder, version and Windows suffix
-  (`npm.cmd`, `pip3.12`), `exec`, `ssh`, `shell`, `console`, `attach` and `run-command` open a shell
-  on any program, a package manager's first word that installs, updates or links packages is an
-  install, a call with a body, file, upload or GraphQL mutation writes, and a call that names users,
-  assignees or channels, or holds an email address or phone number anywhere, reaches people.
-  (#444, #445)
+  (`npm.cmd`, `pip3.12`), more runners count (`irb`, `ghci`, `wsl`, `ansible`, `tmux`), `exec`,
+  `ssh`, `shell`, `attach` and the like open a shell where a subcommand goes (not in `grep exec` or
+  `make shell`), a package manager's subcommand that installs or updates packages is an install,
+  after an option too, a fetch call with a body, method override or GraphQL mutation in its own
+  fields writes, and a call that names users, channels, chats or owners, or has an email address or
+  phone number as a whole value, reaches people. (#444, #445)

@@ -242,6 +242,21 @@ class GuardRulesTest(TempRepoCase):
         self.assertEqual(pack_toml_findings(src), ([], []))
         self.assertEqual(guard.sandbox([src], "claude"), {"network": {"deniedDomains": ["acme.example"]}})
 
+    def test_validate_flags_the_re_review_runners_and_installs_and_passes_its_near_misses(self):
+        check = lambda m: pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{m}"\nreason = "r"\n'))[0]  # noqa: E731
+        for match in ("irb *", "jython *", "wsl *", "ghci *", "sbcl *", "nu *", "ansible *", "tmux *", "oc rsh *",
+                      "distrobox enter *"):
+            with self.subTest(match=match):
+                self.assertTrue(any("runs whatever it's given" in e for e in check(match)), check(match))
+        for match in ("npm --prefix web update *", "pnpm -C web up *", "cargo binstall *", "go mod download *",
+                      "apt-get install *", "brew tap *", "mise install *"):
+            with self.subTest(match=match):
+                self.assertTrue(any("must name the packages" in e for e in check(match)), check(match))
+        for match in ("grep *", "rg *", "git grep *", "pytest *", "make shell", "cargo run --bin shell",
+                      "npm get registry", "r2 *"):
+            with self.subTest(match=match):
+                self.assertEqual(check(match), [])
+
     def test_good_rules_pass_validate(self):
         errors, warnings = pack_toml_findings(load_pack(ACME, "acme"))
         self.assertEqual((errors, warnings), ([], []))

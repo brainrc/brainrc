@@ -91,3 +91,9 @@ Fixed as families with catch-alls: quoted names before a bracket stay names, who
 trust only unqualified read functions, interpreters match by family with builds on either side,
 shell words count on any program, a package manager's first word that fetches packages is an
 install, and any email address or phone number in a call's input reaches people.
+
+## 2026-12-13T23:21:00Z · re-review back (PR 446)
+Round 8's catch-alls over-blocked (shell words in arguments, fetch keys, addresses inside text) and
+lists kept missing cases. SQL on other tools flipped: a statement word that isn't English means only a
+plain read passes. Shell words count only where a subcommand goes; fetch writes come from the
+request's own fields; an address or number counts only as a whole value.

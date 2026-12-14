@@ -316,6 +316,36 @@ class TierTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.run_bash(command), "allow")
 
+    def test_an_allow_covers_no_runner_install_or_shell_named_in_the_re_review(self):
+        allow = lambda m: {"pack": "local", "action": "allow", "match": m.split(), "reason": "x"}  # noqa: E731
+        risky = {
+            "irb *": "irb /tmp/x.rb", "jython *": "jython /tmp/x.py", "wsl *": "wsl -e sh", "swift *": "swift /tmp/x",
+            "dart *": "dart /tmp/x.dart", "bb *": "bb /tmp/x.clj", "ghci *": "ghci /tmp/x.hs", "runghc *": "runghc x.hs",
+            "sbcl *": "sbcl --script /tmp/x", "qjs *": "qjs /tmp/x.js", "nu *": "nu -c ls", "xonsh *": "xonsh -c ls",
+            "npm --prefix web update *": "npm --prefix web update evil", "yarn --cwd web up *": "yarn --cwd web up evil",
+            "pnpm -C web up *": "pnpm -C web up evil", "npm -g install *": "npm -g install evil",
+            "cargo binstall *": "cargo binstall evil", "go mod download *": "go mod download evil",
+            "gem specific_install *": "gem specific_install evil", "apt install *": "apt install evil",
+            "apt-get install *": "apt-get install evil", "brew tap *": "brew tap evil/x", "mise install *": "mise install x",
+            "asdf install *": "asdf install x", "oc rsh *": "oc rsh pod", "distrobox enter *": "distrobox enter box",
+            "ansible *": "ansible all -a id", "pdsh *": "pdsh -w h id", "tmux *": "tmux new-session id",
+            "screen *": "screen -dm sh"}
+        self.settings(rules=[allow(m) for m in risky])
+        for command in risky.values():
+            with self.subTest(command=command):
+                self.assertIsNone(self.run_bash(command))
+
+    def test_shell_words_in_arguments_are_not_subcommands(self):
+        allow = lambda m: {"pack": "local", "action": "allow", "match": m.split(), "reason": "x"}  # noqa: E731
+        near = {"grep *": "grep -rn exec src", "rg *": "rg shell", "git log *": "git log --grep console",
+                "git grep *": "git grep attach", "ls *": "ls exec", "pytest *": "pytest -k shell",
+                "cargo run --bin shell": "cargo run --bin shell", "make shell": "make shell",
+                "npm get registry": "npm get registry", "r2 *": "r2 -v", "sh2 *": "sh2 -v"}
+        self.settings(rules=[allow(m) for m in near])
+        for command in near.values():
+            with self.subTest(command=command):
+                self.assertEqual(self.run_bash(command), "allow")
+
     def test_an_allow_is_credited_in_the_message(self):
         self.settings(rules=[{"pack": "local", "action": "allow", "match": ["git", "push", "upstream"], "reason": "mine"}])
         out = subprocess.run([sys.executable, str(HOOKS / "guard_outward.py")], capture_output=True, text=True,
@@ -446,7 +476,7 @@ class TierTest(unittest.TestCase):
                                                        "tool_input": {"native": {"query": "DELETE FROM t"}},
                                                        "cwd": str(self.repo)}), "ask")
         for args in [{"body": "Delete the old branch"}, {"text": "Select the best option"}, {"query": "update the docs"},
-                     {"text": "Select the best option; then send it"}, {"body": "Create table of contents; add intro"},
+                     {"text": "Select the best option; then send it"}, {"body": "Create the table of contents; add intro"},
                      {"query": "call me later"}]:
             with self.subTest(args=args):
                 self.assertEqual(bi(args), "allow")
@@ -542,7 +572,7 @@ class TierTest(unittest.TestCase):
                                ("collaborators", ["x"]), ("channel", "c"), ("channels", ["c"]),
                                ("notify", ["bob@acme.example"]),
                                # An address or a number anywhere is someone the call can reach.
-                               ("note", "call +1 415 555 0100"), ("description", "cc bob@acme.example"))]]:
+                               ("note", "+1 415 555 0100"), ("description", "bob@acme.example"))]]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "ask")
         # Every tool, named or not: people anywhere in the input, or a booking or entry change.
@@ -564,6 +594,59 @@ class TierTest(unittest.TestCase):
                            ("mcp__acme-cal__create_issue", {"title": "x", "photo": "a.png", "auto": "yes"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertEqual(call(tool, args), "allow")
+
+    def _mcp(self, tool, args):
+        return run_hook("guard_outward.py", {"tool_name": tool, "tool_input": args, "cwd": str(self.repo)})
+
+    def test_sql_on_a_tool_not_named_for_a_database_passes_only_plain_reads(self):
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-bi__run_card", "reason": "x"},
+                             {"pack": "local", "action": "allow", "tool": "mcp__acme-db__*", "reason": "x"}])
+        for text in ["CALL purge -- now", "EXEC purge -- now", "EXEC purge\nGO", "INSERT OR IGNORE INTO t VALUES (1)",
+                     "INSERT LOW_PRIORITY IGNORE INTO t VALUES (1)", "CLUSTER VERBOSE t", "NOTIFY c, 'x'",
+                     "EXPORT DATA OPTIONS(uri='gs://x/*') AS SELECT 1", "PUT file:///tmp/x @stage", "REMOVE @stage",
+                     "KILL 123", "BACKUP DATABASE d TO DISK = 'x'", "SHUTDOWN", "ANALYZE t", "DISCARD ALL",
+                     "REASSIGN OWNED BY a TO b", "IMPORT FOREIGN SCHEMA s FROM SERVER x INTO y",
+                     "SECURITY LABEL ON TABLE t IS 'x'", "CREATE STREAM s ON TABLE t"]:
+            with self.subTest(sql=text):
+                self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "ask")
+        for text in ["SELECT a FROM t", "Delete the old branch", "call me later", "Execute the plan tomorrow",
+                     "Create the table of contents; add intro"]:
+            with self.subTest(text=text):
+                self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "allow")
+        # A comment between a quoted name and its bracket, and keyword names called after SELECT.
+        for text in ['SELECT "lo_export"/**/(1, \'/tmp/x\')', 'SELECT "pg_read_file" /* a */ (\'/etc/passwd\')',
+                     "SELECT [xp_cmdshell]/**/('dir')", 'SELECT "lo_export"--x\n(1, \'/tmp/x\')',
+                     "SELECT filter(1)", "SELECT ilike('a', 'b')", "SELECT over(1)", "SELECT any(1)", "SELECT values(1)"]:
+            with self.subTest(sql=text):
+                self.assertNotEqual(self._mcp("mcp__acme-db__list_rows", {"sql": text}), "allow")
+
+    def test_fetch_writes_are_read_from_the_requests_own_fields(self):
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-web__*", "reason": "x"}])
+        for args in [{"query": "query A { a } mutation B { del }", "operationName": "B"}, {"query": "# c\nmutation { x }"},
+                     {"query": "\ufeffmutation { x }"}, {"url": "https://acme.example/x?X-HTTP-Method-Override=DELETE"},
+                     {"type": "MKCOL"}, {"raw": "x"}, {"input": "x"}, {"text": "x"}, {"multipart": {"a": "b"}}]:
+            with self.subTest(args=args):
+                self.assertNotEqual(self._mcp("mcp__acme-web__fetch_url", {"url": "https://acme.example", **args}), "allow")
+        for args in [{"parse_json": True}, {"include_body": True}, {"max_body_length": 5000}, {"profile": "default"},
+                     {"output_file": "x.html"}, {"q": "mutation testing"}, {"query": "mutation testing tools"}]:
+            with self.subTest(args=args):
+                self.assertEqual(self._mcp("mcp__acme-web__fetch_url", {"url": "https://acme.example", **args}), "allow")
+
+    def test_people_keys_and_whole_value_addresses_reach_people(self):
+        self.settings(rules=[{"pack": "local", "action": "allow", "tool": f"mcp__acme__{t}", "reason": "x"}
+                             for t in ("create_item", "create_issue", "get_package")])
+        for key in ("channel_id", "chat_id", "room_id", "space", "owner_id", "target_user", "to_user", "dm_user",
+                    "slack_user", "approvers", "audience", "webhook_url", "handles"):
+            with self.subTest(key=key):
+                self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", key: "v"}), "ask")
+        self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", "msisdn": "14155550100"}), "ask")
+        for tool, args in [("mcp__acme__get_package", {"package": "left-pad@1.3.0"}),
+                           ("mcp__acme__create_issue", {"title": "x", "repo": "git@github.com:acme/x.git"}),
+                           ("mcp__acme__create_issue", {"title": "x", "body": "build 100.200.3000 failed"}),
+                           ("mcp__acme__create_issue", {"title": "x", "body": "Fix\n\nCo-authored-by: A <a@acme.example>"}),
+                           ("mcp__acme__create_issue", {"title": "x", "user_agent": "x"})]:
+            with self.subTest(args=args):
+                self.assertEqual(self._mcp(tool, args), "allow")
 
     def test_mcp_allows(self):
         rules = [{"pack": "local", "action": "allow", "tool": t, "reason": "x"}

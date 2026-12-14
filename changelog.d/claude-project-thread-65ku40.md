@@ -7,8 +7,8 @@ bump: patch
   copy), secrets, the pack schema, and the tests of each. Medium: dependencies,
   shipped templates and other code. Low: docs, tests and examples. A pack's `[guard]` rules or a
   new credential file make a diff high; a large diff, a release bump above patch, or one that
-  changes, takes out, skips or switches off existing tests, or ends the test run early, is at least
-  medium. `--json` for CI and Gatework, `--table` to print
+  changes, takes out, skips or switches off existing tests, changes a test result, or ends the
+  test run early, is at least medium. `--json` for CI and Gatework, `--table` to print
   the table (#417).
 - `.github/CODEOWNERS` now names the maintainer for the high-risk paths only, one line for each
   pattern in `brainrc risk`'s high classes, and a test keeps the two in step (#418).

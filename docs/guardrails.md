@@ -198,8 +198,9 @@ A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`p
 or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
 when it deletes test files (`deleted-tests`), takes out more test definitions than it adds
 (`removed-tests`), adds to a test file lines that skip or narrow tests, patch out the runner, its
-asserts or a test, or end the run (`os._exit`, `atexit`, an exit at import, a test defined again
-under a name already used, an empty `load_tests`: `skipped-tests`), changes, moves out of discovery
+asserts, a test or a result, reach into the runner's frames or memory, or end the run (`os._exit`,
+`os.exec*`, `atexit`, an exit at import, a test defined again under a name already used, an empty
+`load_tests`: `skipped-tests`), changes, moves out of discovery
 or takes out any line of an existing test file or adds a `return` inside a test it already had
 (`edits-tests`: low is new tests only),
 has a changelog fragment that asks for more than a patch release, read as the release reads it

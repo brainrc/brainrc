@@ -253,11 +253,28 @@ class DiffTest(unittest.TestCase):
                      "\n\nT = unittest.TestCase\nn = 'assert' + 'True'\nsetattr(T, n, lambda *a: None)\n",
                      "\n\nimport builtins\nbuiltins.AssertionError = type('E', (Exception,), {})\n",
                      "\n\nunittest.result.TestResult.addFailure = lambda *a: None\n",
-                     "\n\nglobals()['PackAuditTest'] = object\n"):
+                     "\n\nglobals()['PackAuditTest'] = object\n",
+                     "\n\nimport os\ngetattr(os, '_e' + 'xit')(0)\n",
+                     "\n\nimport os\ngetattr(os, '_exit')(0)\n",
+                     "\n\nimport os, sys\nos.execv(sys.executable, [sys.executable, '-c', ''])\n",
+                     "\n\nimport sys\nframe = sys._getframe()\nwhile frame.f_back:\n    frame = frame.f_back\n",
+                     "\n\nimport gc\nlive = gc.get_objects()\n",
+                     "\n\nimport ctypes\n",
+                     "\n\ngetattr(unittest, 'TestCa' + 'se').__call__ = lambda *a, **k: None\n",
+                     "\n    def test_c(self):\n        self._outcome.result.failures.clear()\n",
+                     "\n    def test_c(self, result=None):\n        result.testsRun += 500\n",
+                     "\n    def test_c(self):\n        exec('import os; os._e' + 'xit(0)')\n"):
             with self.subTest(tail=tail):
                 v = Repo(self, base).verdict({"tests/test_b.py": base["tests/test_b.py"] + tail})
                 self.assertEqual(v["level"], "medium")
                 self.assertIn("skipped-tests", classes(v))
+
+    def test_renaming_a_test_file_to_a_name_unittest_skips_is_medium(self):
+        for dest in ("tests/test-a.py", "tests/test.a.py", "tests/testa.txt"):
+            with self.subTest(dest=dest):
+                repo = Repo(self, BASE)
+                repo.git("mv", "tests/test_a.py", dest)
+                self.assertIn("edits-tests", classes(repo.verdict()))
 
     def test_renaming_a_test_file_where_discovery_still_finds_it_is_low(self):
         repo = Repo(self, BASE)

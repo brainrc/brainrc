@@ -109,7 +109,18 @@ TEST_PATCH = re.compile(
     r"|setattr\([^)]*(?:TestCase|['\"](?:assert|run|fail|test_))|setattr\(\s*(?:builtins|__builtins__|\w*Test\w*)\b"
     r"|\bdelattr\(|^\s*del\b[^#\n]*\b(?:\w*Test\w*|test_\w+)\b|\bglobals\(\)\s*\[[^]]*\]\s*=(?!=)|\bload_tests\b"
     r"|=\s*(?:unittest\.(?:\w+\.)*)?" + _RUNNER + r"\s*(?:#.*)?$|\bimport\b.*\b" + _RUNNER + r"\s+as\b"
-    r"|^\s*import\s+unittest\s+as\b|\bos\.(?:_exit|abort)\b|\batexit\b")
+    r"|^\s*import\s+unittest\s+as\b|\bos\.(?:_exit|abort)\b|\batexit\b"
+    # Reaching the runner's frames or memory, or leaving the process another way.
+    r"|\bsys\._getframe\b|\binspect\.(?:currentframe|stack|trace|getouterframes|getinnerframes)\b"
+    r"|\.(?:f_back|f_locals|f_globals|tb_frame|gi_frame|cr_frame)\b|\bgc\.get_(?:objects|referrers|referents)\b"
+    r"|\bos\.(?:exec\w*|spawn\w*|posix_spawn\w*|fork\w*|kill\w*)\b|\bctypes\b|\b(?:eval|exec)\((?!\))"
+    r"|\bgetattr\(\s*(?:os|sys|unittest|builtins|__builtins__)\b(?!\s*,\s*['\"]\w+['\"]\s*[,)])"
+    r"|\b__import__\(\s*(?!['\"][\w.]+['\"]\s*\))|\bimport_module\(\s*(?!['\"][\w.]+['\"]\s*\))"
+    r"|\.__call__\s*=(?!=)|\b(?:object|type)\.__setattr__\b"
+    r"|['\"](?:_exit|abort|_getframe|exec[lv]\w*|spawn[lv]\w*|posix_spawn\w*|fork|kill)['\"]"
+    # Changing a result: a test's outcome, or the failures, errors or count of a TestResult.
+    r"|\b_outcome\b|\.(?:failures|errors|testsRun|skipped|expectedFailures|unexpectedSuccesses)\b\s*"
+    r"(?:[-+*/|&]?=(?!=)|\[[^]]*\]\s*=(?!=)|\.(?:clear|pop|remove|append|extend|insert)\b)")
 # A call, at import time, that ends the process: sys.exit and the like at a module's or class's top
 # level (unittest stops there and the run passes with none of the tests after it).
 EXITS = {"sys.exit", "exit", "quit", "os._exit", "os.abort", "os.kill", "unittest.main", "atexit.register"}
@@ -389,7 +400,7 @@ def same_discovery(old: str, new: str) -> bool:
     test file name."""
     def kind(path: str) -> str | None:
         name = PurePosixPath(path).name
-        if re.fullmatch(r"test.*\.py", name):
+        if re.fullmatch(r"test\w*\.py", name):  # an importable name, or unittest skips it
             return "unittest"
         if name.endswith("_test.go"):
             return "go"

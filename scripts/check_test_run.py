@@ -11,8 +11,9 @@ arguments on to `python3 -m unittest discover -s tests`, prints the run as it go
 An empty or all-zero --base (the first push of a branch) checks the report only.
 The report is a line the run prints after unittest returns, with a random token that this script
 sends on stdin and the run reads before it imports any test: a test that prints `Ran 999 tests` and
-`OK`, then exits, doesn't make one. Test code can still dig the token out of the running process; the
-static grading in `brainrc risk` is what flags exits and runner patches in a diff.
+`OK`, then exits, doesn't make one. Test code can still dig the token out of the running process
+(its frames or memory); `brainrc risk` grades a diff that reaches for them, exits, patches the runner
+or changes a result medium, so a person reads it.
 """
 from __future__ import annotations
 

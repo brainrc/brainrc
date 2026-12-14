@@ -10,6 +10,7 @@ looks; medium is like tier 2, the usual review; low is like tier 1, routine work
 green checks. A path gets the highest level of every class it matches, and a path no class matches
 is code, medium. Besides paths, a diff is high when it changes a pack's [guard] rules or adds a
 credential file the secrets guard knows, and at least medium when it is large, changes dependencies,
+adds or changes test code (any language in TEST_CODE: low keeps docs, examples and test data),
 changes, removes, skips or switches off existing tests, or asks for more than a patch release. A
 test of a high path is in that path's class. A renamed file counts under its old and its new path.
 """
@@ -92,6 +93,10 @@ CLASSES = (
 )
 DEFAULT = PathClass("code", "medium", "code outside the other classes", ())
 LARGE_LINES, LARGE_FILES = 400, 25  # a low diff bigger than either is medium
+# Test files in these languages are code: any line a diff adds to one is medium (E35: a person reads
+# every test change, so a test can't switch others off and merge unreviewed). Test data stays low.
+TEST_CODE = (".py", ".pyi", ".go", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".sh",
+             ".bash", ".rb", ".rs", ".java", ".kt", ".swift", ".ps1")
 # A line that defines a test, in the languages brainrc's packs cover.
 TEST_DEF = re.compile(r"^\s*(?:async\s+)?def test_|^func Test|^\s*(?:it|test)\(")
 # A line that skips or narrows tests: unittest, pytest, Go and the JavaScript runners.
@@ -443,7 +448,7 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
         if path not in r["paths"]:
             r["paths"].append(path)
 
-    edits = "changes, moves or takes out lines of existing tests (low is new tests only)"
+    edits = "changes, moves or takes out lines of existing tests"
     for c in changes:
         for path in filter(None, (c.old, c.path)):
             for cls in classes_of(path):
@@ -456,6 +461,9 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
             add("medium", "edits-tests", edits, c.old)  # a move can take a test out of discovery
         elif is_test(c.path) and (c.deleted or (c.status in ("M", "R") and c.path in returns)):
             add("medium", "edits-tests", edits, c.path)
+        if c.status != "D" and c.added and is_test(c.path) and c.path.lower().endswith(TEST_CODE):
+            add("medium", "test-code", "adds or changes test code, which a person reads (low is test data)",
+                c.path)
     for path in guard_files:
         add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
     for path, bump in (bumps or {}).items():

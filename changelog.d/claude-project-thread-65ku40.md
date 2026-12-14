@@ -5,7 +5,8 @@ bump: patch
   in `brainrc/risk.py`. High: hooks and their shipped copies and adapters, guard rules, what
   installs, applies and updates packs and from where, CI and release (with the templates people
   copy), secrets, the pack schema, and the tests of each. Medium: dependencies,
-  shipped templates and other code. Low: docs, tests and examples. A pack's `[guard]` rules or a
+  shipped templates, other code and any test code a diff adds or changes. Low: docs, examples
+  and test data. A pack's `[guard]` rules or a
   new credential file make a diff high; a large diff, a release bump above patch, or one that
   changes, takes out, skips or switches off existing tests, changes a test result, or ends the
   test run early, is at least medium. `--json` for CI and Gatework, `--table` to print

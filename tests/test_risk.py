@@ -157,7 +157,7 @@ class DiffTest(unittest.TestCase):
     def test_code_is_medium(self):
         v = Repo(self, BASE).verdict({"brainrc/core.py": "x = 2\n", "tests/test_b.py": "def test_b():\n    assert 1\n"})
         self.assertEqual(v["level"], "medium")
-        self.assertEqual(classes(v), {"code": "medium", "tests": "low"})
+        self.assertEqual(classes(v), {"code": "medium", "tests": "low", "test-code": "medium"})
 
     def test_moving_a_hook_out_counts_its_old_path(self):
         repo = Repo(self, BASE)
@@ -173,14 +173,15 @@ class DiffTest(unittest.TestCase):
 
     def test_removing_a_test_definition_is_medium(self):
         v = Repo(self, BASE).verdict({"tests/test_a.py": "def helper():\n    pass\n"})
-        self.assertEqual(classes(v), {"tests": "low", "edits-tests": "medium", "removed-tests": "medium"})
+        self.assertEqual(classes(v), {"tests": "low", "edits-tests": "medium", "removed-tests": "medium",
+                                      "test-code": "medium"})
         self.assertEqual(v["level"], "medium")
 
     def test_skipping_a_test_is_medium(self):
         for skip in ("@unittest.skip('later')\n", "@pytest.mark.skip\n", "    self.skipTest('x')\n"):
             with self.subTest(skip=skip):
                 v = Repo(self, BASE).verdict({"tests/test_a.py": skip + "def test_a():\n    pass\n"})
-                self.assertEqual(classes(v), {"tests": "low", "skipped-tests": "medium"})
+                self.assertEqual(classes(v), {"tests": "low", "skipped-tests": "medium", "test-code": "medium"})
 
     def test_skipping_by_raise_or_expected_failure_is_medium(self):
         for line in ("    raise unittest.SkipTest('x')\n", "@unittest.expectedFailure\n"):
@@ -202,13 +203,14 @@ class DiffTest(unittest.TestCase):
         for name, new in edits.items():
             with self.subTest(edit=name):
                 v = Repo(self, base).verdict({"tests/test_b.py": base["tests/test_b.py"].replace(old[name], new)})
-                self.assertEqual(classes(v), {"tests": "low", "edits-tests": "medium"})
+                self.assertEqual(classes(v), {"tests": "low", "edits-tests": "medium", "test-code": "medium"})
         early = base["tests/test_b.py"].replace("    def test_b(self):\n", "    def test_b(self):\n        return\n")
         self.assertIn("edits-tests", classes(Repo(self, base).verdict({"tests/test_b.py": early})))
-        # a new test, with its own helper's return, added to an existing file stays low
+        # a new test, with its own helper's return, added to an existing file is only new test code
         grown = base["tests/test_b.py"] + ("\n    def helper(self):\n        return 1\n"
                                            "\n    def test_c(self):\n        return self.assertEqual(self.helper(), 1)\n")
-        self.assertEqual(Repo(self, base).verdict({"tests/test_b.py": grown})["level"], "low")
+        self.assertEqual(classes(Repo(self, base).verdict({"tests/test_b.py": grown})),
+                         {"tests": "low", "test-code": "medium"})
 
     def test_moving_a_test_out_of_discovery_is_medium(self):
         for dest in ("tests/helper_a.py", "brainrc/old_a.py"):
@@ -235,11 +237,12 @@ class DiffTest(unittest.TestCase):
                 v = Repo(self, BASE).verdict({"tests/test_aaa_new.py": body + "\n\ndef test_n():\n    pass\n"})
                 self.assertIn("skipped-tests", classes(v))
 
-    def test_exits_in_stubs_and_main_guards_stay_low(self):
+    def test_exits_in_stubs_and_main_guards_are_only_new_test_code(self):
         new = ('import sys\nimport unittest\n\nSTUB = "import sys\\nsys.exit(3)\\n"\n\n\n'
                'class T(unittest.TestCase):\n    def test_n(self):\n        with self.assertRaises(SystemExit):\n'
                '            sys.exit(1)\n\n\nif __name__ == "__main__":\n    unittest.main()\n')
-        self.assertEqual(Repo(self, BASE).verdict({"tests/test_new.py": new})["level"], "low")
+        self.assertEqual(classes(Repo(self, BASE).verdict({"tests/test_new.py": new})),
+                         {"tests": "low", "test-code": "medium"})
 
     def test_additions_that_switch_tests_off_are_medium(self):
         base = {**BASE, "tests/test_b.py": 'import unittest\n\n\nclass PackAuditTest(unittest.TestCase):\n'
@@ -288,9 +291,20 @@ class DiffTest(unittest.TestCase):
         v = Repo(self, BASE).verdict({"docs/testing.md": "Mark a known bug with `@unittest.expectedFailure`.\n"})
         self.assertEqual(v["level"], "low")
 
-    def test_new_tests_stay_low(self):
-        v = Repo(self, BASE).verdict({"tests/test_new.py": "def helper():\n    return 1\n\n\ndef test_n():\n    pass\n",
-                                      "tests/test_a.py": "def test_a():\n    pass\n\n\ndef test_more():\n    pass\n"})
+    def test_new_test_code_is_medium(self):
+        """Any test code a PR adds is medium, so a test-only PR never auto-merges (E35)."""
+        for path in ("tests/test_new.py", "pkg/thing_test.go", "web/a.test.ts", "tests/helpers/support.py"):
+            with self.subTest(path=path):
+                v = Repo(self, BASE).verdict({path: "def helper():\n    return 1\n\n\ndef test_n():\n    pass\n",
+                                              "tests/test_a.py": "def test_a():\n    pass\n\n\ndef test_more():\n    pass\n"})
+                self.assertEqual(v["level"], "medium")
+                self.assertEqual(v["reasons"][0]["class"], "test-code")
+                self.assertNotIn("edits-tests", classes(v))
+                self.assertNotIn("skipped-tests", classes(v))
+
+    def test_test_data_docs_and_examples_stay_low(self):
+        v = Repo(self, BASE).verdict({"tests/fixtures/case.json": "{}\n", "tests/fixtures/notes.md": "hi\n",
+                                      "docs/a.md": "a\n", "examples/pack-acme/rules/x.md": "x\n"})
         self.assertEqual(v["level"], "low")
 
     def test_a_release_bump_above_patch_is_medium(self):

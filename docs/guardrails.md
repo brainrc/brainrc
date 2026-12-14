@@ -184,7 +184,7 @@ People review what is high-stakes and let routine changes merge on green checks 
 |---|---|---|
 | high | `hooks`, `guard-rules`, `install`, `sources`, `ci-release`, `review-rules`, `secrets`, `pack-schema` | a person, always: CODEOWNERS names the maintainer for exactly these paths |
 | medium | `dependencies`, `templates`, and `code` for any path in no class | the usual review |
-| low | `docs`, `tests`, `examples` | may merge on green checks |
+| low | `docs`, `tests`, `examples` (test code that a diff adds or changes is medium, so low is docs, examples and test data) | may merge on green checks |
 
 The levels follow the guard's tiers above: high is a hard stop, medium tier 2, low tier 1. A diff
 gets the highest level of any path it touches, a renamed file counting under both names, so a
@@ -196,13 +196,14 @@ copy), and the tests of all of these, which take their subject's class. Shipped 
 
 A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
 or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
-when it deletes test files (`deleted-tests`), takes out more test definitions than it adds
+when it adds or changes test code in any language (`test-code`: a person reads every test change,
+so a test-only PR never auto-merges), deletes test files (`deleted-tests`), takes out more test definitions than it adds
 (`removed-tests`), adds to a test file lines that skip or narrow tests, patch out the runner, its
 asserts, a test or a result, reach into the runner's frames or memory, or end the run (`os._exit`,
 `os.exec*`, `atexit`, an exit at import, a test defined again under a name already used, an empty
 `load_tests`: `skipped-tests`), changes, moves out of discovery
 or takes out any line of an existing test file or adds a `return` inside a test it already had
-(`edits-tests`: low is new tests only),
+(`edits-tests`),
 has a changelog fragment that asks for more than a patch release, read as the release reads it
 (`release-bump`), or is `large` (over 400 changed lines or 25 files). `review-rules`
 holds the table, CODEOWNERS and their tests, so no change can lower its own level and merge

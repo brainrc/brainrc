@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import sys
 import tempfile
 import unittest
@@ -163,13 +164,38 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.bash(PUSH), "ask")
 
     def test_gate_approve_always_asks(self):
+        nested_four_deep = "brainrc gate approve x"
+        for _ in range(4):  # one level more than the guard unwraps (MAX_DEPTH)
+            nested_four_deep = "bash -c " + shlex.quote(nested_four_deep)
         for mode in ("strict", "balanced", "trusted"):
             self.set_mode(mode)
             for command in (f"brainrc gate approve '{PUSH}'", f"python3 scripts/brainrc.py gate approve '{PR}'",
-                            "python3 -m brainrc gate approve x", "python3 -c 'import brainrc.gate'"):
+                            "python3 -m brainrc gate approve x", "python3 -c 'import brainrc.gate'",
+                            "sudo brainrc gate approve x", "bash -c 'brainrc gate approve x'",
+                            "find . -exec python3 -c 'import brainrc.gate' ';'",
+                            "git -c alias.x='!python3 -c \"import brainrc.gate\"' x",
+                            # #452 round 2: text that a shell, interpreter, pager or editor runs
+                            "echo 'brainrc gate approve x' | sh", "sh <<< 'brainrc gate approve x'",
+                            "python3 -c \"import os; os.system('brainrc gate approve x')\"",
+                            "node -e \"require('child_process').execSync('brainrc gate approve x')\"",
+                            "awk 'BEGIN { system(\"brainrc gate approve x\") }'",
+                            "python3 -m brainrc.__main__ gate approve x", "python3 -m brainrc.cli gate approve x",
+                            "fish -c 'brainrc gate approve x'", "brainrc $'gate' approve x",
+                            "man -P 'brainrc gate approve x' ls", "GIT_PAGER='brainrc gate approve x' git log",
+                            "LESSOPEN='|brainrc gate approve x' less README.md",
+                            "git grep -O'brainrc gate approve x' foo", "cat README.md | sh -c 'brainrc gate approve x'", nested_four_deep,
+                            # #452 round 3: -O in a bundle, a git abbreviation, a redirect into a hook
+                            "git grep -nO'brainrc gate approve x #' a", "git grep --open='brainrc gate approve x' a",
+                            "echo 'brainrc gate approve x' >> .git/hooks/pre-commit && git commit -m x",
+                            "echo 'brainrc gate approve x' > .git/hooks/pre-commit"):
                 with self.subTest(mode=mode, command=command):
                     self.assertEqual(self.bash(command), "ask")
-        for near_miss in ("brainrc guard stats", "echo gate approve", "brainrc gate --help"):
+        # #452: quoted text of another program is prose, not a command run.
+        for near_miss in ("brainrc guard stats", "echo gate approve", "brainrc gate --help",
+                          "git commit -m 'docs: brainrc gate approve example'", "grep -rn 'brainrc gate approve' docs",
+                          "git commit -m 'Document brainrc.gate'", "rg 'brainrc\\.gate' brainrc",
+                          "cd docs && grep -rn 'brainrc gate approve' .",
+                          "git log --grep 'brainrc gate approve' | head -5"):
             self.assertIsNone(self.bash(near_miss), near_miss)
 
 

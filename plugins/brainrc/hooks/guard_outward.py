@@ -87,12 +87,7 @@ RULES: list[tuple[str, str, str]] = [
     ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bsecretsmanager\s+get-secret-value\b", "reveals secret values"),
     ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bssm\s+get-parameters?\b" + SAME_CMD + r"--with-decryption",
      "reveals secret values"),
-    # gate approvals (#412): the person checks every step the command names
-    ("gate-approve", r"\bbrainrc\b" + SAME_CMD + r"\bgate\s+approve\b|\bbrainrc\.gate\b",
-     "brainrc gate approve lets each step it names run once with no further prompt; check every one"),
-    # switching the guard's mode (#414): a person picks it, not a tool call
-    ("guard-mode", r"\bbrainrc\b" + SAME_CMD + r"\bguard\s+mode\s+[^\s-]|\bbrainrc\.guard\b",
-     "brainrc guard mode changes what the guard lets through with no prompt"),
+    # gate approvals (#412) and the guard's mode (#414) are read word by word in _segment_reason
     # hosts (Proxmox and Talos rules: examples/pack-homelab)
     ("host-power", r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
 ]
@@ -531,9 +526,103 @@ def _aws_write(seg: list[str], i: int) -> bool:
     return bool(AWS_WRITE_VERB.match(op))
 
 
+GATE_APPROVE = ("gate-approve",
+                "brainrc gate approve lets each step it names run once with no further prompt; check every one")
+GUARD_MODE = ("guard-mode", "brainrc guard mode changes what the guard lets through with no prompt")
+STEP_RULES = (GATE_APPROVE, GUARD_MODE)  # decided on tokens, not by a regex in RULES (#452)
+BRAINRC_MODULE = re.compile(r"\bbrainrc\.(gate|guard)\b")
+# The two rules' old whole-command patterns (#412, #414). They still apply unless every simple
+# command only reads text (#452 round 2): a pipe into sh, an interpreter's -c, a pager or editor
+# setting all run what they read, so quoted words there may be a command.
+STEP_PATTERNS = (
+    (*GATE_APPROVE, re.compile(r"\bbrainrc\b" + SAME_CMD + r"\bgate\s+approve\b|\bbrainrc\.gate\b")),
+    (*GUARD_MODE, re.compile(r"\bbrainrc\b" + SAME_CMD + r"\bguard\s+mode\s+[^\s-]|\bbrainrc\.guard\b")),
+)
+# Programs that only read text or paths, so a quoted `brainrc gate approve` there is prose (#452).
+# Pagers (less, more, man) and sort (--compress-program) can run commands, so they aren't here.
+TEXT_PROGRAMS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "ls", "cat", "head", "tail", "wc", "file",
+                 "stat", "tree", "echo", "printf", "diff", "du", "which", "type", "uniq", "cd", "pwd", "true"}
+# git counts only with its subcommand first (no `-c` that could set an alias or a hook) and one of these.
+GIT_TEXT = {"commit", "log", "grep", "tag", "notes"}
+# Options that make a text program run another one: man -P, git grep -O, git log --ext-diff, rg --pre.
+RUNS_OPTIONS = ("-P", "-O", "--open-files-in-pager", "--ext-diff", "--textconv", "--pre", "--pager",
+                "--exec", "--editor")
+BRAINRC_PROGRAMS = ("brainrc", "brainrc.py", "brainrc.__main__", "brainrc.cli")
+
+
+def _text_program(run: list[str]) -> bool:
+    """True when the command run only reads text: a program in TEXT_PROGRAMS, or git with a text-only
+    subcommand first, and no option that runs another program."""
+    if not run:
+        return False
+    name = _name(run[0])
+    if not (name in TEXT_PROGRAMS or (name == "git" and run[1:2] and run[1] in GIT_TEXT)):
+        return False
+    return not any(_runs_option(t) for t in run[1:])
+
+
+def _runs_option(token: str) -> bool:
+    """An option that may run another program: -P or -O, also inside a bundle of short options
+    (`git grep -nO'cmd'`), or a long one in RUNS_OPTIONS or a prefix of one, since git takes
+    unambiguous abbreviations (`--open`, `--ext`) (#452 round 3)."""
+    if token.startswith("--"):
+        name = token.split("=", 1)[0]
+        return len(name) > 2 and any(o.startswith(name) for o in RUNS_OPTIONS if o.startswith("--"))
+    return token.startswith("-") and ("P" in token or "O" in token)
+
+
+def _only_text(command: str, segments: list[list[str]]) -> bool:
+    """Every simple command reads text and runs nothing: no VAR=value or wrapper, no here-string or
+    here-doc, no command substitution, no redirect into a file (a git hook it then runs), and each
+    program in TEXT_PROGRAMS (#452 rounds 2 and 3)."""
+    if any(mark in command for mark in ("<<", "`", "$(", "<(", ">")):  # > can write a hook or rc file
+        return False
+    return bool(segments) and all(_command_run(seg) == seg and _text_program(seg) for seg in segments)
+
+
+def _step_fallback(command: str, segments: list[list[str]]) -> list[tuple[str, str, str]]:
+    """gate-approve and guard-mode by their whole-command patterns, unless every simple command only
+    reads text, where the words can only be prose (#452 round 2)."""
+    if _only_text(command, segments):
+        return []
+    texts = [command] + [" ".join(seg) for seg in segments]
+    return [(rule_id, reason, hit.group(0)) for rule_id, reason, pattern in STEP_PATTERNS
+            if (hit := next((m for t in texts if (m := pattern.search(t))), None))]
+
+def _brainrc_step(seg: list[str], i: int) -> tuple[str, str, str] | None:
+    """gate-approve or guard-mode when seg[i] runs brainrc (`brainrc`, `scripts/brainrc.py`, or
+    `python -m brainrc`, where brainrc is its own word). A quoted argument is one token, so
+    `git commit -m 'brainrc gate approve'` and `grep 'brainrc guard mode' docs` never match (#452)."""
+    if _name(seg[i]) not in BRAINRC_PROGRAMS:
+        return None
+    words = _words(seg, i + 1)
+    for k in range(len(words)):
+        if words[k:k + 2] == ["gate", "approve"]:
+            return (*GATE_APPROVE, "brainrc gate approve")
+        if words[k:k + 2] == ["guard", "mode"] and len(words) > k + 2:
+            return (*GUARD_MODE, "brainrc guard mode " + words[k + 2])
+    return None
+
+
+def _brainrc_module(seg: list[str]) -> tuple[str, str, str] | None:
+    """Code that imports brainrc.gate or brainrc.guard (`python3 -c 'import brainrc.gate'`), unless
+    the program run only takes text (`git commit -m`, `grep`)."""
+    run = _command_run(seg)
+    if not run or _text_program(run):
+        return None
+    for tok in run:
+        if (m := BRAINRC_MODULE.search(tok)):
+            return (*(GATE_APPROVE if m.group(1) == "gate" else GUARD_MODE), m.group(0))
+    return None
+
+
 def _segment_reason(seg: list[str], raw: str) -> tuple[str, str, str] | None:
     """(rule id, reason, the words matched) for the first risky command in a simple command."""
+    if (found := _brainrc_module(seg)):
+        return found
     for i, tok in enumerate(seg):
+        if (found := _brainrc_step(seg, i)):
+            return found
         prog = _prog(tok)
         dry_run = _dry_run(seg)
         if prog == "rm" and _rm_recursive_force(seg, i):
@@ -575,6 +664,8 @@ def rule_for(command: str, depth: int = 0) -> tuple[str, str, str] | None:
         found = _segment_reason(seg, " ".join(seg))
         if found:
             return found
+    for found in _step_fallback(command, segments):
+        return found
     if depth < MAX_DEPTH:
         for inner in _inner_commands(command, segments):
             found = rule_for(inner, depth + 1)
@@ -1088,6 +1179,9 @@ def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
     for seg, where in zip(segments, wheres):
         if (hit := _segment_reason(seg, " ".join(seg))):
             found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg, where))
+    for rule_id, reason, words in _step_fallback(command, segments):
+        if not any(f.rule == rule_id for f in found):
+            found.append(Finding(rule_id, reason, words, HARD, None))
     if depth < MAX_DEPTH:
         for inner in _inner_commands(command, segments):
             found += findings(inner, cwd, depth + 1)

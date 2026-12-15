@@ -206,7 +206,11 @@ the guard always asks before that command runs, and tool calls can't write `guar
 A Gatework run lists the outward steps it will take at its Deliver gate (push this branch, open
 this draft PR) and asks you to approve them with
 [`brainrc gate approve`](commands.md#brainrc-gate-approve), which names every step. The guard
-always asks about that command, in every mode. Your yes there records the steps in the run's
+always asks about that command, in every mode, wherever its words appear in a command, piped into
+a shell or wrapped in `python3 -c` included. The one exception is a command whose every part only
+reads or prints text (`git commit -m`, `git log`, `grep`, `echo` with no pipe into anything else,
+no redirect into a file and no option such as `git grep -O` that runs a program), where the words
+can only be prose. Your yes there records the steps in the run's
 `state.json` with an HMAC signature under `gate.key` in the settings home, and the hook lets each
 step through once, exactly as written, inside the run's checkout, for 24 hours, in any mode. So
 three asks become one.

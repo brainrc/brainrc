@@ -12,6 +12,16 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.63 (2026-12-15)
+
+- The guard's hard ask on `brainrc gate approve` and `brainrc guard mode` also covers code that reaches
+  brainrc's gate or guard module or its CLI (`from brainrc import gate`, `from brainrc.cli import main`,
+  `importlib.import_module('brainrc.' + 'gate')`), a program run from a variable (`$b gate approve`)
+  and `xargs brainrc` with its words from the input (#451).
+- The secrets guard refuses a command that writes the guard's settings through a glob
+  (`sed -i … $BRAINRC_HOME/guard-rules.js*`), as it already did for the gate files (#451). Only a
+  glob that can reach the settings folder counts, so `rm -f tests/guard*` still runs.
+
 ## 0.8.62 (2026-12-15)
 
 - The guard's `brainrc gate approve` and `brainrc guard mode` asks no longer fire on a command

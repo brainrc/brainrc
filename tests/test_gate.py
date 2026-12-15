@@ -214,13 +214,20 @@ class GateKeyTest(unittest.TestCase):
                   ("Bash", {"command": "grep -r . ~/.config"}), ("Bash", {"command": "rg secret ~"}),
                   ("Bash", {"command": "cat ~/.config/*/gat*"}), ("Bash", {"command": f"cat {home}/../*/gat*"}),
                   ("Bash", {"command": "cp -r ~/.config /tmp/y"}), ("Bash", {"command": f"tar czf - -C {home}/.. ."}),
-                  ("Bash", {"command": "cd ~/.config && cat */gat*"})]
+                  ("Bash", {"command": "cd ~/.config && cat */gat*"}),
+                  # The second review of #450: grep's spelled-out recursion, and globs fnmatch can't judge.
+                  ("Bash", {"command": "grep -d recurse . ~/.config"}),
+                  ("Bash", {"command": "grep --directories=recurse . ~/.config"}),
+                  ("Bash", {"command": "fd . ~/.config -X cat"}),
+                  ("Grep", {"pattern": ".", "path": config, "glob": "*.{key,json}"}),
+                  ("Grep", {"pattern": ".", "path": config, "glob": "!*.md"})]
         for tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call(tool, tool_input), "deny")
         passed = [("Bash", {"command": "grep -rn foo src"}), ("Grep", {"pattern": ".", "path": "./docs"}),
                   ("Bash", {"command": "cat ~/.config/git/config"}), ("Bash", {"command": "ls ~"}),
-                  ("Bash", {"command": "cp -r src ~/backup"}), ("Grep", {"pattern": ".", "path": config, "glob": "*.md"})]
+                  ("Bash", {"command": "cp -r src ~/backup"}), ("Grep", {"pattern": ".", "path": config, "glob": "*.md"}),
+                  ("Bash", {"command": "grep -d skip foo src"}), ("Bash", {"command": "grep -d skip foo ~/.config/git/config"})]
         for tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(self.call(tool, tool_input))

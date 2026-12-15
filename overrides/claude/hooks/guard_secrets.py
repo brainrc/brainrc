@@ -100,7 +100,7 @@ def gate_file(path: str, home_too: bool = False) -> str | None:
 
 
 # Programs that walk the folders they're given, and short flags that make others do it (-r, -R).
-WALKERS = {"rg", "ag", "ack", "find", "tar", "bsdtar", "zip", "7z", "rsync", "cpio", "scp", "xargs"}
+WALKERS = {"rg", "ag", "ack", "find", "fd", "tar", "bsdtar", "zip", "7z", "rsync", "cpio", "scp", "xargs"}
 
 
 def _walks(tokens: list[str]) -> bool:
@@ -108,6 +108,7 @@ def _walks(tokens: list[str]) -> bool:
     flags = [t for t in tokens if t.startswith("-") and not t.startswith("--")]
     return bool(progs & WALKERS) or any(set(f[1:]) & set("rR") for f in flags) \
         or any(t in ("--recursive", "--dereference-recursive", "--archive") for t in tokens) \
+        or any(t in ("recurse", "-drecurse") or t.endswith("=recurse") for t in tokens) \
         or ("cp" in progs and any("a" in f[1:] for f in flags))
 
 
@@ -140,7 +141,9 @@ def grep_gate_file(tool_input: dict) -> str | None:
     if glob and not os.path.isabs(glob) and (name := _glob_reaches_gate(os.path.join(path or ".", glob))):
         return name
     base = glob.replace("\\", "/").rpartition("/")[2]
-    reaches = not glob or any(fnmatch.fnmatch(n, base) for n in GATE_FILES)  # `*.md` reads no gate file
+    # `*.md` reads no gate file; fnmatch can't judge braces or a leading `!` (`*.{key,json}`, `!*.md`).
+    reaches = not glob or bool(set(glob) & set("{}")) or glob.startswith("!") \
+        or any(fnmatch.fnmatch(n, base) for n in GATE_FILES)
     return "a folder above the settings home" if reaches and _above_home(path or ".") else None
 
 

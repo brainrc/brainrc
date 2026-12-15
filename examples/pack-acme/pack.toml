@@ -3,7 +3,7 @@
 name = "acme"
 prefix = "acme-"                  # skills, agents, and commands must start with this
 id = "acme/acme-ai-pack"          # optional: <owner>/<pack>; the prefix starts with the owner (docs/packs.md#naming)
-requires_api = "^1"                # pack API versions this pack works with (docs/packs.md#compatibility)
+requires_api = "^1.4"              # pack API versions this pack works with (docs/packs.md#compatibility)
 max_always_tokens = 400          # rules + descriptions loaded every session (docs/packs.md#context-cost)
 max_fact_age_days = 30           # a dated fact older than this warns in validate (docs/packs.md#facts)
 
@@ -18,10 +18,14 @@ tickets = ["ACME-*"]
 [[guard.deny]]
 match = "acme-deploy prod"
 reason = "acme-deploy prod deploys to production, which only the release pipeline does"
+samples = ["acme-deploy prod", "acme-deploy --verbose prod --wait"]   # what it must match
+near_misses = ["acme-deploy staging", "acme-deploy-docs prod"]   # and what it must not
 
 [[guard.ask]]
 tool = "mcp__acme-jira__*transition*"
 reason = "moves an Acme ticket to another status"
+samples = ["mcp__acme-jira__transition_issue", "mcp__acme-jira__get_transitions"]
+near_misses = ["mcp__acme-jira__get_issue"]
 
 # Claims in the dated facts that `brainrc audit-facts` can check, on demand only: a pattern, and a
 # read-only lookup with {claim} filled in; exit 0 is TRUE, 1 is FALSE (docs/packs.md#auditing-facts).

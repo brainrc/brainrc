@@ -214,7 +214,8 @@ class GuardRulesTest(TempRepoCase):
         src = self.pack('[scope]\nremotes = ["github.com/acme/*"]\n'
                         '[[guard.deny]]\npath = "~/.acme/credentials"\nreason = "acme keys"\nscope = {}\n'
                         '[[guard.deny]]\nhost = "*.acme.example"\nreason = "acme internal"\nscope = {}\n'
-                        '[[guard.deny]]\nmatch = "acme-deploy prod"\nreason = "prod"\n')
+                        '[[guard.deny]]\nmatch = "acme-deploy prod"\nreason = "prod"\n'
+                        'samples = ["acme-deploy prod"]\nnear_misses = ["acme-deploy staging"]\n')
         self.assertEqual(pack_toml_findings(src), ([], []))
         self.assertEqual(guard.sandbox([Source("core", self.repo), src], "claude"), {
             "filesystem": {"denyRead": ["~/.acme/credentials"], "denyWrite": ["~/.acme/credentials"]},
@@ -256,6 +257,35 @@ class GuardRulesTest(TempRepoCase):
                       "npm get registry", "r2 *"):
             with self.subTest(match=match):
                 self.assertEqual(check(match), [])
+
+    def test_samples_must_be_decided_as_stated(self):
+        src = self.pack('requires_api = "^1.4"\n'
+                        '[[guard.deny]]\nmatch = "acme-deploy prod"\nreason = "r"\n'
+                        'samples = ["sudo acme-deploy --wait prod", "acme-deploy staging"]\n'
+                        'near_misses = ["acme-deploy-docs prod", "acme-deploy prod"]\n'
+                        '[[guard.allow]]\nmatch = "acme-deploy staging"\nreason = "r"\n'
+                        'samples = ["acme-deploy staging --wait"]\nnear_misses = ["acme-deploy --wait staging"]\n'
+                        '[[guard.ask]]\ntool = "mcp__acme-jira__*transition*"\nreason = "r"\n'
+                        'samples = ["mcp__acme_jira__transition_issue"]\nnear_misses = ["mcp__acme-jira__transition"]\n')
+        errors, _ = pack_toml_findings(src)
+        self.assertEqual(sorted(e.split(": ", 1)[1] for e in errors), [
+            "guard.ask[0]: `near_misses` holds `mcp__acme-jira__transition`, which the rule matches",
+            "guard.deny[0]: `near_misses` holds `acme-deploy prod`, which the rule matches",
+            "guard.deny[0]: `samples` holds `acme-deploy staging`, which the rule doesn't match",
+        ])
+
+    def test_a_rule_without_samples_fails_from_pack_api_1_4_and_warns_before(self):
+        rule = '[[guard.deny]]\nmatch = "acme-deploy prod"\nreason = "r"\nsamples = ["acme-deploy prod"]\n'
+        sandbox = '[[guard.deny]]\npath = "~/.acme/key"\nreason = "r"\n'
+        errors, _ = pack_toml_findings(self.pack('requires_api = "^1.4"\n' + rule + sandbox))
+        self.assertEqual([e.split(": ", 1)[1] for e in errors],
+                         ["guard.deny[0]: add `near_misses`: one or more commands or tools the rule must match, "
+                          "and one or more it must not (docs/packs.md#guard-rules)"])
+        for pin in ('requires_api = "^1"\n', 'requires_api = ">=1.2"\n', ""):
+            with self.subTest(pin=pin):
+                errors, warnings = pack_toml_findings(self.pack(pin + rule))
+                self.assertEqual(errors, [])
+                self.assertTrue(any("add `near_misses`" in w for w in warnings), warnings)
 
     def test_good_rules_pass_validate(self):
         errors, warnings = pack_toml_findings(load_pack(ACME, "acme"))

@@ -46,7 +46,7 @@ is `scripts/check_pr.py`, run on every pull request by `.github/workflows/valida
 | Rules: `rules/NN-topic.md`, concatenated in filename order | `validate`: `trigger` frontmatter | Harness-neutral wording is review's. |
 | Domain skills (`skills/<stack>/`) follow: Validate / Conventions / Review checklist / Never without approval | `validate` warns when a skill a Domains row names lacks one of the four headings | Whether each section says enough is review's. |
 | Agents: frontmatter `model` is `haiku\|sonnet\|opus\|inherit` | `validate`: known models or a full model ID; warns on `Write`, `Edit` or `Bash` granted to an agent whose prompt never uses them | Read-only grants, and a tool the prompt names but doesn't need, are review's. |
-| Keep the `brainrc/` package and hooks stdlib-only | `tests/test_import_boundary.py`; `scripts/check_dist.py` (the wheel declares no dependencies) | - |
+| Keep the `brainrc/` package and hooks stdlib-only | `tests/test_import_boundary.py`; `scripts/check_dist.py` (the wheel declares no dependencies); `tests/test_guard_samples.py` fails on a command rule with no samples, and every harness runs them; `validate` checks a pack rule's `samples` and `near_misses` | A pack's own guard hook is tested only by the pack. |
 | Keep files short: they are loaded into model context | `validate`: `max_always_tokens` budgets (core's is 3,000); warns on a rule file over 400 tokens or a `SKILL.md` over 5,000 | References and other on-demand files have no cap. |
 | Gatework's specs directory in this repo is `dev/specs/` | none | Gatework writes it; a stray `specs/` shows in review. |
 | After changes, run `python3 scripts/brainrc.py validate` and the unit tests | CI runs both on every PR | Locally it's the agent's habit. |

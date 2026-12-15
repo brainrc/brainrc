@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from guard_samples import BUILTIN
 from support import rmtree
 
 REPO = Path(__file__).resolve().parent.parent
@@ -86,6 +87,30 @@ class SharedGuardRuleCases:
         for command, where in PASSED:
             with self.subTest(command=command, where=where):
                 self.assertIsNone(self.verdict(command, self.places[where]))
+
+    def test_shared_every_built_in_rule_decides_its_samples(self):
+        # #425: each rule's risky samples ask and its near misses pass, in every harness
+        for rule_id, (risky, near) in BUILTIN.items():
+            for command in risky:
+                with self.subTest(rule=rule_id, command=command):
+                    self.assertEqual(self.verdict(command, self.personal_repo), "ask")
+            for command in near:
+                with self.subTest(rule=rule_id, near_miss=command):
+                    self.assertIsNone(self.verdict(command, self.personal_repo))
+
+    def test_shared_the_acme_rules_decide_their_samples(self):
+        # #425: a pack rule's samples, from pack.toml, decided as validate reads them
+        from brainrc.sources import load_pack
+        for action in ("deny", "ask"):
+            for rule in load_pack(ACME, "acme").meta["guard"].get(action, []):
+                if "match" not in rule:
+                    continue  # verdict() runs commands; tool rules have their own tests
+                for command in rule["samples"]:
+                    with self.subTest(command=command):
+                        self.assertEqual(self.verdict(command, self.acme_repo), action)
+                for command in rule["near_misses"]:
+                    with self.subTest(near_miss=command):
+                        self.assertIsNone(self.verdict(command, self.acme_repo))
 
     def test_shared_a_pack_deny_wins_over_core_asking(self):
         self.assertEqual(self.verdict("git push && acme-deploy prod", self.acme_repo), "deny")

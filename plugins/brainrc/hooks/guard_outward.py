@@ -1475,14 +1475,19 @@ def _english_statement(st: str, quoted: bool) -> bool:
     words = [w for w in tokens if re.match(r"[A-Za-z_\d]", w)]
     upper = [w.upper() for w in words]
     verb = upper[0]
-    if verb in SQL_NEEDS and not set(upper) & SQL_NEEDS[verb] and (
-            len(words) > 2 or verb not in ("DELETE",)) and not (quoted and not SQL_NEEDS[verb]):
+    # DELETE needs nothing after it in Oracle (`DELETE payroll p` deletes every row), so it is
+    # English only by a word like the or a outside a name slot (#448).
+    if verb in SQL_NEEDS and verb != "DELETE" and not set(upper) & SQL_NEEDS[verb] \
+            and not (quoted and not SQL_NEEDS[verb]):
         return True
     for i, tok in enumerate(tokens[1:], 1):
         if tok.lower() not in ENGLISH_WORDS:
             continue
         prev, nxt = tokens[i - 1].upper(), tokens[i + 1].upper() if i + 1 < len(tokens) else ""
         name_slot = i == 1 or prev in SQL_NAME_AFTER
+        # An alias right after such a name (`DELETE payroll a`, `FROM t a`) is a name too (#448).
+        name_slot = name_slot or i >= 2 and (i == 2 or tokens[i - 2].upper() in SQL_NAME_AFTER) \
+            and re.match(r"[A-Za-z_]", tokens[i - 1]) is not None and prev not in SQL_KEYWORDS
         if name_slot and (not nxt or nxt in SQL_KEYWORDS or not re.match(r"[A-Z_\d]", nxt)):
             continue
         return True

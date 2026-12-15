@@ -1,7 +1,6 @@
 ---
 bump: patch
 ---
-- An MCP call whose text is a commit trailer with one address (`Co-Authored-By: x <address>`,
-  `Signed-off-by:`, any `…-by:` line) no longer counts as reaching a person. A mail header line
-  (`Bcc: Eve <address>`), an address group, or any value under a key that names people still
-  counts (#449).
+- On a tool not named for a database, `DELETE payroll p` and `DELETE payroll a` (Oracle's DELETE with
+  no FROM, and a table alias) now ask instead of passing as English. A DELETE reads as English only by
+  a word like the or a outside a name or alias slot, so "Delete old branches" asks there too (#448).

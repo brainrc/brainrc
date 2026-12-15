@@ -1947,6 +1947,12 @@ session a hook checks the tools again. If one changed, it warns you and tells th
 it until you run <code>pin-mcp</code> again. HTTP servers aren't pinned, and the check gets 4 seconds for all servers
 together: a server it can't reach in that time is skipped (<a href="../guardrails/#claude-code-hooks">guardrails</a>).</p>
 <p><code>apply</code> names each stdio server whose tools aren't pinned yet.</p>
+<p>The pin also keeps each tool's annotation hints (<code>readOnlyHint</code>, <code>destructiveHint</code>,
+<code>idempotentHint</code>, <code>openWorldHint</code>), and the guard decides from them: a read-only tool runs with no
+prompt, a destructive or open-world write asks, and a write that says it is neither has no prompt
+from the guard. A missing hint takes MCP's default (a write is destructive and open-world). A tool
+whose server gives no hints keeps the verb list in its name. A changed hint changes the pin: the
+session-start check names it ("changed the annotations of …") and <code>pin-mcp</code> asks again.</p>
 <p>The full format is in <a href="../formats/#mcp-servers-mcpserverstoml">formats</a>.</p>
 
 

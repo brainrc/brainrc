@@ -2053,7 +2053,7 @@ verifier ─► doc-writer ─► ⛔ DELIVER ─► push · PR · ticket update
 </code></pre></div>
 <p>At each ⛔ gate the run stops and shows you what it wants approved. Answer with
 <code>/brainrc-gatework-approve</code>, or ask for changes. To try it on a toy repo first, use the
-<a href="https://github.com/brainrc/brainrc/blob/v0.8.53/examples/sandbox/README.md">sandbox</a>.</p>
+<a href="https://github.com/brainrc/brainrc/blob/v0.8.54/examples/sandbox/README.md">sandbox</a>.</p>
 <h2 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2190,6 +2190,9 @@ details: <a href="../post-deliver/">after delivery</a>.</p>
   delivery diff shows the behaviour change next to the code.</li>
 <li><strong>The active run</strong> is recorded in <code>~/.config/brainrc/active-run</code>, for tools outside the repo
   (<a href="https://github.com/brainrc/gatework/blob/main/skills/brainrc-gatework/references/state.md#active-run-pointer">contract</a>).</li>
+<li><strong>Approved outward steps</strong>: at the Deliver gate the run names each push and PR it will make, and
+  <code>brainrc gate approve</code> records them, signed, in <code>state.json</code>. The guard asks once about that
+  command, then lets each step through once (<a href="../guardrails/#gate-approvals">gate approvals</a>).</li>
 </ul>
 <h2 id="roles">Roles<a class="headerlink" href="#roles" title="Permanent link">&para;</a></h2>
 <table>

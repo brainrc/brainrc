@@ -1022,6 +1022,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Modes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gate-approvals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gate approvals
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#decision-log" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1834,6 +1856,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Modes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gate-approvals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gate approvals
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#decision-log" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1968,8 +2012,11 @@
 - git push, <code>reset --hard</code>, <code>clean -f</code>, <code>branch -D</code>, including with global options
   (<code>git -C dir push</code>); <code>gh</code> writes (PRs, issues, releases, repo, secrets, workflow runs,
   <code>gh api</code> writes, GraphQL mutations)
-- MCP tools whose name contains a write verb (<code>create_pull_request</code>, <code>addCommentToJiraIssue</code>,
-  <code>slack_send_message</code>, …), except local-only servers (memory, sequential-thinking, context7)
+- MCP tools pinned with annotations (<a href="../mcp/#pin-their-tools">pin-mcp</a>) by their hints: read-only
+  runs with no prompt, destructive or open-world asks, and a hint never covers a tool whose name
+  sends, deletes or reaches people (<code>send_message</code> asks even when marked read-only). Others: when the name contains a write verb
+  (<code>create_pull_request</code>, <code>addCommentToJiraIssue</code>, <code>slack_send_message</code>, …), except on local-only
+  servers (memory, sequential-thinking, context7)
 - package/image publishing, <code>docker login</code>
 - <code>terraform|tofu|terragrunt</code> apply/destroy/import/taint/force-unlock, state surgery, workspace delete
 - <code>kubectl</code> mutations (apply, delete, patch, scale, exec, rollout restart, …), <code>helm</code>
@@ -1978,7 +2025,7 @@
 - AWS CLI writes (create/delete/put/update/terminate/invoke/…, <code>s3 cp|mv|rm|sync</code>) and secret reads
   (<code>secretsmanager get-secret-value</code>, <code>ssm get-parameter --with-decryption</code>)
 - migration tools and <code>psql</code> writes against <strong>non-local</strong> databases
-- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.53/examples/pack-homelab/README.md">homelab example pack</a>.
+- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.54/examples/pack-homelab/README.md">homelab example pack</a>.
 - <code>rm -rf</code> in any flag spelling</p>
 <p>A pack adds its own deny and ask rules in <code>pack.toml</code>, under its <code>[scope]</code>, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask (<a href="../packs/#guard-rules">guard rules</a>).</p>
@@ -2044,7 +2091,7 @@ the guard can't follow, or run through <code>sudo</code>, <code>env</code> or <c
 <p>Allow rules come from packs (<code>[[guard.allow]]</code>, <a href="../packs/#guard-rules">guard rules</a>) and from your
 own <code>guard.local.toml</code> in the settings home, never committed:</p>
 <div class="highlight"><pre><span></span><code><span class="k">[guard]</span>
-<span class="n">mode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"balanced"</span><span class="w">   </span><span class="c1"># strict: today's asks, no allows; balanced (default); trusted, see below</span>
+<span class="n">mode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"balanced"</span><span class="w">   </span><span class="c1"># strict, balanced (default) or trusted: see Modes below</span>
 <span class="n">log</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="w">          </span><span class="c1"># the decision log below</span>
 
 <span class="k">[[guard.allow]]</span>
@@ -2119,9 +2166,58 @@ the database defines, which can write. A scoped allow is checked in the folder t
 after any <code>cd</code>, and never covers a command pointed elsewhere (<code>--repo</code>, <code>-R</code>, <code>--context</code>, <code>--profile</code>).</p>
 <p><code>apply</code> renders it with the packs' rules into <code>guard-rules.json</code>; a mistake in it stops <code>apply</code>
 rather than loosening anything. A deny beats an ask beats an allow; the message and the log name
-the allow that let a step through (<code>allow:local</code>). <code>trusted</code> works like <code>balanced</code> for now:
-<a href="https://github.com/brainrc/brainrc/issues/414">#414</a> gives it its own rule (tier 2 allowed inside
-a run with a live gate approval).</p>
+the allow that let a step through (<code>allow:local</code>).</p>
+<h3 id="modes">Modes<a class="headerlink" href="#modes" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Tier 1</th>
+<th>Tier 2</th>
+<th>Hard stops and denies</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>strict</code></td>
+<td>asks</td>
+<td>asks; allows don't count</td>
+<td>ask or deny</td>
+</tr>
+<tr>
+<td><code>balanced</code> (default)</td>
+<td>runs</td>
+<td>asks unless an allow covers it</td>
+<td>ask or deny</td>
+</tr>
+<tr>
+<td><code>trusted</code></td>
+<td>runs</td>
+<td>also runs inside a Gatework run whose gate approval is live and verified (signed, under 24 hours old), in that run's checkout; asks elsewhere</td>
+<td>ask or deny</td>
+</tr>
+</tbody>
+</table>
+<p>No mode loosens a hard stop or a deny. Switch with
+<a href="../commands/#brainrc-guard-mode"><code>brainrc guard mode</code></a>, which takes effect at once (no <code>apply</code>);
+the guard always asks before that command runs, and tool calls can't write <code>guard.local.toml</code> or
+<code>guard-rules.json</code> (<code>guard_secrets.py</code> denies it), so the agent can't switch modes for itself.
+<code>brainrc status</code> prints the mode when it isn't balanced.</p>
+<h3 id="gate-approvals">Gate approvals<a class="headerlink" href="#gate-approvals" title="Permanent link">&para;</a></h3>
+<p>A Gatework run lists the outward steps it will take at its Deliver gate (push this branch, open
+this draft PR) and asks you to approve them with
+<a href="../commands/#brainrc-gate-approve"><code>brainrc gate approve</code></a>, which names every step. The guard
+always asks about that command, in every mode. Your yes there records the steps in the run's
+<code>state.json</code> with an HMAC signature under <code>gate.key</code> in the settings home, and the hook lets each
+step through once, exactly as written, inside the run's checkout, for 24 hours, in any mode. So
+three asks become one.</p>
+<p>Anything else still goes through the tiers above: a step that isn't on the list or was already used,
+a hard stop (never covered), a record that is missing, older than 24 hours or can't be read, or one
+whose signature doesn't verify, such as an approval the agent wrote into <code>state.json</code> itself. The
+secrets guard refuses any tool call that reads or writes <code>gate.key</code> or <code>gate-used.json</code>, or names
+the settings home in <code>Bash</code> or <code>Grep</code>, or searches, copies or globs a folder above it (<code>grep -r . ~/.config</code>,
+<code>cat ~/.config/*/gat*</code>). That stops an agent's file tools, not a program it writes:
+like every hook, this is a check on the agent's tool calls, not a sandbox.</p>
 <h3 id="decision-log">Decision log<a class="headerlink" href="#decision-log" title="Permanent link">&para;</a></h3>
 <p>Every deny, ask and allow the two guards make, in any tool, goes to <code>$BRAINRC_HOME/guard-log.jsonl</code>, one
 JSON line each: the time, the tool (<code>claude</code>, <code>cursor</code>, <code>codex</code>, …), the rule's id (<code>git-push</code>,
@@ -2148,8 +2244,9 @@ prompt-injected ticket) set on getting around them. Matching text can't close th
 <li><strong>Aliases and wrappers</strong>: <code>k delete …</code>, <code>tf apply</code>, a <code>Makefile</code> target, a shell function.</li>
 <li><strong>Indirect execution</strong>: a script, test, or build step that mutates internally
   (<code>python deploy.py</code>, <code>go run ./cmd/migrate</code>, a <code>boto3</code> or Kubernetes client call).</li>
-<li><strong>MCP tools with no verb in the name</strong> (<code>batch</code>, <code>run</code>, <code>execute</code>), and MCP servers that
-  are themselves write-capable.</li>
+<li><strong>MCP tools with no verb in the name</strong> (<code>batch</code>, <code>run</code>, <code>execute</code>) and no pinned annotations,
+  and MCP servers that are themselves write-capable. A server's annotations are its own claim: the
+  guard trusts the ones you pinned, and the session-start check names any that change.</li>
 <li><strong>Credentials already in the environment</strong>: if the shell has an admin AWS profile, a kube
   context with cluster-admin, or a Terraform backend it can write, one missed pattern is
   enough to change real infrastructure.</li>
@@ -2185,6 +2282,52 @@ that can apply, mutate a cluster, or write to a cloud account.</p>
 </ol>
 <p>With this setup, a bypassed hook produces an access-denied error rather than a change.</p>
 <h2 id="gaps-by-tool">Gaps by tool<a class="headerlink" href="#gaps-by-tool" title="Permanent link">&para;</a></h2>
+<p>Most tools other than Claude Code can't ask, so a guard's ask becomes a refusal there. Tier 1 steps
+(a push of your own branch, a draft PR, a step an allow rule covers) pass with no prompt, and a
+tier 2 refusal says how to allow it with a <code>[[guard.allow]]</code> rule. A hard stop is refused
+everywhere, whatever the mode or rules.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Tier 1</th>
+<th>Tier 2</th>
+<th>Hard stop</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Code, Junie</td>
+<td>allow</td>
+<td>ask</td>
+<td>ask or deny</td>
+</tr>
+<tr>
+<td>Codex, Copilot, Gemini CLI</td>
+<td>allow</td>
+<td>deny</td>
+<td>deny</td>
+</tr>
+<tr>
+<td>Cursor</td>
+<td>allow</td>
+<td>deny</td>
+<td>deny</td>
+</tr>
+<tr>
+<td>Devin, Kiro, OpenCode</td>
+<td>passes (no objection)</td>
+<td>block</td>
+<td>block</td>
+</tr>
+<tr>
+<td>Antigravity</td>
+<td>allow (your settings decide)</td>
+<td><code>force_ask</code></td>
+<td><code>force_ask</code> or deny</td>
+</tr>
+</tbody>
+</table>
 <p>OpenCode runs the same guards through a plugin (<code>overrides/opencode/plugin.js</code>), with one
 difference: a plugin can't prompt, so anything the guards would ask about is blocked, and the
 model is told to ask you to run it yourself. A pack's <a href="../packs/#guard-rules">guard rules</a> apply

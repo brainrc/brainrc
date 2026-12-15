@@ -1600,6 +1600,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-guard-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc guard mode
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#brainrc-gate-approve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc gate approve
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-tokens" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2221,6 +2243,28 @@
     <span class="md-ellipsis">
       
         brainrc guard stats
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#brainrc-guard-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc guard mode
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#brainrc-gate-approve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc gate approve
       
     </span>
   </a>
@@ -2957,6 +3001,19 @@ off (<a href="../guardrails/#decision-log">guardrails</a>). Reads only.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="brainrc-guard-mode">brainrc guard mode<a class="headerlink" href="#brainrc-guard-mode" title="Permanent link">&para;</a></h2>
+<p><code>brainrc guard mode [mode]</code> with no <code>mode</code> prints the guard's mode and where it comes from; with
+<code>mode</code> (<code>strict</code>, <code>balanced</code> or <code>trusted</code>) it sets it under <code>[guard]</code> in <code>guard.local.toml</code> and in the rendered
+<code>guard-rules.json</code>, so it takes effect with no <code>apply</code>. A broken <code>guard.local.toml</code> is left as it
+was and nothing changes. The guard asks before this command runs, in every mode
+(<a href="../guardrails/#modes">modes</a>).</p>
+<h2 id="brainrc-gate-approve">brainrc gate approve<a class="headerlink" href="#brainrc-gate-approve" title="Permanent link">&para;</a></h2>
+<p><code>brainrc gate approve '&lt;step&gt;' ['&lt;step&gt;' …]</code> records the steps you approved at a Gatework gate in the
+active run's <code>state.json</code> (the run <code>active-run</code> in the settings home names), signed with <code>gate.key</code>,
+a key it creates there. Each <code>step</code> is one command, quoted, exactly as the run will execute it. The
+guard hook then lets each step through once, in that run's checkout, for 24 hours; hard stops still
+ask. The guard always asks before this command runs, so you see every step; it prints them again.
+A new approval replaces the last one (<a href="../guardrails/#gate-approvals">gate approvals</a>).</p>
 <h2 id="brainrc-tokens">brainrc tokens<a class="headerlink" href="#brainrc-tokens" title="Permanent link">&para;</a></h2>
 <p>Estimate the context cost of each skill, agent and command: what loads in every session and what
 loads on use. No options (<a href="../packs/#context-cost">packs</a>).</p>

@@ -1965,7 +1965,7 @@ tool:</p>
 CLI and VS Code's Copilot agent), <code>devin</code> (Devin Local, which Windsurf became), <code>kiro</code>, <code>amp</code>,
 <code>junie</code>, and <code>gemini</code> (Gemini CLI, off by default: Google ended it for individual accounts in June
 2026, and it shares <code>~/.gemini</code> with Antigravity CLI). A table can also change any path from
-<a href="https://github.com/brainrc/brainrc/blob/v0.8.53/harnesses.toml"><code>harnesses.toml</code></a>, such as <code>skills</code> or <code>instructions</code>, though the variables below
+<a href="https://github.com/brainrc/brainrc/blob/v0.8.54/harnesses.toml"><code>harnesses.toml</code></a>, such as <code>skills</code> or <code>instructions</code>, though the variables below
 are usually the better way.</p>
 <h2 id="packslocaltoml">packs.local.toml<a class="headerlink" href="#packslocaltoml" title="Permanent link">&para;</a></h2>
 <p>One table per pack, by a <code>path</code> on disk or a <code>git</code> URL:</p>
@@ -2176,6 +2176,10 @@ tool. If a variable changes between two <code>apply</code> runs, brainrc's links
 <tr>
 <td><code>guard-log.jsonl</code></td>
 <td>the guard hooks' decisions, for <code>brainrc guard stats</code></td>
+</tr>
+<tr>
+<td><code>gate.key</code>, <code>gate-used.json</code></td>
+<td>the key <code>brainrc gate approve</code> signs with, and the approved steps already run</td>
 </tr>
 </tbody>
 </table>

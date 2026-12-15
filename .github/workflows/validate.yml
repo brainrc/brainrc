@@ -186,5 +186,6 @@ jobs:
           PR_FILES: ${{ needs.pr-files.result }}
           IS_PR: ${{ github.event_name == 'pull_request' }}
         run: |
-          test "$RESULT" = success && test "$TRIPWIRES" = success
+          test "$RESULT" = success
+          test "$TRIPWIRES" = success
           if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi

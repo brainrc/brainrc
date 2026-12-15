@@ -1,6 +1,8 @@
 """scripts/check_pr.py: release files, one changelog fragment, and reasons on silenced checks
 (#424, #428)."""
 import importlib.util
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -87,6 +89,27 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('python3 scripts/check_pr.py --base "$BASE" --head "$HEAD" $flag', text)
         self.assertIn("needs: [validate, tripwires, pr-files]", text)
         self.assertIn('if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi', text)
+
+    def test_the_gate_step_fails_unless_every_job_passed(self):
+        # Run the gate's own script the way GitHub runs a step (bash -e). A test inside an && list
+        # doesn't stop bash -e, so each must stand alone (review of #456).
+        text = (REPO / ".github/workflows/validate.yml").read_text()
+        step = text.split("- name: Fail unless every blocking cell", 1)[1]
+        lines = step.split("run: |\n", 1)[1].splitlines()
+        script = "\n".join(line[10:] for line in lines if line.startswith(" " * 10) and line.strip())
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("no bash on this machine to run the gate's script")
+        ok = {"RESULT": "success", "TRIPWIRES": "success", "PR_FILES": "success", "IS_PR": "true"}
+        cases = [(ok, 0), ({**ok, "IS_PR": "false", "PR_FILES": "skipped"}, 0)]
+        for key in ("RESULT", "TRIPWIRES", "PR_FILES"):
+            cases += [({**ok, key: "failure"}, 1), ({**ok, "IS_PR": "false", "PR_FILES": "skipped", key: "failure"}, 1)
+                      if key != "PR_FILES" else ({**ok, "IS_PR": "false"}, 1)]
+        for env, want in cases:
+            with self.subTest(env=env):
+                run = subprocess.run([bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+                                     env={"PATH": os.environ.get("PATH", ""), **env}, capture_output=True)
+                self.assertEqual(run.returncode != 0, bool(want), env)
 
 
 class EndToEndTest(unittest.TestCase):

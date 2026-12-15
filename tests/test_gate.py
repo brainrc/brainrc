@@ -187,7 +187,12 @@ class GateTest(unittest.TestCase):
                             # #452 round 3: -O in a bundle, a git abbreviation, a redirect into a hook
                             "git grep -nO'brainrc gate approve x #' a", "git grep --open='brainrc gate approve x' a",
                             "echo 'brainrc gate approve x' >> .git/hooks/pre-commit && git commit -m x",
-                            "echo 'brainrc gate approve x' > .git/hooks/pre-commit"):
+                            "echo 'brainrc gate approve x' > .git/hooks/pre-commit",
+                            # #451: the module, the CLI or the program reached another way
+                            "python3 -c 'from brainrc import gate; gate.cmd_approve([\"x\"])'",
+                            "python3 -c \"import importlib; importlib.import_module('brainrc.' + 'gate')\"",
+                            "python3 -c \"from brainrc.cli import main; main(['gate', 'approve', 'x'])\"",
+                            "b=brainrc; $b gate approve x", "echo gate approve | xargs brainrc"):
                 with self.subTest(mode=mode, command=command):
                     self.assertEqual(self.bash(command), "ask")
         # #452: quoted text of another program is prose, not a command run.
@@ -195,7 +200,9 @@ class GateTest(unittest.TestCase):
                           "git commit -m 'docs: brainrc gate approve example'", "grep -rn 'brainrc gate approve' docs",
                           "git commit -m 'Document brainrc.gate'", "rg 'brainrc\\.gate' brainrc",
                           "cd docs && grep -rn 'brainrc gate approve' .",
-                          "git log --grep 'brainrc gate approve' | head -5"):
+                          "git log --grep 'brainrc gate approve' | head -5",
+                          "python3 -c 'from brainrc import config'", "xargs brainrc status",
+                          "git commit -m 'from brainrc import gate'"):
             self.assertIsNone(self.bash(near_miss), near_miss)
 
 

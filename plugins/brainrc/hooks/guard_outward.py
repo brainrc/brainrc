@@ -530,7 +530,10 @@ GATE_APPROVE = ("gate-approve",
                 "brainrc gate approve lets each step it names run once with no further prompt; check every one")
 GUARD_MODE = ("guard-mode", "brainrc guard mode changes what the guard lets through with no prompt")
 STEP_RULES = (GATE_APPROVE, GUARD_MODE)  # decided on tokens, not by a regex in RULES (#452)
-BRAINRC_MODULE = re.compile(r"\bbrainrc\.(gate|guard)\b")
+# brainrc's gate or guard module, or its CLI, reached from code (#451): `import brainrc.gate`,
+# `from brainrc import gate`, `from brainrc.cli import main`, `import_module('brainrc.' + 'gate')`.
+BRAINRC_MODULE = re.compile(r"\bbrainrc\.(gate|guard|cli)\b|\bfrom\s+brainrc\s+import\b[^;\n]*?\b(gate|guard|cli)\b"
+                            r"|\b(import_module|__import__)\s*\(\s*['\"]brainrc\b")
 # The two rules' old whole-command patterns (#412, #414). They still apply unless every simple
 # command only reads text (#452 round 2): a pipe into sh, an interpreter's -c, a pager or editor
 # setting all run what they read, so quoted words there may be a command.
@@ -593,9 +596,13 @@ def _brainrc_step(seg: list[str], i: int) -> tuple[str, str, str] | None:
     """gate-approve or guard-mode when seg[i] runs brainrc (`brainrc`, `scripts/brainrc.py`, or
     `python -m brainrc`, where brainrc is its own word). A quoted argument is one token, so
     `git commit -m 'brainrc gate approve'` and `grep 'brainrc guard mode' docs` never match (#452)."""
-    if _name(seg[i]) not in BRAINRC_PROGRAMS:
+    name = _name(seg[i])
+    if name not in BRAINRC_PROGRAMS and not name.startswith("$"):  # `$b gate approve` (#451)
         return None
     words = _words(seg, i + 1)
+    if name.startswith("$") is False and i and _name(seg[i - 1]) in ("xargs", "parallel") \
+            and (not words or words[-1:] == ["gate"] or words[-2:] == ["guard", "mode"] or words[-1:] == ["guard"]):
+        return (*GATE_APPROVE, "xargs brainrc")  # its words come from the input (#451)
     for k in range(len(words)):
         if words[k:k + 2] == ["gate", "approve"]:
             return (*GATE_APPROVE, "brainrc gate approve")
@@ -612,7 +619,7 @@ def _brainrc_module(seg: list[str]) -> tuple[str, str, str] | None:
         return None
     for tok in run:
         if (m := BRAINRC_MODULE.search(tok)):
-            return (*(GATE_APPROVE if m.group(1) == "gate" else GUARD_MODE), m.group(0))
+            return (*(GUARD_MODE if "guard" in (m.group(1), m.group(2)) else GATE_APPROVE), m.group(0))
     return None
 
 

@@ -149,13 +149,18 @@ class GuardConfigTest(unittest.TestCase):
                   ("Bash", {"command": f"cat {home}/guard.local.toml | tee {home}/guard.local.toml"}),
                   ("Bash", {"command": f"python3 -c 'open(\"{home}/guard-rules.json\",\"w\")'"}),
                   ("Bash", {"command": f"cd {home} && echo x > guard.local.toml"}),
-                  ("Bash", {"command": f"python3 - <<'EOF'\nopen('{home}/guard.local.toml', 'w')\nEOF"})]
+                  ("Bash", {"command": f"python3 - <<'EOF'\nopen('{home}/guard.local.toml', 'w')\nEOF"}),
+                  # #451: a glob that could expand to a config file
+                  ("Bash", {"command": "sed -i s/strict/trusted/ $BRAINRC_HOME/guard-rules.js*"}),
+                  ("Bash", {"command": f"rm {home}/guard*"}), ("Bash", {"command": f"cp /tmp/x {home}/guard.local.t?ml"})]
         for tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call("guard_secrets.py", tool, tool_input), "deny")
         for tool, tool_input in [("Read", {"file_path": f"{home}/guard-rules.json"}),
                                  ("Bash", {"command": f"cat {home}/guard.local.toml"}),
                                  ("Bash", {"command": f"jq .mode {home}/guard-rules.json"}),
+                                 ("Bash", {"command": f"cat {home}/guard-rules.js*"}),
+                                 ("Bash", {"command": "sed -i s/a/b/ docs/*.md"}),
                                  ("Write", {"file_path": "docs/guard-rules.md", "content": "x"}),
                                  ("Bash", {"command": 'git commit -m "Document guard.local.toml"'}),
                                  ("Bash", {"command": "git commit -F - <<'EOF'\nSet mode in guard.local.toml\nEOF"}),
@@ -172,7 +177,8 @@ class GuardConfigTest(unittest.TestCase):
                         "man -P 'brainrc guard mode trusted' ls", "GIT_PAGER='brainrc guard mode trusted' git log",
                         # #452 round 3: -O in a bundle, a redirect into a git hook
                         "git grep -nO'brainrc guard mode trusted #' a",
-                        "echo 'brainrc guard mode trusted' >> .git/hooks/pre-commit && git commit -m x"):
+                        "echo 'brainrc guard mode trusted' >> .git/hooks/pre-commit && git commit -m x",
+                        "python3 -c 'from brainrc import guard; guard.cmd_mode([\"trusted\"])'"):  # #451
             with self.subTest(command=command):
                 self.assertEqual(self.call("guard_outward.py", "Bash", {"command": command}), "ask")
         for near_miss in ("brainrc guard mode", "brainrc guard stats", "brainrc guard mode --help",

@@ -166,6 +166,16 @@ def config_file(path: str) -> str | None:
     return name if name in CONFIG_FILES else None
 
 
+def config_glob(word: str) -> str | None:
+    """The config file a glob could expand to (`$BRAINRC_HOME/guard-rules.js*`, `~/.config/brainrc/*.toml`):
+    its last part matches one and names "guard" or sits in the settings home (#451)."""
+    parent, _, base = word.strip("\"'").replace("\\", "/").rpartition("/")
+    if not set(base) & set("*?["):
+        return None
+    return next((n for n in CONFIG_FILES if fnmatch.fnmatchcase(n, base)
+                 and ("guard" in base or _is_home(parent or "."))), None)
+
+
 # A path to a config file anywhere in a command, quoted inside code too (python3 -c 'open(".../x")').
 CONFIG_PATH = re.compile(r"[/\\~](guard-rules\.json|guard\.local\.toml)(?![\w.-])")
 
@@ -186,8 +196,8 @@ def bash_config_write(command: str) -> str | None:
     except ValueError:
         words = head.split()
     found = CONFIG_PATH.search(command)
-    named = found.group(1) if found else next((config_file(c) for w in words for c in re.split(r"[=<>]", w)
-                                               if config_file(c)), None)
+    named = found.group(1) if found else next((n for w in words for c in re.split(r"[=<>]", w)
+                                               if (n := config_file(c) or config_glob(c))), None)
     if named is None:
         return None
     if any(set(tok) & set(">") for tok in tokens):

@@ -22,5 +22,5 @@
 
 [gatework]
 git = "https://github.com/brainrc/gatework.git"
-ref = "v0.9.1"
+ref = "v0.9.4"
 description = "spec-driven work from a ticket to a reviewed PR"

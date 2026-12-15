@@ -118,6 +118,12 @@ Nothing is pushed or posted without your yes at a **Push gate**, and after three
 PR is handed back to you. It needs a ticket connector that can read PR status. Design and
 details: [after delivery](post-deliver.md).
 
+When you correct the agent, the `brainrc-correct` skill turns the lesson into the smallest lasting
+fix: a check that fails on the mistake when one fits, else a rule line or a skill edit. It proves
+the fix on the past case and shows it as a draft; nothing is written until you approve. A run's
+retro proposes one for any correction you made during the run. Adapted from Cursor's
+[pstack](https://github.com/cursor/plugins) (MIT).
+
 ## Where a run keeps its state
 
 - **`specs/<slug>/` in your repo**: the ticket, spec, plan, log, handoffs and `state.json`. Any

@@ -1,10 +1,8 @@
 ---
 bump: patch
 ---
-- Rules into checks, part 1 (E36): `tests/test_import_boundary.py` fails on any import in `brainrc/`
-  or a hook that isn't the standard library, and on a hook importing `brainrc` (#423). A new `PR
-  files` job in `validate.yml` runs `scripts/check_pr.py`: a PR may not edit `VERSION`,
-  `CHANGELOG.md` or `dist/`, adds exactly one `changelog.d` fragment (none with the `no-changelog`
-  label), and gives a reason on the same line for every skip, `noqa`, `type: ignore` or
-  `pragma: no cover` it adds (#424, #428). `docs/enforcement.md` names the check behind every rule in
-  `rules/` and `AGENTS.md`, or why it stays prose, and a test keeps it complete (#429).
+- Pins Gatework v0.9.4. Gatework 0.9.2 records an approved gate's shell steps with
+  `brainrc gate approve`, so the guard asks once for them; 0.9.3 declares `requires_api = "^1"`; 0.9.4
+  adds `brainrc-correct`, which turns a correction into a check, a rule line or a skill edit,
+  proposed as a draft for approval (#432).
+- `docs/gatework.md` says what `brainrc-correct` does, crediting Cursor's pstack (MIT) (#432).

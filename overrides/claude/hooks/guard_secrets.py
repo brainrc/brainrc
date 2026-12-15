@@ -166,11 +166,29 @@ def config_file(path: str) -> str | None:
     return name if name in CONFIG_FILES else None
 
 
+def config_glob(word: str, cwd: str | None = None) -> str | None:
+    """The config file a glob could expand to, only when it can reach the settings home:
+    `$BRAINRC_HOME/guard-rules.js*`, `~/.config/*/guard*`, or `guard*` run inside it. A glob
+    elsewhere (`overrides/claude/hooks/guard*`) reaches no config file (#451 review)."""
+    pattern = word.strip("\"'").replace("\\", "/")
+    if not set(pattern) & set("*?["):
+        return None
+    parent, _, base = pattern.rpartition("/")
+    if re.fullmatch(r"\$\{?BRAINRC_HOME\}?", parent):  # the variable, though the hook's env lacks it
+        return next((n for n in CONFIG_FILES if fnmatch.fnmatchcase(n, base)), None)
+    try:
+        home = guard_common.settings_home().resolve()
+        full = os.path.normpath(os.path.abspath(_full(pattern, cwd)))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return next((n for n in CONFIG_FILES if fnmatch.fnmatch(str(home / n), full)), None)
+
+
 # A path to a config file anywhere in a command, quoted inside code too (python3 -c 'open(".../x")').
 CONFIG_PATH = re.compile(r"[/\\~](guard-rules\.json|guard\.local\.toml)(?![\w.-])")
 
 
-def bash_config_write(command: str) -> str | None:
+def bash_config_write(command: str, cwd: str | None = None) -> str | None:
     """The guard config file a command may write: it names one, by a path anywhere or as a word of
     its own before any heredoc, and redirects output or runs anything but a plain reader (`cat`,
     `jq`, ...). Prose that mentions a file's name (a commit message, a doc's text) isn't a path."""
@@ -186,8 +204,8 @@ def bash_config_write(command: str) -> str | None:
     except ValueError:
         words = head.split()
     found = CONFIG_PATH.search(command)
-    named = found.group(1) if found else next((config_file(c) for w in words for c in re.split(r"[=<>]", w)
-                                               if config_file(c)), None)
+    named = found.group(1) if found else next((n for w in words for c in re.split(r"[=<>]", w)
+                                               if (n := config_file(c) or config_glob(c, cwd))), None)
     if named is None:
         return None
     if any(set(tok) & set(">") for tok in tokens):
@@ -260,7 +278,7 @@ def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, st
         return "deny", GATE_REASON, "gate-file", name
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") and (name := config_file(path)):
         return "deny", CONFIG_REASON, "guard-config", name
-    if tool == "Bash" and (name := bash_config_write(str(tool_input.get("command", "")))):
+    if tool == "Bash" and (name := bash_config_write(str(tool_input.get("command", "")), cwd)):
         return "deny", CONFIG_REASON, "guard-config", name
     if tool == "Read":
         if is_secret_file(path):

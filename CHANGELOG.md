@@ -12,6 +12,14 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.59 (2026-12-15)
+
+- Every harness's adapter runs core's guards in its own process (#430): `guard_bridge` imports each
+  guard and calls its `evaluate` instead of starting a Python per guard, so a shell command in Cursor
+  starts one interpreter, not three, and takes about half as long (still just over the 50 ms bar
+  on GitHub's runners). Decisions are unchanged.
+  `docs/hook-latency.md` has the numbers.
+
 ## 0.8.58 (2026-12-15)
 
 - **[pack contract]** Guard rules prove themselves (E36, #425). A pack's `match` and `tool` rules take

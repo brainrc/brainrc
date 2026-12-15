@@ -558,14 +558,24 @@ def _text_program(run: list[str]) -> bool:
     name = _name(run[0])
     if not (name in TEXT_PROGRAMS or (name == "git" and run[1:2] and run[1] in GIT_TEXT)):
         return False
-    return not any(t == o or t.startswith(o + "=") or (o in ("-P", "-O") and t.startswith(o))
-                   for t in run[1:] for o in RUNS_OPTIONS)
+    return not any(_runs_option(t) for t in run[1:])
+
+
+def _runs_option(token: str) -> bool:
+    """An option that may run another program: -P or -O, also inside a bundle of short options
+    (`git grep -nO'cmd'`), or a long one in RUNS_OPTIONS or a prefix of one, since git takes
+    unambiguous abbreviations (`--open`, `--ext`) (#452 round 3)."""
+    if token.startswith("--"):
+        name = token.split("=", 1)[0]
+        return len(name) > 2 and any(o.startswith(name) for o in RUNS_OPTIONS if o.startswith("--"))
+    return token.startswith("-") and ("P" in token or "O" in token)
 
 
 def _only_text(command: str, segments: list[list[str]]) -> bool:
     """Every simple command reads text and runs nothing: no VAR=value or wrapper, no here-string or
-    here-doc, no command substitution, and each program in TEXT_PROGRAMS (#452 round 2)."""
-    if any(mark in command for mark in ("<<", "`", "$(", "<(", ">(")):
+    here-doc, no command substitution, no redirect into a file (a git hook it then runs), and each
+    program in TEXT_PROGRAMS (#452 rounds 2 and 3)."""
+    if any(mark in command for mark in ("<<", "`", "$(", "<(", ">")):  # > can write a hook or rc file
         return False
     return bool(segments) and all(_command_run(seg) == seg and _text_program(seg) for seg in segments)
 

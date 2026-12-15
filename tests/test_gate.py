@@ -183,7 +183,11 @@ class GateTest(unittest.TestCase):
                             "fish -c 'brainrc gate approve x'", "brainrc $'gate' approve x",
                             "man -P 'brainrc gate approve x' ls", "GIT_PAGER='brainrc gate approve x' git log",
                             "LESSOPEN='|brainrc gate approve x' less README.md",
-                            "git grep -O'brainrc gate approve x' foo", "cat README.md | sh -c 'brainrc gate approve x'", nested_four_deep):
+                            "git grep -O'brainrc gate approve x' foo", "cat README.md | sh -c 'brainrc gate approve x'", nested_four_deep,
+                            # #452 round 3: -O in a bundle, a git abbreviation, a redirect into a hook
+                            "git grep -nO'brainrc gate approve x #' a", "git grep --open='brainrc gate approve x' a",
+                            "echo 'brainrc gate approve x' >> .git/hooks/pre-commit && git commit -m x",
+                            "echo 'brainrc gate approve x' > .git/hooks/pre-commit"):
                 with self.subTest(mode=mode, command=command):
                     self.assertEqual(self.bash(command), "ask")
         # #452: quoted text of another program is prose, not a command run.

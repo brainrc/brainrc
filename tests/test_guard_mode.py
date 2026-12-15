@@ -169,7 +169,10 @@ class GuardConfigTest(unittest.TestCase):
                         # #452 round 2: text that a shell, interpreter or pager runs
                         "echo 'brainrc guard mode trusted' | sh", "python3 -m brainrc.__main__ guard mode trusted",
                         "python3 -c \"import os; os.system('brainrc guard mode trusted')\"",
-                        "man -P 'brainrc guard mode trusted' ls", "GIT_PAGER='brainrc guard mode trusted' git log"):
+                        "man -P 'brainrc guard mode trusted' ls", "GIT_PAGER='brainrc guard mode trusted' git log",
+                        # #452 round 3: -O in a bundle, a redirect into a git hook
+                        "git grep -nO'brainrc guard mode trusted #' a",
+                        "echo 'brainrc guard mode trusted' >> .git/hooks/pre-commit && git commit -m x"):
             with self.subTest(command=command):
                 self.assertEqual(self.call("guard_outward.py", "Bash", {"command": command}), "ask")
         for near_miss in ("brainrc guard mode", "brainrc guard stats", "brainrc guard mode --help",

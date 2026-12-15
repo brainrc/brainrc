@@ -656,5 +656,12 @@ and agents); the [naming](#naming) rules; collisions; extension references and
 [tests](#pack-tests). A skill named in prose counts only when its name has a hyphen and starts with
 the pack's prefix or a first part two known skills share, so "the follow-up skill" stays prose. A
 relative link in a rule warns, since rules are rendered into each harness's own file; link a URL.
+It also warns, from
+[`brainrc/lints.py`](../brainrc/lints.py), where the caps and lists live: a rule file over 400
+tokens or a `SKILL.md` over 5,000; a skill a [Domains row](#extensions) names without
+`## Validate`, `## Conventions`, `## Review checklist` and `## Never without approval` headings
+(a heading counts when it starts with the name's first two words, so `## Validate (offline)` does);
+and an agent granted `Write`, `Edit`, `MultiEdit`, `NotebookEdit` or `Bash` whose prompt never
+names the tool or a word for using it (write, edit, run and the like).
 `apply` refuses a pack only for what would break the install (frontmatter, names, collisions,
 tags, links in skills, agents and commands); the rest only `validate` reports.

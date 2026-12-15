@@ -12,7 +12,7 @@ from .mcp import check_servers
 from .naming import check_pack_names, unprefixed_ok
 from .packs import pinned_defaults
 from .plugins import extension_errors, extension_warnings, plugin_errors, validators
-from . import audit_facts, config, connectors, copies, facts, gitlinks, guard, packtests, schema
+from . import audit_facts, config, connectors, copies, facts, gitlinks, guard, lints, packtests, schema
 from . import scope as pack_scope
 from .config import (
     ConfigError,
@@ -467,6 +467,7 @@ def cmd_validate(pack: str | None = None, key: str = "", fetch_defaults: bool = 
         found = coverage_findings(src, agent_names, skill_names)
         errors += found[0]
         warnings += found[1]
+        warnings += lints.findings(src)
         if not src.is_core:
             for found in (pack_toml_findings(src), connectors.check(src, skill_dirs), facts.findings(src)):
                 errors += found[0]

@@ -206,7 +206,8 @@ the guard always asks before that command runs, and tool calls can't write `guar
 A Gatework run lists the outward steps it will take at its Deliver gate (push this branch, open
 this draft PR) and asks you to approve them with
 [`brainrc gate approve`](commands.md#brainrc-gate-approve), which names every step. The guard
-always asks about that command, in every mode. Your yes there records the steps in the run's
+always asks about that command, in every mode, when brainrc is the program run (a commit message or
+a search that only quotes it doesn't count). Your yes there records the steps in the run's
 `state.json` with an HMAC signature under `gate.key` in the settings home, and the hook lets each
 step through once, exactly as written, inside the run's checkout, for 24 hours, in any mode. So
 three asks become one.

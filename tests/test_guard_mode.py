@@ -168,7 +168,8 @@ class GuardConfigTest(unittest.TestCase):
                         "python3 -m brainrc guard mode strict", "python3 -c 'import brainrc.guard'"):
             with self.subTest(command=command):
                 self.assertEqual(self.call("guard_outward.py", "Bash", {"command": command}), "ask")
-        for near_miss in ("brainrc guard mode", "brainrc guard stats", "brainrc guard mode --help"):
+        for near_miss in ("brainrc guard mode", "brainrc guard stats", "brainrc guard mode --help",
+                          "git commit -m 'docs: brainrc guard mode trusted'", "grep -rn 'brainrc guard mode' docs"):  # #452
             self.assertIsNone(self.call("guard_outward.py", "Bash", {"command": near_miss}), near_miss)
 
 

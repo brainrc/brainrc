@@ -166,10 +166,16 @@ class GateTest(unittest.TestCase):
         for mode in ("strict", "balanced", "trusted"):
             self.set_mode(mode)
             for command in (f"brainrc gate approve '{PUSH}'", f"python3 scripts/brainrc.py gate approve '{PR}'",
-                            "python3 -m brainrc gate approve x", "python3 -c 'import brainrc.gate'"):
+                            "python3 -m brainrc gate approve x", "python3 -c 'import brainrc.gate'",
+                            "sudo brainrc gate approve x", "bash -c 'brainrc gate approve x'",
+                            "find . -exec python3 -c 'import brainrc.gate' ';'",
+                            "git -c alias.x='!python3 -c \"import brainrc.gate\"' x"):
                 with self.subTest(mode=mode, command=command):
                     self.assertEqual(self.bash(command), "ask")
-        for near_miss in ("brainrc guard stats", "echo gate approve", "brainrc gate --help"):
+        # #452: quoted text of another program is prose, not a command run.
+        for near_miss in ("brainrc guard stats", "echo gate approve", "brainrc gate --help",
+                          "git commit -m 'docs: brainrc gate approve example'", "grep -rn 'brainrc gate approve' docs",
+                          "git commit -m 'Document brainrc.gate'", "rg 'brainrc\\.gate' brainrc"):
             self.assertIsNone(self.bash(near_miss), near_miss)
 
 

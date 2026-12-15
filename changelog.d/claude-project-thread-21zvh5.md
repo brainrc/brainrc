@@ -1,8 +1,7 @@
 ---
 bump: patch
 ---
-- The secrets guard reads a relative path such as `.`, `..` or `*/gat*` from the folder the tool
-  call runs in (the payload's `cwd`), not from the hook's own folder, in Claude Code and the other
-  harnesses alike. Before, `grep -r . .` or `cat */gat*` run from a folder above the settings home
-  got no objection when the hook started elsewhere, and from `/` every relative path counted as
-  above it (#455).
+- The guard's `brainrc gate approve` and `brainrc guard mode` asks fire only when brainrc
+  (`brainrc`, `scripts/brainrc.py` or `python -m brainrc`) is the program run. A commit message,
+  `grep`, `git log` or another text program that only quotes those words no longer asks in Claude
+  Code or gets refused in the other harnesses (#452). Both rules keep their guard samples.

@@ -12,6 +12,14 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.61 (2026-12-15)
+
+- The secrets guard reads a relative path such as `.`, `..` or `*/gat*` from the folder the tool
+  call runs in (the payload's `cwd`), not from the hook's own folder, in Claude Code and the other
+  harnesses alike. Before, `grep -r . .` or `cat */gat*` run from a folder above the settings home
+  got no objection when the hook started elsewhere, and from `/` every relative path counted as
+  above it (#455).
+
 ## 0.8.60 (2026-12-15)
 
 - `brainrc status` always prints the guard mode and where it comes from, `balanced (the default)`

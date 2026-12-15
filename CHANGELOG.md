@@ -12,6 +12,15 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.58 (2026-12-15)
+
+- **[pack contract]** Guard rules prove themselves (E36, #425). A pack's `match` and `tool` rules take
+  `samples` and `near_misses` (pack API 1.4): what the rule must match and what it must not.
+  `validate` fails when a rule decides one the other way, and a pack that requires `^1.4` must give
+  each rule at least one of each (older packs get a warning). Core's own command rules carry samples
+  in `tests/guard_samples.py`, and the tests run every sample through each harness's guard, so no
+  harness decides one differently.
+
 ## 0.8.57 (2026-12-15)
 
 - `validate` warns about a rule over 400 tokens or a skill over 5,000, a domain skill missing one of

@@ -166,7 +166,8 @@ recipients, members, emails, contacts, users, assignees, organizers, collaborato
 chats, threads, rooms, spaces, owners, approvers, audiences, webhooks, handles, `to`, `send_to`, `cc`,
 `bcc`, `with`, but not settings like `channel_type` or `sms_enabled`), or has a field whose whole value
 is one or more addresses or numbers (`Bob <bob@acme.example>`, `tel:+14155550100`, ten or more digits
-under a phone or number key; an address inside free text doesn't count), a
+under a phone or number key; an address inside free text, or after a name with a colon such as a
+`Co-Authored-By:` line, doesn't count), a
 change to an event or a booking or appointment
 unless every notification field in the call says none (`notificationLevel`, `sendUpdates`,
 `sendNotifications`), or SQL that isn't a plain read. SQL is a read only when every statement starts

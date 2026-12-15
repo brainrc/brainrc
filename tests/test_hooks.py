@@ -681,12 +681,14 @@ class TierTest(unittest.TestCase):
     def test_address_lists_numbers_and_thread_keys_reach_people_and_settings_do_not(self):
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme__create_item", "reason": "x"}])
         for args in [{"x": "Bob <bob@acme.example>"}, {"x": "<bob@acme.example>"}, {"x": '"Bob" <bob@acme.example>'},
+                     {"x": '"Ops: on call" <ops@acme.example>'}, {"to": "Co-Authored-By: x <noreply@acme.example>"},
                      {"x": "bob@acme.example, eve@acme.example"}, {"x": "tel:+14155550100"},
                      {"to_number": "4155550100"}, {"number": "4155550100"}, {"chat_id": 123}, {"reply_to_id": "m"},
                      {"thread_ts": "1.2"}, {"conversation_id": "c"}]:
             with self.subTest(args=args):
                 self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", **args}), "ask")
-        for args in [{"user_story": "x"}, {"channel_type": "x"}, {"mobile_friendly": True}, {"sms_enabled": True}]:
+        for args in [{"user_story": "x"}, {"channel_type": "x"}, {"mobile_friendly": True}, {"sms_enabled": True},
+                     {"description": "Co-Authored-By: x <noreply@acme.example>"}]:  # a trailer, not a person (#449)
             with self.subTest(args=args):
                 self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", **args}), "allow")
 

@@ -184,9 +184,10 @@ MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|
 MCP_PEOPLE_KEY_CASED = re.compile(r"[a-z](To|Cc|Bcc|Address|Addresses)$")  # sendTo, replyTo, toAddress
 # Values that are a person's address or number, under any key (notify: ["b@acme.example"]).
 _ADDR = r"(mailto:)?[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
-_ONE = rf"(\"[^\"]*\"|[^<>,;@\"\n]*)\s*<\s*{_ADDR}\s*>|{_ADDR}|(tel:|sms:)\+?\d[\d\s().-]{{5,}}\d|\+\d[\d\s().-]{{6,}}\d"
+_ONE = rf"(\"[^\"]*\"|[^<>,;:@\"\n]*)\s*<\s*{_ADDR}\s*>|{_ADDR}|(tel:|sms:)\+?\d[\d\s().-]{{5,}}\d|\+\d[\d\s().-]{{6,}}\d"
 # A value that is one or more addresses or numbers and nothing else ("Bob" <bob@acme.example>,
-# a@acme.example; b@acme.example, tel:+14155550100), under any key.
+# a@acme.example; b@acme.example, tel:+14155550100), under any key. An unquoted name has no colon,
+# so a trailer such as `Co-Authored-By: x <x@acme.example>` is text (#449); a people key still counts.
 MCP_PERSON_VALUE = re.compile(rf"\s*({_ONE})(\s*[,;]\s*({_ONE}))*\s*[,;]?\s*")
 # Keys whose plain digits are a phone number (msisdn: "14155550100").
 MCP_PHONE_KEY = re.compile(r"phone|msisdn|mobile|sms|^tel$|(^|_)to($|_)|number$", re.I)

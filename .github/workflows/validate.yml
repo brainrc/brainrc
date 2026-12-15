@@ -18,9 +18,10 @@ jobs:
     name: validate (${{ matrix.os }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     # Windows runs the same suite several times slower (8 to 14 minutes of tests on hosted runners) and
-    # then clones Gatework for the copy-mode check, so it gets 30.
+    # then clones Gatework for the copy-mode check, so it gets 30. macOS ran 7 to 10 minutes of tests
+    # by E34 part 2 (#450), so it gets 15.
     # Every cell blocks, Windows included (#179): docs/install.md (Platforms) documents all three.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 10 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || matrix.os == 'macos-latest' && 15 || 10 }}
     strategy:
       fail-fast: false
       matrix:

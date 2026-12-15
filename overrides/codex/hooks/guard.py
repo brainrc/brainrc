@@ -5,8 +5,9 @@ guard rules included, under their [scope] judged from the payload's `cwd`.
 Codex sends Claude Code's payload shape: shell commands (and unified exec) as tool_name "Bash",
 file edits as "apply_patch" with the patch in tool_input.command, and MCP tools as mcp__<server>__<tool>.
 Its PreToolUse takes "allow" and "deny" only: an "ask" counts as a failed hook and the call goes
-ahead, so an ask denies here too and the agent is told to ask the user to run it themselves. No
-objection prints nothing, which leaves Codex's own approval policy in charge. Anything this hook
+ahead, so an ask denies here too and the agent is told to ask the user to run it themselves. A
+guard's allow (a tier 1 step such as a push of your own branch, or an allow rule) replies allow;
+no opinion prints nothing, which leaves Codex's own approval policy in charge. Anything this hook
 can't handle is allowed, as a broken hook is.
 """
 from __future__ import annotations
@@ -70,12 +71,13 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
-    found = guard_bridge.decide(claude_calls(payload), cwd)
+    found = guard_bridge.verdict(claude_calls(payload), cwd)
     if found:
         json.dump({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": guard_bridge.blocked(*found, "Codex").rstrip("."),  # Codex adds ". Command: …"
+            "permissionDecision": found[0] if found[0] == "allow" else "deny",
+            "permissionDecisionReason": (found[1] if found[0] == "allow" else
+                                         guard_bridge.blocked(*found, "Codex")).rstrip("."),  # Codex adds ". Command: …"
         }}, sys.stdout)
     return 0
 

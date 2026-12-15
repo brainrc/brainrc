@@ -69,4 +69,11 @@ together: a server it can't reach in that time is skipped ([guardrails](guardrai
 
 `apply` names each stdio server whose tools aren't pinned yet.
 
+The pin also keeps each tool's annotation hints (`readOnlyHint`, `destructiveHint`,
+`idempotentHint`, `openWorldHint`), and the guard decides from them: a read-only tool runs with no
+prompt, a destructive or open-world write asks, and a write that says it is neither has no prompt
+from the guard. A missing hint takes MCP's default (a write is destructive and open-world). A tool
+whose server gives no hints keeps the verb list in its name. A changed hint changes the pin: the
+session-start check names it ("changed the annotations of …") and `pin-mcp` asks again.
+
 The full format is in [formats](formats.md#mcp-servers-mcpserverstoml).

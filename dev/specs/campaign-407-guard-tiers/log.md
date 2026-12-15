@@ -103,3 +103,7 @@ The English rule read only one dialect and counted English words used as names; 
 reading to be English, skips names, and lets verbs missing SQL's own words ("Update docs") stay
 English. Address lists and display names count again; fetch bodies match by key parts. Two test edits
 from the last round were undone; the free-text address cases now pass on purpose, noted in the test.
+
+## 2026-12-14T04:50:00Z · part 2 opened (#412 to #415)
+PR 446 shipped at 5ed7d57's code as v0.8.53 and Gatework 24 as v0.9.2, with #448 and #449 filed from
+the last review. The #412 to #415 commits were replayed onto main as their own PR.

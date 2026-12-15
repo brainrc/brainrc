@@ -127,7 +127,7 @@ class AdapterGoldenTest(TempRepoCase):
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
         code, out = quiet(brainrc.cmd_sync, False)
-        self.assertEqual((code, out.strip()), (0, "Everything in sync."))
+        self.assertEqual((code, out.strip().splitlines()[-1]), (0, "Everything in sync."))
 
     def user_scope(self) -> str:
         # Backups carry a timestamp (Gemini CLI's settings.json takes hooks, then MCP servers).

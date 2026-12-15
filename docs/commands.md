@@ -310,6 +310,23 @@ off ([guardrails](guardrails.md#decision-log)). Reads only.
 | `--days N` | count the last N days (default 7) |
 | `--json` | print the counts as JSON |
 
+## brainrc guard mode
+
+`brainrc guard mode [mode]` with no `mode` prints the guard's mode and where it comes from; with
+`mode` (`strict`, `balanced` or `trusted`) it sets it under `[guard]` in `guard.local.toml` and in the rendered
+`guard-rules.json`, so it takes effect with no `apply`. A broken `guard.local.toml` is left as it
+was and nothing changes. The guard asks before this command runs, in every mode
+([modes](guardrails.md#modes)).
+
+## brainrc gate approve
+
+`brainrc gate approve '<step>' ['<step>' …]` records the steps you approved at a Gatework gate in the
+active run's `state.json` (the run `active-run` in the settings home names), signed with `gate.key`,
+a key it creates there. Each `step` is one command, quoted, exactly as the run will execute it. The
+guard hook then lets each step through once, in that run's checkout, for 24 hours; hard stops still
+ask. The guard always asks before this command runs, so you see every step; it prints them again.
+A new approval replaces the last one ([gate approvals](guardrails.md#gate-approvals)).
+
 ## brainrc tokens
 
 Estimate the context cost of each skill, agent and command: what loads in every session and what

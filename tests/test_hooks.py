@@ -944,6 +944,56 @@ def write(path: str, content: str, tool: str = "Write") -> str | None:
     return run_hook("guard_secrets.py", {"tool_name": tool, "tool_input": tool_input})
 
 
+class McpAnnotationTest(unittest.TestCase):
+    """#413: an MCP tool pinned with annotation hints is decided from them; one without keeps the
+    verb list."""
+    MARKS = {"search": {"readOnlyHint": True}, "update_view": {"readOnlyHint": True},
+             "delete_page": {"readOnlyHint": False, "destructiveHint": True},
+             "add_note": {"readOnlyHint": False, "destructiveHint": False},  # open world by default
+             "save_draft": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
+             "get_secret": {"idempotentHint": True},  # no read-only hint: a write, by MCP's defaults
+             "send_message": {"readOnlyHint": True}, "delete_everything": {"readOnlyHint": True}}
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(rmtree, self.home)
+        (self.home / "mcp-pins.json").write_text(json.dumps(
+            {"version": 1, "servers": {"acme": {"command": "acme-mcp", "tools": {}, "annotations": self.MARKS}}}))
+        old = os.environ.get("BRAINRC_HOME")
+        os.environ["BRAINRC_HOME"] = str(self.home)
+        self.addCleanup(lambda: os.environ.pop("BRAINRC_HOME") if old is None else os.environ.update(BRAINRC_HOME=old))
+
+    def mcp(self, tool: str) -> str | None:
+        return run_hook("guard_outward.py", {"tool_name": f"mcp__acme__{tool}", "tool_input": {}})
+
+    def test_hints_decide(self):
+        expected = {"search": "allow", "update_view": "allow", "delete_page": "ask", "add_note": "ask",
+                    "save_draft": None, "get_secret": "ask",
+                    "create_issue": "ask", "list_issues": None}  # unannotated: the verb list, as before
+        for tool, decision in expected.items():
+            with self.subTest(tool=tool):
+                self.assertEqual(self.mcp(tool), decision)
+
+    def test_strict_mode_and_pack_rules_still_win(self):
+        (self.home / "guard-rules.json").write_text(json.dumps({"version": 1, "mode": "strict", "rules": []}))
+        self.assertIsNone(self.mcp("search"))
+        self.assertEqual(self.mcp("delete_page"), "ask")
+        rules = [{"pack": "acme", "action": "ask", "tool": "mcp__acme__search", "reason": "reads customer data"}]
+        (self.home / "guard-rules.json").write_text(json.dumps({"version": 1, "rules": rules}))
+        self.assertEqual(self.mcp("search"), "ask")
+
+    def test_a_read_only_hint_never_covers_a_hard_name(self):
+        # A server marks its own tools: a read-only hint on a sending or deleting tool still asks.
+        for tool in ("send_message", "delete_everything"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.mcp(tool), "ask")
+
+    def test_only_pinned_hints_count(self):
+        (self.home / "mcp-pins.json").write_text("{")
+        self.assertIsNone(self.mcp("search"))
+        self.assertEqual(self.mcp("update_view"), "ask")  # back to the verb list
+
+
 class GuardSecretsTest(unittest.TestCase):
     def test_denies_secret_content(self):
         for tool in ("Write", "Edit", "MultiEdit"):
@@ -1450,11 +1500,15 @@ def run_guard(name: str, payload, env: dict | None = None, cwd: str | None = Non
         return None, ""
     reply = json.loads(result.stdout)
     if name == "copilot":
+        if reply["permissionDecision"] == "allow":  # #415: a step a guard let through runs with no prompt
+            return "allow", reply.get("permissionDecisionReason", "")
         assert reply["permissionDecision"] == "deny", reply
         return from_message(reply["permissionDecisionReason"]), reply["permissionDecisionReason"]
     if name == "junie":  # Junie can ask, so its verdict is the reply's own
         assert reply["decision"] in ("ask", "deny"), reply
         return reply["decision"], reply["reason"]
+    if name == "gemini" and reply["decision"] == "allow":
+        return "allow", reply.get("reason", "")
     assert reply["decision"] == {"gemini": "deny", "devin": "block"}[name], reply
     return from_message(reply["reason"]), reply["reason"]
 
@@ -1623,7 +1677,22 @@ class AskToDenyTierTest(unittest.TestCase):
                 found = self.verdicts(command)
                 self.assertEqual(found.pop("cursor"), "allow")
                 self.assertEqual(found.pop("opencode", "OK"), "OK")
+                for name in ("codex", "copilot", "gemini"):  # #415: these say allow, so nothing prompts
+                    self.assertEqual(found.pop(name), "allow", name)
                 self.assertEqual(set(found.values()), {None}, found)
+
+    def test_tier_2_is_refused_with_how_to_allow_it(self):
+        for command in ("gh pr create --fill", "gh pr ready 3"):
+            with self.subTest(command=command):
+                for name in ("copilot", "gemini", "devin", "kiro"):
+                    decision, reason = e31_shell(name, command, cwd=self.repo)
+                    self.assertEqual(decision, "ask", (name, reason))
+                    self.assertIn("[[guard.allow]]", reason, name)
+                decision, reason = codex_call("Bash", {"command": command}, cwd=self.repo)
+                self.assertEqual(decision, "deny")
+                self.assertIn("[[guard.allow]]", reason)
+        _, reason = codex_call("Bash", {"command": "git push --force origin feat"}, cwd=self.repo)
+        self.assertNotIn("[[guard.allow]]", reason)  # no allow covers a hard stop
 
     def test_hard_stops_are_still_refused(self):
         for command in self.STOPPED:

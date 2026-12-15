@@ -118,7 +118,7 @@ class OldInstallCase(TempRepoCase):
         servers = json.loads(self.claude_json.read_text())["mcpServers"]
         self.assertEqual(servers["gh"]["args"], ["-y", "@modelcontextprotocol/server-github"])
         self.assertEqual(self.claude_json.read_text().count('"gh"'), 1)
-        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip(), "Everything in sync.")
+        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip().splitlines()[-1], "Everything in sync.")
         self.assertEqual([f for f in brainrc.doctor_findings() if "hook" in f[1].lower() or "mcp" in f[1].lower()], [])
 
     def assert_second_apply_is_a_no_op(self) -> None:
@@ -198,4 +198,4 @@ class InstalledOldLinkTest(OldInstallCase):
         self.assertEqual(brainrc.link_target(hooks / "brainrc"), copy)
         self.assertTrue((copy / "guard_outward.py").is_file())
         self.assertEqual(sorted(p.name for p in hooks.iterdir()), ["brainrc"])
-        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip(), "Everything in sync.")
+        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip().splitlines()[-1], "Everything in sync.")

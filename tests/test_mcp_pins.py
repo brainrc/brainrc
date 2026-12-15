@@ -205,6 +205,31 @@ class PinMcpTest(PinCase):
         self.assertIn("acme-local", mcp_pins.read())
 
 
+class AnnotationTest(PinCase):
+    """#413: pins keep each tool's annotation hints, and a flipped hint is named as such."""
+
+    def test_pin_records_hints_and_a_flipped_hint_is_reported(self):
+        read = {**tool("acme_search"), "annotations": {"readOnlyHint": True, "title": "Search"}}
+        self.serve([read, tool("acme_open")])
+        self.pin()
+        self.assertEqual(mcp_pins.read()["acme-local"]["annotations"], {"acme_search": {"readOnlyHint": True}})
+        self.assertIsNone(self.run_hook())
+        self.serve([{**read, "annotations": {"readOnlyHint": False, "destructiveHint": True}}, tool("acme_open")])
+        self.assertIn("acme-local: changed the annotations of acme_search", self.run_hook()["systemMessage"])
+        out = self.pin(yes=False, code=1)
+        self.assertIn("~ tool   acme_search  (annotations changed)", out)
+
+    def test_an_old_pin_gains_hints_without_a_new_approval(self):
+        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}])
+        self.pin()
+        pins = json.loads(mcp_pins.pins_path().read_text())
+        del pins["servers"]["acme-local"]["annotations"]
+        mcp_pins.pins_path().write_text(json.dumps(pins))
+        self.assertIsNone(self.run_hook())  # no hints pinned yet: nothing to compare them with
+        self.pin(yes=False)
+        self.assertIn("annotations", mcp_pins.read()["acme-local"])
+
+
 class HookTest(PinCase):
     def test_no_pins_no_output(self):
         self.assertIsNone(self.run_hook())

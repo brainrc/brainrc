@@ -7,10 +7,16 @@ files and context.
   (.env example/sample/template/dist files are allowed).
 - Reading or grepping a secret file, with the Read/Grep tools or a Bash command that names one
   → ask.
+- Any of these that names the gate key or used list in the settings home (guard_gate.py, #412),
+  the settings home itself in Bash or Grep, or a folder above it that Grep or a command walks
+  → deny, so the agent can't sign its own approval.
+- Writing guard-rules.json or guard.local.toml, with an edit tool or a Bash command that names one
+  and isn't a plain read (#414) → deny, so the agent can't loosen its own guard.
 Matched secret values are never echoed back; only the pattern name is reported.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
@@ -41,6 +47,147 @@ ENV_OK_SUFFIXES = (".example", ".sample", ".template", ".dist")
 # Credential files matched by their last path parts.
 SECRET_FILES = {(".envrc",), (".netrc",), (".aws", "credentials"), (".docker", "config.json"),
                 (".kube", "config"), (".pgpass",), (".npmrc",), (".pypirc",)}
+
+
+GATE_FILES = ("gate.key", "gate-used.json")  # guard_gate.py's key and used list
+GATE_REASON = "the guard's gate key and used list stay out of tool calls; brainrc gate approve writes them"
+
+
+def _is_home(path: str) -> bool:
+    try:
+        return Path(os.path.expandvars(os.path.expanduser(path))).resolve() == guard_common.settings_home().resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _above_home(path: str) -> bool:
+    """path is a folder above the settings home, so walking it reaches the gate files."""
+    try:
+        home = guard_common.settings_home().resolve()
+        return Path(os.path.expandvars(os.path.expanduser(path))).resolve() in home.parents
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _glob_reaches_gate(pattern: str) -> str | None:
+    """The gate file a glob could expand to, wherever it starts (`~/.config/*/gat*`)."""
+    if not set(pattern) & set("*?["):
+        return None
+    try:
+        home = guard_common.settings_home().resolve()
+        full = os.path.normpath(os.path.abspath(os.path.expandvars(os.path.expanduser(pattern))))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return next((n for n in GATE_FILES if fnmatch.fnmatch(str(home / n), full)), None)
+
+
+def gate_file(path: str, home_too: bool = False) -> str | None:
+    """The gate file path names: by name, by a glob that could expand to one or one naming "gate"
+    in the settings home, or (home_too) the settings home itself."""
+    path = path.strip("\"'")
+    if not path:
+        return None
+    parent, _, base = path.replace("\\", "/").rpartition("/")  # either slash, as on Windows
+    for name in GATE_FILES:
+        if base == name:
+            return name
+        if set(base) & set("*?[") and fnmatch.fnmatchcase(name, base) \
+                and ("gate" in base or _is_home(parent or ".")):
+            return name
+    if (name := _glob_reaches_gate(path)):
+        return name
+    return "settings home" if home_too and _is_home(path) else None
+
+
+# Programs that walk the folders they're given, and short flags that make others do it (-r, -R).
+WALKERS = {"rg", "ag", "ack", "find", "fd", "tar", "bsdtar", "zip", "7z", "rsync", "cpio", "scp", "xargs"}
+
+
+def _walks(tokens: list[str]) -> bool:
+    progs = {PurePath(t.replace("\\", "/")).name for t in tokens}
+    flags = [t for t in tokens if t.startswith("-") and not t.startswith("--")]
+    return bool(progs & WALKERS) or any(set(f[1:]) & set("rR") for f in flags) \
+        or any(t in ("--recursive", "--dereference-recursive", "--archive") for t in tokens) \
+        or any(t in ("recurse", "-drecurse") or t.endswith("=recurse") for t in tokens) \
+        or ("cp" in progs and any("a" in f[1:] for f in flags))
+
+
+def bash_gate_file(command: str) -> str | None:
+    """Read both ways: a POSIX split drops the backslashes of a bare Windows path. A folder above
+    the settings home counts when the command walks it or holds a glob that could match a gate file."""
+    tokens = command.split()
+    for posix in (True, False):
+        try:
+            tokens += shlex.split(command, posix=posix)
+        except ValueError:
+            pass
+    candidates = [c.strip("\"'") for tok in tokens for c in re.split(r"[=<>]", tok)]
+    for cand in candidates:
+        if (found := gate_file(cand, home_too=True)):
+            return found
+    if any(c and not c.startswith("-") and _above_home(c) for c in candidates):
+        globs = [c for c in candidates if set(c) & set("*?[")]
+        if _walks(tokens) or any(fnmatch.fnmatch(n, c.replace("\\", "/").rpartition("/")[2])
+                                 for c in globs for n in GATE_FILES):
+            return "a folder above the settings home"
+    return None
+
+
+def grep_gate_file(tool_input: dict) -> str | None:
+    """Grep walks its path (here when none is given), so a folder above the settings home counts."""
+    path, glob = str(tool_input.get("path", "") or ""), str(tool_input.get("glob", "") or "")
+    if (name := next((n for t in (path, glob) if (n := gate_file(t, home_too=True))), None)):
+        return name
+    if glob and not os.path.isabs(glob) and (name := _glob_reaches_gate(os.path.join(path or ".", glob))):
+        return name
+    base = glob.replace("\\", "/").rpartition("/")[2]
+    # `*.md` reads no gate file; fnmatch can't judge braces or a leading `!` (`*.{key,json}`, `!*.md`).
+    reaches = not glob or bool(set(glob) & set("{}")) or glob.startswith("!") \
+        or any(fnmatch.fnmatch(n, base) for n in GATE_FILES)
+    return "a folder above the settings home" if reaches and _above_home(path or ".") else None
+
+
+CONFIG_FILES = ("guard-rules.json", "guard.local.toml")  # the guard's own settings (#414)
+CONFIG_REASON = ("the guard's settings change only by a person: `brainrc guard mode`, or editing "
+                 "guard.local.toml yourself and running apply")
+# Programs that only read a file they're given, so naming a config file with one is fine.
+READERS = {"cat", "head", "tail", "less", "more", "grep", "rg", "jq", "wc", "diff", "ls", "stat", "file"}
+
+
+def config_file(path: str) -> str | None:
+    name = PurePath(path.strip("\"'")).name
+    return name if name in CONFIG_FILES else None
+
+
+# A path to a config file anywhere in a command, quoted inside code too (python3 -c 'open(".../x")').
+CONFIG_PATH = re.compile(r"[/\\~](guard-rules\.json|guard\.local\.toml)(?![\w.-])")
+
+
+def bash_config_write(command: str) -> str | None:
+    """The guard config file a command may write: it names one, by a path anywhere or as a word of
+    its own before any heredoc, and redirects output or runs anything but a plain reader (`cat`,
+    `jq`, ...). Prose that mentions a file's name (a commit message, a doc's text) isn't a path."""
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        tokens = command.split()
+    head = command.split("<<", 1)[0]
+    try:
+        words = shlex.split(head)
+    except ValueError:
+        words = head.split()
+    found = CONFIG_PATH.search(command)
+    named = found.group(1) if found else next((config_file(c) for w in words for c in re.split(r"[=<>]", w)
+                                               if config_file(c)), None)
+    if named is None:
+        return None
+    if any(set(tok) & set(">") for tok in tokens):
+        return named
+    starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in (";", "&&", "||", "|", "&", "(", ")")]
+    progs = [PurePath(tokens[i]).name for i in starts if i < len(tokens) and tokens[i] not in (";", "&&", "||", "|", "&", "(", ")")]
+    return None if progs and all(prog in READERS for prog in progs) else named
 
 
 def is_env_file(path: str) -> bool:
@@ -98,6 +245,16 @@ def decide(tool: str, tool_input: dict) -> tuple[str, str, str, str] | None:
     """(decision, reason, rule id, the words matched) or None. The words are a file's tail or a
     pattern's name, never the content or the secret."""
     path = str(tool_input.get("file_path", ""))
+    if tool in ("Read", "Write", "Edit", "MultiEdit") and (name := gate_file(path)):
+        return "deny", GATE_REASON, "gate-file", name
+    if tool == "Grep" and (name := grep_gate_file(tool_input)):
+        return "deny", GATE_REASON, "gate-file", name
+    if tool == "Bash" and (name := bash_gate_file(str(tool_input.get("command", "")))):
+        return "deny", GATE_REASON, "gate-file", name
+    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") and (name := config_file(path)):
+        return "deny", CONFIG_REASON, "guard-config", name
+    if tool == "Bash" and (name := bash_config_write(str(tool_input.get("command", "")))):
+        return "deny", CONFIG_REASON, "guard-config", name
     if tool == "Read":
         if is_secret_file(path):
             return "ask", "reading a secret file may expose credentials", "secret-file-read", secret_tail(path) or ""

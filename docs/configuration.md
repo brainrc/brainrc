@@ -155,3 +155,4 @@ You don't edit these, but it helps to know what they are:
 | `copies.json` | the copies `apply` made in copy mode, and a hash of each |
 | `guard-rules.json` | packs' guard rules and `guard.local.toml`, rendered for the hooks |
 | `guard-log.jsonl` | the guard hooks' decisions, for `brainrc guard stats` |
+| `gate.key`, `gate-used.json` | the key `brainrc gate approve` signs with, and the approved steps already run |

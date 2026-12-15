@@ -165,7 +165,11 @@ class GuardConfigTest(unittest.TestCase):
 
     def test_switching_the_mode_always_asks(self):
         for command in ("brainrc guard mode trusted", "python3 scripts/brainrc.py guard mode balanced",
-                        "python3 -m brainrc guard mode strict", "python3 -c 'import brainrc.guard'"):
+                        "python3 -m brainrc guard mode strict", "python3 -c 'import brainrc.guard'",
+                        # #452 round 2: text that a shell, interpreter or pager runs
+                        "echo 'brainrc guard mode trusted' | sh", "python3 -m brainrc.__main__ guard mode trusted",
+                        "python3 -c \"import os; os.system('brainrc guard mode trusted')\"",
+                        "man -P 'brainrc guard mode trusted' ls", "GIT_PAGER='brainrc guard mode trusted' git log"):
             with self.subTest(command=command):
                 self.assertEqual(self.call("guard_outward.py", "Bash", {"command": command}), "ask")
         for near_miss in ("brainrc guard mode", "brainrc guard stats", "brainrc guard mode --help",

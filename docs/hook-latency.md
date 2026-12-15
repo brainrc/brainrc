@@ -33,8 +33,10 @@ Across Linux's three runs, a Claude Code call's p95 stayed between 16 and 27 ms.
 
 ## Against the 50 ms bar
 
-- **Linux: under.** A Claude Code call's p95 is at most 27 ms in every run. About 8 ms of it is
-  starting Python; the guard work is the rest.
+- **Linux: under in November, over by December.** A Claude Code call's p95 was at most 27 ms in every
+  November run, about 8 ms of it starting Python. On 2026-12-15 the same runner measured a Bash call
+  at 69 / 71 ms (see [the latest run](#the-latest-runner-numbers-2026-12-15)): the guards do more work
+  now, so Linux is over the bar too.
 - **macOS: over in two of three runs.** A Claude Code call's p95 was 28 to 41 ms in the first
   run, 61 to 70 ms in the second and 88 to 112 ms in the third.
 - **Cursor: over everywhere,** because its `guard.py` starts a second Python for each guard.
@@ -73,8 +75,28 @@ p95 ms; that container's empty `python3 -c pass` took 18 / 22, more than twice G
 | Cursor, shell command | 165.0 / 182.2 | 76.4 / 90.5 |
 | Cursor, file read | 78.2 / 93.7 | 40.2 / 50.8 |
 
-Cursor now costs what Claude Code's two hooks cost. On GitHub's Linux runner that puts it under
-50 ms; on macOS, starting Python alone took up to 79 ms at p95 in the runs above, so a Cursor call
-there is over the bar whenever the runner is, like Claude Code's. The `hook-latency` workflow on this
-change's pull request gives the runner numbers. A guard in the same process has no 5-second timeout
-of its own any more; the harness's own limit on a hook applies, where it has one.
+Cursor now costs about what Claude Code's two hooks cost, but on GitHub's runners it is still just
+over the bar: 54.5 ms at p95 on Linux and 68.7 ms on macOS (table below), so #430 stays open. A guard
+in the same process has no 5-second timeout of its own any more; the harness's own limit on a hook
+applies, where it has one.
+
+## The latest runner numbers (2026-12-15)
+
+The `hook-latency` workflow on #466 (100 runs, Python 3.12), median / p95 in ms:
+
+| Call | Hooks | Linux | macOS |
+| --- | --- | --- | --- |
+| Baseline: `sh` + `python3 -c pass` | 0 | 11.8 / 12.2 | 20.1 / 22.1 |
+| Claude Code, Bash | 2 | 69.1 / 70.7 | 55.1 / 60.0 |
+| Claude Code, Bash pipeline | 2 | 69.7 / 89.9 | 55.1 / 60.2 |
+| Claude Code, Read | 1 | 33.0 / 34.2 | 33.0 / 38.3 |
+| Claude Code, Edit | 1 | 33.4 / 34.6 | 33.9 / 40.7 |
+| Claude Code, MCP tool | 1 | 64.7 / 66.7 | 64.8 / 84.4 |
+| Cursor, shell command | 2 | 53.4 / 54.5 | 58.5 / 68.7 |
+| Cursor, file read | 1 | 31.1 / 31.8 | 39.0 / 64.4 |
+| Session start, no pins (once) | 1 | 39.0 / 39.9 | 48.8 / 66.0 |
+| Session start, 1 pinned server (once) | 1 | 59.5 / 61.1 | 69.5 / 86.4 |
+
+A Claude Code Bash call and an MCP call are now over 50 ms at p95 on both runners, and a Cursor shell
+command is just over. Starting Python is no longer most of it: the guard work itself has grown since
+November, so the next step is to find where that time goes before choosing between Python and Go.

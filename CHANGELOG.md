@@ -12,6 +12,14 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.56 (2026-12-15)
+
+- Pins Gatework v0.9.4. Gatework 0.9.2 records an approved gate's shell steps with
+  `brainrc gate approve`, so the guard asks once for them; 0.9.3 declares `requires_api = "^1"`; 0.9.4
+  adds `brainrc-correct`, which turns a correction into a check, a rule line or a skill edit,
+  proposed as a draft for approval (#432).
+- `docs/gatework.md` says what `brainrc-correct` does, crediting Cursor's pstack (MIT) (#432).
+
 ## 0.8.55 (2026-12-15)
 
 - Rules into checks, part 1 (E36): `tests/test_import_boundary.py` fails on any import in `brainrc/`

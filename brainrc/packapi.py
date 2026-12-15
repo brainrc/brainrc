@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import config
 
-PACK_API = "1.3"
+PACK_API = "1.4"
 
 # Digest of each frozen docs/schemas/pack-api/<version>.json. A released version never changes:
 # change the contract, then add a version here (and its file) instead of editing one.
@@ -28,6 +28,7 @@ FROZEN = {
     "1.1": "e567e8fd2cc1069443b7971d73c0c9559c7996f97f76fc77653a3cb017513349",
     "1.2": "8d20a62dd51ff8e3426502b62fbfc4fbcae2a6de10e9c77d5e20ff4a67953406",
     "1.3": "7bfa231924fc39f605240429941b31ed74f86414ca8d7ecc0cb49a918af09cfa",
+    "1.4": "0c6e815fb87dd9038d864f6c3955ebffd0f9100efdc9980c2b9c688605f3eca4",
 }
 
 SCHEMAS = {"pack.toml": "pack.toml.schema.json", "mcp/servers.toml": "mcp-servers.toml.schema.json"}

@@ -239,7 +239,8 @@ def pack_toml_findings(src: Source) -> tuple[list[str], list[str]]:
     errors += pack_scope.check(src.meta.get("scope"), where)
     errors += audit_facts.claim_errors(src)
     errors += guard.check(src.meta, where)
-    warnings = []
+    sample_errors, warnings = guard.sample_findings(src.meta, where)
+    errors += sample_errors
     for table, key in unknown:
         hint = did_you_mean(key, _known_keys(known, table))
         path_ = tuple(map(str, (*table, key)))

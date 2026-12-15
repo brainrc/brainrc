@@ -49,7 +49,7 @@ from pathlib import Path
 from . import adapters, config
 from .config import ConfigError
 from . import scope as pack_scope
-from .sources import Source
+from .sources import Source, parse_constraint
 
 ACTIONS = ("deny", "ask", "allow")
 MODES = ("strict", "balanced", "trusted")  # the hooks' guard_common.MODES
@@ -122,6 +122,60 @@ def check(meta: dict, where: str) -> list[str]:
                 errors += _sandbox_errors(rule, has[0], action, meta, at)
             errors += pack_scope.check(rule.get("scope"), f"{at}")
     return errors
+
+
+SAMPLES_API = (1, 4, 0)  # the pack API that added `samples` and `near_misses` (#425)
+
+
+def sample_findings(meta: dict, where: str) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for each command and tool rule's `samples` (what it must match) and
+    `near_misses` (what it must not), each one simple command or one tool name, read as the hook
+    reads it. A sample the rule doesn't decide as stated fails. A rule
+    without them fails in a pack that requires pack API 1.4 or later, and warns in older ones."""
+    errors, warnings = [], []
+    required = _min_api(meta.get("requires_api")) >= SAMPLES_API
+    for action in ACTIONS:
+        rules = _table(meta).get(action)
+        for i, rule in enumerate(rules if isinstance(rules, list) else []):
+            at = f"{where}: guard.{action}[{i}]"
+            if not isinstance(rule, dict) or [k for k in KINDS if k in rule] not in (["match"], ["tool"]):
+                continue  # check() reports it; path and host rules go to the sandbox, which has no samples
+            if "match" in rule and _match_errors(rule["match"], at):
+                continue
+            samples, near = rule.get("samples"), rule.get("near_misses")
+            if not samples or not near:
+                missing = " and ".join(f"`{k}`" for k, v in (("samples", samples), ("near_misses", near)) if not v)
+                text = (f"{at}: add {missing}: one or more commands or tools the rule must match, and one or "
+                        "more it must not (docs/packs.md#guard-rules)")
+                (errors if required else warnings).append(text)
+            for key, want in (("samples", True), ("near_misses", False)):
+                for sample in rule.get(key) if isinstance(rule.get(key), list) else []:
+                    if isinstance(sample, str) and _rule_matches(rule, action, sample) is not want:
+                        verb = "doesn't match" if want else "matches"
+                        errors.append(f"{at}: `{key}` holds `{sample}`, which the rule {verb}")
+    return errors, warnings
+
+
+def _min_api(text) -> tuple[int, ...]:
+    """The lowest pack API version a `requires_api` pin accepts, or (0, 0, 0)."""
+    try:
+        clauses = parse_constraint(str(text)) if text is not None else []
+    except ValueError:
+        return (0, 0, 0)
+    return max((v for op, v in clauses if op in (">=", ">", "==")), default=(0, 0, 0))
+
+
+def _rule_matches(rule: dict, action: str, sample: str) -> bool:
+    """Whether a rule matches a sample as the hook decides it: a deny or ask's words in order after
+    the program, an allow's word for word, a tool rule's glob."""
+    hook = _hook()
+    if "tool" in rule:
+        return isinstance(rule["tool"], str) and hook.tool_matches(sample, rule["tool"])
+    try:
+        rule_words, command = words(rule["match"]), shlex.split(sample)
+    except ValueError:
+        return False
+    return (hook.allow_matches if action == "allow" else hook.rule_matches)(rule_words, command)
 
 
 def _match_errors(match, at: str) -> list[str]:

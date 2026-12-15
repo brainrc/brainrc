@@ -1236,6 +1236,44 @@ class CursorGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
         self.assertNotIn("run it themselves", reply["user_message"])
 
 
+class GuardBridgeInProcessTest(unittest.TestCase):
+    """#430: the other harnesses' adapters run core's guards in their own process, so a call starts
+    one Python, not one per guard; a guard that fails is still no objection."""
+
+    def setUp(self):
+        from unittest import mock
+        self.mock = mock
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        saved = {k: os.environ.get(k) for k in ("BRAINRC_HOME", "BRAINRC_GUARD_HARNESS")}
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                                 for k, v in saved.items()])
+        self.addCleanup(rmtree, self.tmp)
+        os.environ["BRAINRC_HOME"] = str(self.tmp)
+        saved_path = list(sys.path)
+        self.addCleanup(lambda: sys.path.__setitem__(slice(None), saved_path))
+        sys.path.insert(0, str(HOOKS))
+        import guard_bridge
+        self.bridge = guard_bridge
+
+    def test_the_guards_run_in_this_process(self):
+        with self.mock.patch("subprocess.run", side_effect=AssertionError("a guard ran in a new process")):
+            found = self.bridge.objection(self.bridge.OUTWARD, "Bash", {"command": "git push origin main"},
+                                          str(self.tmp))
+            self.assertEqual(found[0], "ask")
+            found = self.bridge.objection(self.bridge.SECRETS, "Read", {"file_path": str(self.tmp / ".env")},
+                                          str(self.tmp))
+            self.assertEqual(found[0], "ask")
+        self.assertIn("guard_outward", sys.modules)
+
+    def test_a_guard_that_fails_is_no_objection(self):
+        import guard_outward
+        for error in (RuntimeError("broken"), SystemExit(2)):
+            with self.subTest(error=error), self.mock.patch.object(guard_outward, "evaluate", side_effect=error):
+                self.assertIsNone(self.bridge.objection(self.bridge.OUTWARD, "Bash", {"command": "git push"}, None))
+        with self.mock.patch.object(guard_outward, "evaluate", return_value=("maybe", "odd")):
+            self.assertIsNone(self.bridge.objection(self.bridge.OUTWARD, "Bash", {"command": "git push"}, None))
+
+
 CODEX_GUARD = HOOKS.parent.parent / "codex" / "hooks" / "guard.py"
 
 

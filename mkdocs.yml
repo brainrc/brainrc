@@ -69,6 +69,7 @@ nav:
       - Team setup: project.md
       - MCP servers: mcp.md
       - Guardrails: guardrails.md
+      - Rule checks: enforcement.md
       - Plugins: plugins.md
       - Upgrading: upgrade.md
       - Troubleshooting: troubleshooting.md

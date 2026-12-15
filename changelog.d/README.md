@@ -17,3 +17,6 @@ bump: patch
 `bump` follows the policy at the top of `CHANGELOG.md`: `patch` for new skills, fixes, and docs;
 `minor` for a breaking **[pack contract]** change while core is `0.x`. `validate` checks every
 fragment.
+
+CI's `PR files` check fails a PR that adds no fragment or more than one. A docs-only fix that should
+not release can carry the `no-changelog` label instead; re-run that check after adding the label.

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Check a pull request's diff for what AGENTS.md asks of every PR (#424, #428).
+
+Usage: python3 scripts/check_pr.py --base REF [--head REF] [--no-changelog]
+
+- Release files: VERSION and CHANGELOG.md are the release workflow's to write, and dist/ is build
+  output, so a PR that changes them fails. (validate already checks the plugin manifests and
+  package.json against `brainrc plugin`, so a hand edit there fails there.)
+- Changelog: a PR adds exactly one changelog.d/<branch>.md fragment. `--no-changelog` (the
+  `no-changelog` label, for a docs-only fix) allows none, never two.
+- Silenced checks: every added line that skips a test (`unittest.skip*`, `skipTest`, `SkipTest`)
+  or silences a linter (`# noqa`, `# type: ignore`, `# pragma: no cover`) says why on that line.
+  Only added lines count, so the ones already on main are grandfathered without a baseline file.
+  `# noqa: E402` alone needs none: it marks an import after `sys.path.insert`, the repo's idiom.
+
+Diffs are taken from the merge base of --base and --head, as GitHub shows a PR. Prints one ERROR
+line per problem, with its file and line; exits 1 on any.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import re
+import subprocess
+import sys
+import tokenize
+
+RELEASE_FILES = ("VERSION", "CHANGELOG.md")
+BUILD_DIRS = ("dist/",)
+FRAGMENT = re.compile(r"^changelog\.d/(?!README\.md$)[^/]+\.md$")
+FSTRING_TOKENS = {getattr(tokenize, n) for n in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END")
+                  if hasattr(tokenize, n)}  # Python 3.12+ splits f-strings into these
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+# A reason is a word of three or more letters left on the line once the marker and its codes go.
+WORD = re.compile(r"[A-Za-z]{3,}")
+COMMENT_MARKERS = (
+    ("# noqa", re.compile(r"#\s*noqa\b(?::\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*)?", re.I)),
+    ("# type: ignore", re.compile(r"#\s*type:\s*ignore\b(?:\[[^\]]*\])?")),
+    ("# pragma: no cover", re.compile(r"#\s*pragma:\s*no\s*cover\b")),
+)
+# A skip says why in a non-empty string on the same line: skip("why"), skipTest("why"),
+# SkipTest("why"), and skipIf/skipUnless(cond, "why") with the string after the condition.
+SKIP = re.compile(r"(?:\bunittest\.|@)(skip)\b(?!If|Unless)|\.(skipTest)\b|\braise\s+(?:unittest\.)?(SkipTest)\b")
+SKIP_COND = re.compile(r"(?:\bunittest\.|@)(skipIf|skipUnless)\b")
+STRING = re.compile(r"""(?P<q>["'])(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+
+
+def changed(base: str, head: str) -> list[tuple[str, str]]:
+    """(status letter, path) for each file the PR touches; a rename shows as D old and A new."""
+    out = git("diff", "--name-status", "--no-renames", f"{base}...{head}")
+    return [(line[0], line.split("\t")[-1]) for line in out.splitlines() if line]
+
+
+def added_lines(base: str, head: str) -> list[tuple[str, int, str]]:
+    """(path, line number in head, text) for each line the PR adds."""
+    out = git("diff", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", f"{base}...{head}")
+    found, path, line = [], None, 0
+    for raw in out.splitlines():
+        if raw.startswith("+++ "):
+            path = raw[6:] if raw.startswith("+++ b/") else None
+        elif m := HUNK.match(raw):
+            line = int(m.group(1))
+        elif raw.startswith("+") and path:
+            found.append((path, line, raw[1:]))
+            line += 1
+    return found
+
+
+def release_problems(files: list[tuple[str, str]], no_changelog: bool) -> list[str]:
+    problems = [f"{path}: the release workflow writes this file; leave it to the release (AGENTS.md)"
+                for _, path in files if path in RELEASE_FILES]
+    problems += [f"{path}: dist/ is build output; don't commit it" for _, path in files
+                 if path.startswith(BUILD_DIRS)]
+    fragments = [path for status, path in files if status == "A" and FRAGMENT.match(path)]
+    if len(fragments) > 1:
+        problems.append(f"changelog.d: add one fragment per PR, not {len(fragments)} ({', '.join(fragments)})")
+    elif not fragments and not no_changelog:
+        problems.append("changelog.d: add one fragment, changelog.d/<branch>.md (see its README), or label "
+                        "a docs-only PR `no-changelog`")
+    return problems
+
+
+def _has_reason(rest: str) -> bool:
+    return bool(WORD.search(rest))
+
+
+def split_lines(source: str) -> dict[int, tuple[str, str]]:
+    """line number -> (its comment, its code with every string blanked), from Python's tokenizer,
+    so a marker inside a string or docstring isn't one. A file that doesn't tokenize falls back to
+    whole lines."""
+    lines = source.splitlines()
+    comments: dict[int, str] = {}
+    code = {n: text for n, text in enumerate(lines, 1)}
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+            if tok.type == tokenize.COMMENT:
+                comments[tok.start[0]] = tok.string
+                text = code[tok.start[0]]
+                code[tok.start[0]] = text[:tok.start[1]]
+            elif tok.type == tokenize.STRING or tok.type in FSTRING_TOKENS:
+                for n in range(tok.start[0], tok.end[0] + 1):
+                    text = code.get(n, "")
+                    a = tok.start[1] if n == tok.start[0] else 0
+                    b = tok.end[1] if n == tok.end[0] else len(text)
+                    code[n] = text[:a] + " " * (b - a) + text[b:]
+    except (tokenize.TokenError, SyntaxError, IndentationError):
+        return {n: (text, text) for n, text in enumerate(lines, 1)}
+    return {n: (comments.get(n, ""), code[n]) for n in code}
+
+
+def silence_problems(lines: list[tuple[str, int, str]], sources: dict[str, str]) -> list[str]:
+    """Problems in the added lines of Python files; sources maps each path to its text at head."""
+    problems, parsed = [], {}
+    for path, number, text in lines:
+        if not path.endswith(".py") or path.startswith("plugins/"):  # plugins/: copies `plugin` writes
+            continue
+        if path not in parsed:
+            parsed[path] = split_lines(sources.get(path, ""))
+        comment, code = parsed[path].get(number, (text, text))
+        where = f"{path}:{number}"
+        for name, marker in COMMENT_MARKERS:
+            m = marker.search(comment)
+            if m and set(re.findall(r"[A-Z]+\d+", m.group(0).upper())) == {"E402"}:
+                continue  # an import after `sys.path.insert`: this repo's idiom, not a silenced failure
+            if m and not _has_reason(comment[m.end():]):
+                problems.append(f"{where}: `{name}` needs a reason on the same line, e.g. "
+                                f"`{name}  (<why it can't be fixed>)`")
+        if m := SKIP_COND.search(code):
+            rest = text[m.end():]
+            strings = [s.group("s") for s in STRING.finditer(rest)]
+            if not (rest.lstrip().startswith("(") and "," in rest and strings and _has_reason(strings[-1])):
+                problems.append(f"{where}: `{m.group(1)}` needs a reason string after its condition")
+        elif m := SKIP.search(code):
+            name, rest = next(g for g in m.groups() if g), text[m.end():]
+            strings = [s.group("s") for s in STRING.finditer(rest)]
+            if not (rest.lstrip().startswith("(") and strings and _has_reason(strings[0])):
+                problems.append(f"{where}: `{name}` needs a reason string, e.g. `{name}(\"<why>\")`")
+    return problems
+
+
+def head_sources(head: str, lines: list[tuple[str, int, str]]) -> dict[str, str]:
+    return {path: git("show", f"{head}:{path}") for path in sorted({p for p, _, _ in lines})
+            if path.endswith(".py") and not path.startswith("plugins/")}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--base", required=True, help="the branch or commit the PR merges into")
+    ap.add_argument("--head", default="HEAD")
+    ap.add_argument("--no-changelog", action="store_true", help="the PR has the no-changelog label")
+    args = ap.parse_args(argv)
+    try:
+        added = added_lines(args.base, args.head)
+        problems = (release_problems(changed(args.base, args.head), args.no_changelog)
+                    + silence_problems(added, head_sources(args.head, added)))
+    except subprocess.CalledProcessError as e:
+        print(f"ERROR git {' '.join(e.cmd[1:])}: {e.stderr.strip()}")
+        return 1
+    for p in problems:
+        print(f"ERROR {p}")
+    print("FAILED" if problems else "OK")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

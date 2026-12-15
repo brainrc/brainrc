@@ -153,9 +153,14 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
         old = pins.get(name) if isinstance(pins.get(name), dict) else {}
         was, was_marks = old.get("tools", {}), old.get("annotations")
         flipped = lambda n: isinstance(was_marks, dict) and was_marks.get(n, {}) != marks.get(n, {})  # noqa: E731
-        lines = [("+", n, "") for n in sorted(set(hashes) - set(was))]
-        lines += [("~", n, "  (annotations changed)" if flipped(n) else "  (definition changed)")
+        # The guard runs a pinned read-only tool with no prompt (#413), so say which ones (#453).
+        ro = lambda n: "  (read-only: runs with no prompt)" if marks.get(n, {}).get("readOnlyHint") is True else ""  # noqa: E731
+        lines = [("+", n, ro(n)) for n in sorted(set(hashes) - set(was))]
+        lines += [("~", n, ("  (annotations changed)" if flipped(n) else "  (definition changed)") + ro(n))
                   for n in sorted(set(hashes) & set(was)) if hashes[n] != was[n]]
+        if old and was_marks is None:  # a pin from before #413 kept no hints: adding them is a change
+            lines += [("~", n, "  (annotations added)" + ro(n))
+                      for n in sorted(set(marks) & set(was)) if hashes[n] == was[n]]
         lines += [("-", n, "") for n in sorted(set(was) - set(hashes))]
         for sign, n, why in sorted(lines, key=lambda x: x[1]):
             print(f"{'PIN':9} {name:9} {sign} tool   {printable(n)}{why}")

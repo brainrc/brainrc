@@ -218,16 +218,28 @@ class AnnotationTest(PinCase):
         self.assertIn("acme-local: changed the annotations of acme_search", self.run_hook()["systemMessage"])
         out = self.pin(yes=False, code=1)
         self.assertIn("~ tool   acme_search  (annotations changed)", out)
+        self.assertNotIn("read-only", out)  # no longer read-only
 
-    def test_an_old_pin_gains_hints_without_a_new_approval(self):
-        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}])
+    def test_each_read_only_tool_is_named(self):
+        # #453: a pinned readOnlyHint runs the tool with no prompt, so pin-mcp says which.
+        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}, tool("acme_open")])
+        out = self.pin(yes=False, code=1)
+        self.assertIn("+ tool   acme_search  (read-only: runs with no prompt)", out)
+        self.assertRegex(out, r"\+ tool   acme_open\n")
+
+    def test_an_old_pin_asks_before_it_gains_hints(self):
+        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}, tool("acme_open")])
         self.pin()
         pins = json.loads(mcp_pins.pins_path().read_text())
         del pins["servers"]["acme-local"]["annotations"]
         mcp_pins.pins_path().write_text(json.dumps(pins))
         self.assertIsNone(self.run_hook())  # no hints pinned yet: nothing to compare them with
-        self.pin(yes=False)
-        self.assertIn("annotations", mcp_pins.read()["acme-local"])
+        out = self.pin(yes=False, code=1)  # #453: the hints are a change to approve
+        self.assertIn("~ tool   acme_search  (annotations added)  (read-only: runs with no prompt)", out)
+        self.assertNotIn("acme_open", out)
+        self.assertNotIn("annotations", mcp_pins.read()["acme-local"])
+        self.pin()
+        self.assertEqual(mcp_pins.read()["acme-local"]["annotations"], {"acme_search": {"readOnlyHint": True}})
 
 
 class HookTest(PinCase):

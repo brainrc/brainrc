@@ -12,6 +12,13 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.57 (2026-12-15)
+
+- `validate` warns about a rule over 400 tokens or a skill over 5,000, a domain skill missing one of
+  its four headings (Validate, Conventions, Review checklist, Never without approval), and an agent
+  whose `tools` grants a write or shell tool its text never uses. The caps and lists live in
+  `brainrc/lints.py` (#426).
+
 ## 0.8.56 (2026-12-15)
 
 - Pins Gatework v0.9.4. Gatework 0.9.2 records an approved gate's shell steps with

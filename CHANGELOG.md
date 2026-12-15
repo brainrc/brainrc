@@ -12,6 +12,11 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.60 (2026-12-15)
+
+- `brainrc status` always prints the guard mode and where it comes from, `balanced (the default)`
+  included, as the #450 changelog said it would (#454).
+
 ## 0.8.59 (2026-12-15)
 
 - Every harness's adapter runs core's guards in its own process (#430): `guard_bridge` imports each

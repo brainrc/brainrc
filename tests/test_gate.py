@@ -198,6 +198,33 @@ class GateKeyTest(unittest.TestCase):
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call(tool, tool_input), "deny")
 
+    def test_a_folder_above_the_settings_home_is_out_of_reach_when_walked(self):
+        # The usual layout, ~/.config/brainrc, so a search of ~/.config would reach the key.
+        user = self.home / "user"
+        home = user / ".config" / "brainrc"
+        home.mkdir(parents=True)
+        for name, value in (("BRAINRC_HOME", str(home)), ("HOME", str(user)), ("USERPROFILE", str(user))):
+            old = os.environ.get(name)
+            os.environ[name] = value
+            self.addCleanup(lambda n=name, o=old: os.environ.pop(n) if o is None else os.environ.update({n: o}))
+        config = str(user / ".config")
+        denied = [("Grep", {"pattern": ".", "path": config}), ("Grep", {"pattern": ".", "path": "~/.config"}),
+                  ("Grep", {"pattern": ".", "path": config, "glob": "**/*.key"}),
+                  ("Grep", {"pattern": ".", "path": config, "glob": "**/gat?.key"}),
+                  ("Bash", {"command": "grep -r . ~/.config"}), ("Bash", {"command": "rg secret ~"}),
+                  ("Bash", {"command": "cat ~/.config/*/gat*"}), ("Bash", {"command": f"cat {home}/../*/gat*"}),
+                  ("Bash", {"command": "cp -r ~/.config /tmp/y"}), ("Bash", {"command": f"tar czf - -C {home}/.. ."}),
+                  ("Bash", {"command": "cd ~/.config && cat */gat*"})]
+        for tool, tool_input in denied:
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertEqual(self.call(tool, tool_input), "deny")
+        passed = [("Bash", {"command": "grep -rn foo src"}), ("Grep", {"pattern": ".", "path": "./docs"}),
+                  ("Bash", {"command": "cat ~/.config/git/config"}), ("Bash", {"command": "ls ~"}),
+                  ("Bash", {"command": "cp -r src ~/backup"}), ("Grep", {"pattern": ".", "path": config, "glob": "*.md"})]
+        for tool, tool_input in passed:  # near misses
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertIsNone(self.call(tool, tool_input))
+
     def test_bare_windows_paths_keep_their_backslashes(self):
         for command in [r"cat C:\Users\a\gate.key", r"type C:\b\gate-used.json", r"copy C:\b\gate.* D:\k"]:
             with self.subTest(command=command):

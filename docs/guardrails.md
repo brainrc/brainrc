@@ -215,7 +215,8 @@ Anything else still goes through the tiers above: a step that isn't on the list 
 a hard stop (never covered), a record that is missing, older than 24 hours or can't be read, or one
 whose signature doesn't verify, such as an approval the agent wrote into `state.json` itself. The
 secrets guard refuses any tool call that reads or writes `gate.key` or `gate-used.json`, or names
-the settings home in `Bash` or `Grep`. That stops an agent's file tools, not a program it writes:
+the settings home in `Bash` or `Grep`, or searches, copies or globs a folder above it (`grep -r . ~/.config`,
+`cat ~/.config/*/gat*`). That stops an agent's file tools, not a program it writes:
 like every hook, this is a check on the agent's tool calls, not a sandbox.
 
 ### Decision log

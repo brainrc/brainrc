@@ -8,7 +8,8 @@ files and context.
 - Reading or grepping a secret file, with the Read/Grep tools or a Bash command that names one
   → ask.
 - Any of these that names the gate key or used list in the settings home (guard_gate.py, #412),
-  or the settings home itself in Bash or Grep → deny, so the agent can't sign its own approval.
+  the settings home itself in Bash or Grep, or a folder above it that Grep or a command walks
+  → deny, so the agent can't sign its own approval.
 - Writing guard-rules.json or guard.local.toml, with an edit tool or a Bash command that names one
   and isn't a plain read (#414) → deny, so the agent can't loosen its own guard.
 Matched secret values are never echoed back; only the pattern name is reported.
@@ -59,9 +60,30 @@ def _is_home(path: str) -> bool:
         return False
 
 
+def _above_home(path: str) -> bool:
+    """path is a folder above the settings home, so walking it reaches the gate files."""
+    try:
+        home = guard_common.settings_home().resolve()
+        return Path(os.path.expandvars(os.path.expanduser(path))).resolve() in home.parents
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _glob_reaches_gate(pattern: str) -> str | None:
+    """The gate file a glob could expand to, wherever it starts (`~/.config/*/gat*`)."""
+    if not set(pattern) & set("*?["):
+        return None
+    try:
+        home = guard_common.settings_home().resolve()
+        full = os.path.normpath(os.path.abspath(os.path.expandvars(os.path.expanduser(pattern))))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return next((n for n in GATE_FILES if fnmatch.fnmatch(str(home / n), full)), None)
+
+
 def gate_file(path: str, home_too: bool = False) -> str | None:
-    """The gate file path names: by name, by a glob in the settings home or one naming "gate", or
-    (home_too) the settings home itself."""
+    """The gate file path names: by name, by a glob that could expand to one or one naming "gate"
+    in the settings home, or (home_too) the settings home itself."""
     path = path.strip("\"'")
     if not path:
         return None
@@ -72,22 +94,54 @@ def gate_file(path: str, home_too: bool = False) -> str | None:
         if set(base) & set("*?[") and fnmatch.fnmatchcase(name, base) \
                 and ("gate" in base or _is_home(parent or ".")):
             return name
+    if (name := _glob_reaches_gate(path)):
+        return name
     return "settings home" if home_too and _is_home(path) else None
 
 
+# Programs that walk the folders they're given, and short flags that make others do it (-r, -R).
+WALKERS = {"rg", "ag", "ack", "find", "tar", "bsdtar", "zip", "7z", "rsync", "cpio", "scp", "xargs"}
+
+
+def _walks(tokens: list[str]) -> bool:
+    progs = {PurePath(t.replace("\\", "/")).name for t in tokens}
+    flags = [t for t in tokens if t.startswith("-") and not t.startswith("--")]
+    return bool(progs & WALKERS) or any(set(f[1:]) & set("rR") for f in flags) \
+        or any(t in ("--recursive", "--dereference-recursive", "--archive") for t in tokens) \
+        or ("cp" in progs and any("a" in f[1:] for f in flags))
+
+
 def bash_gate_file(command: str) -> str | None:
-    """Read both ways: a POSIX split drops the backslashes of a bare Windows path."""
+    """Read both ways: a POSIX split drops the backslashes of a bare Windows path. A folder above
+    the settings home counts when the command walks it or holds a glob that could match a gate file."""
     tokens = command.split()
     for posix in (True, False):
         try:
             tokens += shlex.split(command, posix=posix)
         except ValueError:
             pass
-    for tok in tokens:
-        for candidate in re.split(r"[=<>]", tok):
-            if (found := gate_file(candidate, home_too=True)):
-                return found
+    candidates = [c.strip("\"'") for tok in tokens for c in re.split(r"[=<>]", tok)]
+    for cand in candidates:
+        if (found := gate_file(cand, home_too=True)):
+            return found
+    if any(c and not c.startswith("-") and _above_home(c) for c in candidates):
+        globs = [c for c in candidates if set(c) & set("*?[")]
+        if _walks(tokens) or any(fnmatch.fnmatch(n, c.replace("\\", "/").rpartition("/")[2])
+                                 for c in globs for n in GATE_FILES):
+            return "a folder above the settings home"
     return None
+
+
+def grep_gate_file(tool_input: dict) -> str | None:
+    """Grep walks its path (here when none is given), so a folder above the settings home counts."""
+    path, glob = str(tool_input.get("path", "") or ""), str(tool_input.get("glob", "") or "")
+    if (name := next((n for t in (path, glob) if (n := gate_file(t, home_too=True))), None)):
+        return name
+    if glob and not os.path.isabs(glob) and (name := _glob_reaches_gate(os.path.join(path or ".", glob))):
+        return name
+    base = glob.replace("\\", "/").rpartition("/")[2]
+    reaches = not glob or any(fnmatch.fnmatch(n, base) for n in GATE_FILES)  # `*.md` reads no gate file
+    return "a folder above the settings home" if reaches and _above_home(path or ".") else None
 
 
 CONFIG_FILES = ("guard-rules.json", "guard.local.toml")  # the guard's own settings (#414)
@@ -190,10 +244,8 @@ def decide(tool: str, tool_input: dict) -> tuple[str, str, str, str] | None:
     path = str(tool_input.get("file_path", ""))
     if tool in ("Read", "Write", "Edit", "MultiEdit") and (name := gate_file(path)):
         return "deny", GATE_REASON, "gate-file", name
-    if tool == "Grep":
-        targets = (str(tool_input.get("path", "")), str(tool_input.get("glob", "")))
-        if (name := next((n for t in targets if (n := gate_file(t, home_too=True))), None)):
-            return "deny", GATE_REASON, "gate-file", name
+    if tool == "Grep" and (name := grep_gate_file(tool_input)):
+        return "deny", GATE_REASON, "gate-file", name
     if tool == "Bash" and (name := bash_gate_file(str(tool_input.get("command", "")))):
         return "deny", GATE_REASON, "gate-file", name
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") and (name := config_file(path)):

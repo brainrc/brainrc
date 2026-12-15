@@ -1,8 +1,7 @@
 ---
 bump: patch
 ---
-- Pins Gatework v0.9.4. Gatework 0.9.2 records an approved gate's shell steps with
-  `brainrc gate approve`, so the guard asks once for them; 0.9.3 declares `requires_api = "^1"`; 0.9.4
-  adds `brainrc-correct`, which turns a correction into a check, a rule line or a skill edit,
-  proposed as a draft for approval (#432).
-- `docs/gatework.md` says what `brainrc-correct` does, crediting Cursor's pstack (MIT) (#432).
+- `validate` warns about a rule over 400 tokens or a skill over 5,000, a domain skill missing one of
+  its four headings (Validate, Conventions, Review checklist, Never without approval), and an agent
+  whose `tools` grants a write or shell tool its text never uses. The caps and lists live in
+  `brainrc/lints.py` (#426).

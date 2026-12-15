@@ -9,13 +9,15 @@ read, counts as no objection, as a broken Claude Code hook does.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))  # the guards beside this file, imported in objection()
 OUTWARD, SECRETS = "guard_outward.py", "guard_secrets.py"
 
 
@@ -26,22 +28,19 @@ def harness() -> str:
 
 
 def objection(guard: str, tool: str, tool_input: dict, cwd: str | None) -> tuple[str, str] | None:
-    """(decision, reason) when the guard asks, denies or allows, else None."""
+    """(decision, reason) when the guard asks, denies or allows, else None. The guard runs in this
+    process (#430): starting a Python for each guard was most of a call's time."""
     payload = {"tool_name": tool, "tool_input": tool_input}
     if cwd:
         payload["cwd"] = cwd
+    os.environ["BRAINRC_GUARD_HARNESS"] = harness()  # the guard's decision log names the tool
     try:
-        run = subprocess.run([sys.executable, str(HERE / guard)], input=json.dumps(payload),
-                             capture_output=True, text=True, timeout=5,
-                             env={**os.environ, "BRAINRC_GUARD_HARNESS": harness()})
-        decision = json.loads(run.stdout).get("hookSpecificOutput", {}) if run.stdout.strip() else {}
-    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        found = importlib.import_module(guard.removesuffix(".py")).evaluate(payload)
+        decision, reason = found if found else (None, None)
+    except (Exception, SystemExit):  # a guard that can't run is no objection, as a broken hook is
         return None
-    if run.returncode != 0 or not isinstance(decision, dict):
-        return None
-    if decision.get("permissionDecision") in ("ask", "deny", "allow"):
-        return decision["permissionDecision"], str(decision.get("permissionDecisionReason")
-                                                    or "brainrc's guard objected.")
+    if decision in ("ask", "deny", "allow"):
+        return decision, str(reason or "brainrc's guard objected.")
     return None
 
 

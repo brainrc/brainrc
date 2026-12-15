@@ -1501,17 +1501,15 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path,
     return None
 
 
-def main() -> int:
-    try:
-        payload = json.load(sys.stdin)
-    except json.JSONDecodeError:
-        return 0  # malformed payload: defer to the harness's normal permission flow
+def evaluate(payload: object) -> tuple[str, str] | None:
+    """(decision, reason) for a PreToolUse payload, logged, or None for no opinion. guard_bridge
+    calls this in its own process for the other harnesses (#430)."""
     if not isinstance(payload, dict):
-        return 0
+        return None
     tool_name = str(payload.get("tool_name", ""))
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     if tool_name != "Bash" and not tool_name.startswith("mcp__"):
-        return 0
+        return None
     conf = guard_common.settings()
     cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
     if tool_name == "Bash":
@@ -1519,10 +1517,19 @@ def main() -> int:
     else:
         result = assess_mcp(tool_name, conf, cwd, tool_input)
     if result is None:
-        return 0
+        return None
     decision, rule, words, message = result
     guard_common.log(decision, rule, words, cwd, conf["log"])
-    return _decide(decision, message)
+    return decision, message
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+    except json.JSONDecodeError:
+        return 0  # malformed payload: defer to the harness's normal permission flow
+    found = evaluate(payload)
+    return _decide(*found) if found else 0
 
 
 def _decide(decision: str, reason: str) -> int:

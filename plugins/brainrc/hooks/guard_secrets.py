@@ -281,23 +281,32 @@ def decide(tool: str, tool_input: dict) -> tuple[str, str, str, str] | None:
     return None
 
 
+def evaluate(payload: object) -> tuple[str, str] | None:
+    """(decision, reason) for a PreToolUse payload, logged, or None for no opinion. guard_bridge
+    calls this in its own process for the other harnesses (#430)."""
+    if not isinstance(payload, dict):
+        return None
+    result = decide(str(payload.get("tool_name", "")), payload.get("tool_input", {}) or {})
+    if not result:
+        return None
+    decision, reason, rule, words = result
+    cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
+    guard_common.log(decision, rule, words, cwd, guard_common.settings()["log"])
+    return decision, f"brainrc guard: {reason}."
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
     except json.JSONDecodeError:
         return 0
-    if not isinstance(payload, dict):
-        return 0
-    result = decide(str(payload.get("tool_name", "")), payload.get("tool_input", {}) or {})
-    if result:
-        decision, reason, rule, words = result
-        cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
-        guard_common.log(decision, rule, words, cwd, guard_common.settings()["log"])
+    found = evaluate(payload)
+    if found:
         json.dump({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "permissionDecision": decision,
-                "permissionDecisionReason": f"brainrc guard: {reason}.",
+                "permissionDecision": found[0],
+                "permissionDecisionReason": found[1],
             }
         }, sys.stdout)
     return 0

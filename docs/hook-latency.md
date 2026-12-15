@@ -57,3 +57,24 @@ Go evaluator still pays for starting Python, which is most of the time measured 
 cheap Cursor fix (its guards in one process) is worth doing either way.
 
 No Go work has started; it waits for the owner's go-ahead.
+
+## Cursor in one process (#430)
+
+Cursor's `guard.py`, like every other harness's adapter, now runs core's guards in its own process
+(`guard_bridge.objection` imports each guard and calls its `evaluate`) instead of starting a Python
+for each one, so a shell command starts one interpreter, not three. Decisions are unchanged: the
+shared guard cases and every rule's samples pass in each harness.
+
+Measured with `scripts/hook_latency.py --runs 40` on one Linux container, before and after (median /
+p95 ms; that container's empty `python3 -c pass` took 18 / 22, more than twice GitHub's runner):
+
+| Call | Before | After |
+| --- | --- | --- |
+| Cursor, shell command | 165.0 / 182.2 | 76.4 / 90.5 |
+| Cursor, file read | 78.2 / 93.7 | 40.2 / 50.8 |
+
+Cursor now costs what Claude Code's two hooks cost. On GitHub's Linux runner that puts it under
+50 ms; on macOS, starting Python alone took up to 79 ms at p95 in the runs above, so a Cursor call
+there is over the bar whenever the runner is, like Claude Code's. The `hook-latency` workflow on this
+change's pull request gives the runner numbers. A guard in the same process has no 5-second timeout
+of its own any more; the harness's own limit on a hook applies, where it has one.

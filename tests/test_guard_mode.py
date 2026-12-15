@@ -152,7 +152,8 @@ class GuardConfigTest(unittest.TestCase):
                   ("Bash", {"command": f"python3 - <<'EOF'\nopen('{home}/guard.local.toml', 'w')\nEOF"}),
                   # #451: a glob that could expand to a config file
                   ("Bash", {"command": "sed -i s/strict/trusted/ $BRAINRC_HOME/guard-rules.js*"}),
-                  ("Bash", {"command": f"rm {home}/guard*"}), ("Bash", {"command": f"cp /tmp/x {home}/guard.local.t?ml"})]
+                  ("Bash", {"command": f"rm {home}/guard*"}), ("Bash", {"command": f"cp /tmp/x {home}/guard.local.t?ml"}),
+                  ("Bash", {"command": "rm ~/.config/*/guard*"})]
         for tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call("guard_secrets.py", tool, tool_input), "deny")
@@ -161,6 +162,10 @@ class GuardConfigTest(unittest.TestCase):
                                  ("Bash", {"command": f"jq .mode {home}/guard-rules.json"}),
                                  ("Bash", {"command": f"cat {home}/guard-rules.js*"}),
                                  ("Bash", {"command": "sed -i s/a/b/ docs/*.md"}),
+                                 # #451 review: a glob outside the settings home reaches no config file
+                                 ("Bash", {"command": "sed -i s/a/b/ overrides/claude/hooks/guard*"}),
+                                 ("Bash", {"command": "rm -f tests/guard*"}),
+                                 ("Bash", {"command": "git add overrides/claude/hooks/guard*"}),
                                  ("Write", {"file_path": "docs/guard-rules.md", "content": "x"}),
                                  ("Bash", {"command": 'git commit -m "Document guard.local.toml"'}),
                                  ("Bash", {"command": "git commit -F - <<'EOF'\nSet mode in guard.local.toml\nEOF"}),

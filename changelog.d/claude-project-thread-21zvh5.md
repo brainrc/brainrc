@@ -6,4 +6,5 @@ bump: patch
   `importlib.import_module('brainrc.' + 'gate')`), a program run from a variable (`$b gate approve`)
   and `xargs brainrc` with its words from the input (#451).
 - The secrets guard refuses a command that writes the guard's settings through a glob
-  (`sed -i … $BRAINRC_HOME/guard-rules.js*`), as it already did for the gate files (#451).
+  (`sed -i … $BRAINRC_HOME/guard-rules.js*`), as it already did for the gate files (#451). Only a
+  glob that can reach the settings folder counts, so `rm -f tests/guard*` still runs.

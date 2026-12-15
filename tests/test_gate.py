@@ -232,6 +232,34 @@ class GateKeyTest(unittest.TestCase):
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(self.call(tool, tool_input))
 
+    def test_relative_paths_are_read_from_the_calls_cwd(self):
+        # #455: the hook starts wherever the harness runs it, so `.` means the payload's cwd.
+        user = self.home / "user"
+        home = user / ".config" / "brainrc"
+        project = user / "src" / "app"
+        for folder in (home, project):
+            folder.mkdir(parents=True)
+        old = os.environ.get("BRAINRC_HOME")
+        os.environ["BRAINRC_HOME"] = str(home)
+        self.addCleanup(lambda: os.environ.pop("BRAINRC_HOME") if old is None else os.environ.update(BRAINRC_HOME=old))
+
+        def call(tool: str, tool_input: dict, cwd: Path, started: Path) -> str | None:
+            here = os.getcwd()
+            os.chdir(started)
+            try:
+                return testing.run_hook(HOOKS / "guard_secrets.py",
+                                        {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)})
+            finally:
+                os.chdir(here)
+
+        walks = [("Bash", {"command": "grep -r . ."}), ("Bash", {"command": "cat */gat*"}),
+                 ("Bash", {"command": "tar czf - ."}), ("Grep", {"pattern": "."})]
+        for tool, tool_input in walks:
+            with self.subTest(tool=tool, input=tool_input, cwd="above the settings home"):
+                self.assertEqual(call(tool, tool_input, user / ".config", project), "deny")
+            with self.subTest(tool=tool, input=tool_input, cwd="the project, hook started at the root"):
+                self.assertIsNone(call(tool, tool_input, project, Path(Path.cwd().anchor)))
+
     def test_bare_windows_paths_keep_their_backslashes(self):
         for command in [r"cat C:\Users\a\gate.key", r"type C:\b\gate-used.json", r"copy C:\b\gate.* D:\k"]:
             with self.subTest(command=command):

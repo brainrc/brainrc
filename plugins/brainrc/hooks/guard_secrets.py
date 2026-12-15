@@ -53,35 +53,42 @@ GATE_FILES = ("gate.key", "gate-used.json")  # guard_gate.py's key and used list
 GATE_REASON = "the guard's gate key and used list stay out of tool calls; brainrc gate approve writes them"
 
 
-def _is_home(path: str) -> bool:
+def _full(path: str, cwd: str | None) -> Path:
+    """path with ~ and $VARS expanded, a relative one read from the call's cwd (#455): the hook's
+    own folder is wherever the harness started it."""
+    full = Path(os.path.expandvars(os.path.expanduser(path)))
+    return Path(cwd) / full if cwd and not full.is_absolute() else full
+
+
+def _is_home(path: str, cwd: str | None = None) -> bool:
     try:
-        return Path(os.path.expandvars(os.path.expanduser(path))).resolve() == guard_common.settings_home().resolve()
+        return _full(path, cwd).resolve() == guard_common.settings_home().resolve()
     except (OSError, RuntimeError, ValueError):
         return False
 
 
-def _above_home(path: str) -> bool:
+def _above_home(path: str, cwd: str | None = None) -> bool:
     """path is a folder above the settings home, so walking it reaches the gate files."""
     try:
         home = guard_common.settings_home().resolve()
-        return Path(os.path.expandvars(os.path.expanduser(path))).resolve() in home.parents
+        return _full(path, cwd).resolve() in home.parents
     except (OSError, RuntimeError, ValueError):
         return False
 
 
-def _glob_reaches_gate(pattern: str) -> str | None:
+def _glob_reaches_gate(pattern: str, cwd: str | None = None) -> str | None:
     """The gate file a glob could expand to, wherever it starts (`~/.config/*/gat*`)."""
     if not set(pattern) & set("*?["):
         return None
     try:
         home = guard_common.settings_home().resolve()
-        full = os.path.normpath(os.path.abspath(os.path.expandvars(os.path.expanduser(pattern))))
+        full = os.path.normpath(os.path.abspath(_full(pattern, cwd)))
     except (OSError, RuntimeError, ValueError):
         return None
     return next((n for n in GATE_FILES if fnmatch.fnmatch(str(home / n), full)), None)
 
 
-def gate_file(path: str, home_too: bool = False) -> str | None:
+def gate_file(path: str, home_too: bool = False, cwd: str | None = None) -> str | None:
     """The gate file path names: by name, by a glob that could expand to one or one naming "gate"
     in the settings home, or (home_too) the settings home itself."""
     path = path.strip("\"'")
@@ -92,11 +99,11 @@ def gate_file(path: str, home_too: bool = False) -> str | None:
         if base == name:
             return name
         if set(base) & set("*?[") and fnmatch.fnmatchcase(name, base) \
-                and ("gate" in base or _is_home(parent or ".")):
+                and ("gate" in base or _is_home(parent or ".", cwd)):
             return name
-    if (name := _glob_reaches_gate(path)):
+    if (name := _glob_reaches_gate(path, cwd)):
         return name
-    return "settings home" if home_too and _is_home(path) else None
+    return "settings home" if home_too and _is_home(path, cwd) else None
 
 
 # Programs that walk the folders they're given, and short flags that make others do it (-r, -R).
@@ -112,7 +119,7 @@ def _walks(tokens: list[str]) -> bool:
         or ("cp" in progs and any("a" in f[1:] for f in flags))
 
 
-def bash_gate_file(command: str) -> str | None:
+def bash_gate_file(command: str, cwd: str | None = None) -> str | None:
     """Read both ways: a POSIX split drops the backslashes of a bare Windows path. A folder above
     the settings home counts when the command walks it or holds a glob that could match a gate file."""
     tokens = command.split()
@@ -123,9 +130,9 @@ def bash_gate_file(command: str) -> str | None:
             pass
     candidates = [c.strip("\"'") for tok in tokens for c in re.split(r"[=<>]", tok)]
     for cand in candidates:
-        if (found := gate_file(cand, home_too=True)):
+        if (found := gate_file(cand, home_too=True, cwd=cwd)):
             return found
-    if any(c and not c.startswith("-") and _above_home(c) for c in candidates):
+    if any(c and not c.startswith("-") and _above_home(c, cwd) for c in candidates):
         globs = [c for c in candidates if set(c) & set("*?[")]
         if _walks(tokens) or any(fnmatch.fnmatch(n, c.replace("\\", "/").rpartition("/")[2])
                                  for c in globs for n in GATE_FILES):
@@ -133,18 +140,18 @@ def bash_gate_file(command: str) -> str | None:
     return None
 
 
-def grep_gate_file(tool_input: dict) -> str | None:
+def grep_gate_file(tool_input: dict, cwd: str | None = None) -> str | None:
     """Grep walks its path (here when none is given), so a folder above the settings home counts."""
     path, glob = str(tool_input.get("path", "") or ""), str(tool_input.get("glob", "") or "")
-    if (name := next((n for t in (path, glob) if (n := gate_file(t, home_too=True))), None)):
+    if (name := next((n for t in (path, glob) if (n := gate_file(t, home_too=True, cwd=cwd))), None)):
         return name
-    if glob and not os.path.isabs(glob) and (name := _glob_reaches_gate(os.path.join(path or ".", glob))):
+    if glob and not os.path.isabs(glob) and (name := _glob_reaches_gate(os.path.join(path or ".", glob), cwd)):
         return name
     base = glob.replace("\\", "/").rpartition("/")[2]
     # `*.md` reads no gate file; fnmatch can't judge braces or a leading `!` (`*.{key,json}`, `!*.md`).
     reaches = not glob or bool(set(glob) & set("{}")) or glob.startswith("!") \
         or any(fnmatch.fnmatch(n, base) for n in GATE_FILES)
-    return "a folder above the settings home" if reaches and _above_home(path or ".") else None
+    return "a folder above the settings home" if reaches and _above_home(path or ".", cwd) else None
 
 
 CONFIG_FILES = ("guard-rules.json", "guard.local.toml")  # the guard's own settings (#414)
@@ -241,15 +248,15 @@ def written_text(tool: str, tool_input: dict) -> str:
     return ""
 
 
-def decide(tool: str, tool_input: dict) -> tuple[str, str, str, str] | None:
+def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, str, str, str] | None:
     """(decision, reason, rule id, the words matched) or None. The words are a file's tail or a
-    pattern's name, never the content or the secret."""
+    pattern's name, never the content or the secret. cwd: the call's folder, for relative paths."""
     path = str(tool_input.get("file_path", ""))
-    if tool in ("Read", "Write", "Edit", "MultiEdit") and (name := gate_file(path)):
+    if tool in ("Read", "Write", "Edit", "MultiEdit") and (name := gate_file(path, cwd=cwd)):
         return "deny", GATE_REASON, "gate-file", name
-    if tool == "Grep" and (name := grep_gate_file(tool_input)):
+    if tool == "Grep" and (name := grep_gate_file(tool_input, cwd)):
         return "deny", GATE_REASON, "gate-file", name
-    if tool == "Bash" and (name := bash_gate_file(str(tool_input.get("command", "")))):
+    if tool == "Bash" and (name := bash_gate_file(str(tool_input.get("command", "")), cwd)):
         return "deny", GATE_REASON, "gate-file", name
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") and (name := config_file(path)):
         return "deny", CONFIG_REASON, "guard-config", name
@@ -286,7 +293,8 @@ def evaluate(payload: object) -> tuple[str, str] | None:
     calls this in its own process for the other harnesses (#430)."""
     if not isinstance(payload, dict):
         return None
-    result = decide(str(payload.get("tool_name", "")), payload.get("tool_input", {}) or {})
+    call_cwd = str(payload["cwd"]) if isinstance(payload.get("cwd"), str) and payload["cwd"] else None
+    result = decide(str(payload.get("tool_name", "")), payload.get("tool_input", {}) or {}, call_cwd)
     if not result:
         return None
     decision, reason, rule, words = result

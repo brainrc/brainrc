@@ -398,8 +398,9 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         names = ", ".join(f"{n} ({tilde(home)})" for n, home in missing.items())
         print(f"Skipped, not installed: {names}. To manage one anyway, set `enabled = true` "
               "for it in harnesses.local.toml.")
-    if not apply and (now := guard.current_mode())[0] != guard.DEFAULT_MODE:
-        print(f"Guard mode: {now[0]} ({now[1]}).")  # the default isn't news
+    if not apply:
+        now = guard.current_mode()
+        print(f"Guard mode: {now[0]} ({now[1]}).")  # "balanced (the default)" too (#454)
     if not changes and not conflicts:
         print("Everything in sync.")
     elif not apply and changes:

@@ -199,7 +199,7 @@ No mode loosens a hard stop or a deny. Switch with
 [`brainrc guard mode`](commands.md#brainrc-guard-mode), which takes effect at once (no `apply`);
 the guard always asks before that command runs, and tool calls can't write `guard.local.toml` or
 `guard-rules.json` (`guard_secrets.py` denies it), so the agent can't switch modes for itself.
-`brainrc status` prints the mode when it isn't balanced.
+`brainrc status` prints the mode and where it comes from, `balanced (the default)` included.
 
 ### Gate approvals
 

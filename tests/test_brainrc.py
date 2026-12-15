@@ -502,7 +502,7 @@ class SyncFakeHomeTest(TempRepoCase):
         quiet(brainrc.cmd_sync, True)
         code, out = quiet(brainrc.cmd_sync, False)
         self.assertEqual((code, out.strip().splitlines()[-1]), (0, "Everything in sync."))
-        self.assertNotIn("Guard mode", out)
+        self.assertIn("Guard mode: balanced (the default).", out)  # #454: the default is shown too
         guard.rules_file().parent.mkdir(parents=True, exist_ok=True)
         guard.rules_file().write_text('{"version": 1, "mode": "strict", "rules": []}')
         self.assertIn("Guard mode: strict", quiet(brainrc.cmd_sync, False)[1])

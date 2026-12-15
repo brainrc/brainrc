@@ -140,16 +140,52 @@ jobs:
           NO_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: python3 scripts/ci_tripwires.py
 
-  # Keeps the required check name `validate`: it passes only when every cell, Windows included, passed.
+  # What AGENTS.md asks of every PR (#424, #428): no hand edits to VERSION, CHANGELOG.md or dist/,
+  # exactly one changelog.d fragment (none with the `no-changelog` label), and a reason on every
+  # skip, noqa, type: ignore or pragma: no cover the PR adds. Labels are read when the job runs,
+  # so after adding `no-changelog`, re-run this job.
+  pr-files:
+    name: PR files
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release files, the changelog fragment and silenced checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          flag=""
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx no-changelog; then
+            flag="--no-changelog"
+          fi
+          python3 scripts/check_pr.py --base "$BASE" --head "$HEAD" $flag
+
+  # Keeps the required check name `validate`: it passes only when every cell, Windows included, the
+  # tripwire check and, on a PR, the PR files check passed.
   validate-gate:
     name: validate
-    needs: [validate, tripwires]
+    needs: [validate, tripwires, pr-files]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every blocking cell and the tripwire check passed
+      - name: Fail unless every blocking cell, the tripwire check and the PR files check passed
         env:
           RESULT: ${{ needs.validate.result }}
           TRIPWIRES: ${{ needs.tripwires.result }}
-        run: test "$RESULT" = success && test "$TRIPWIRES" = success
+          PR_FILES: ${{ needs.pr-files.result }}
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+        run: |
+          test "$RESULT" = success
+          test "$TRIPWIRES" = success
+          if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi

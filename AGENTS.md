@@ -3,6 +3,7 @@
 Treat this repo as **public**: it is the source of truth for the owner's AI harness config,
 and anything committed here can be read by anyone.
 These rules apply to human contributors too. Setup and PR workflow: [CONTRIBUTING.md](CONTRIBUTING.md).
+[docs/enforcement.md](docs/enforcement.md) names the check behind each rule; a new rule needs a row there.
 
 - Never add secrets, tokens, personal emails, internal hostnames, or absolute
   paths like `/Users/<name>`. Use `~` and environment variable *names*.
@@ -34,5 +35,7 @@ These rules apply to human contributors too. Setup and PR workflow: [CONTRIBUTIN
 - After changes, run `python3 scripts/brainrc.py validate` and `python3 -m unittest discover -s tests`.
 - Every PR adds one fragment, `changelog.d/<branch>.md` (`bump:` + bullets, see its README).
   Don't edit `VERSION` or `CHANGELOG.md`: the release workflow folds fragments in and tags on merge.
+  CI's PR files check (`scripts/check_pr.py`) fails otherwise; label a docs-only PR `no-changelog`.
+  Any skip, `noqa`, `type: ignore` or `pragma: no cover` you add says why on the same line.
 - Don't edit `dist/`, `.claude-plugin/`, `.cursor-plugin/`, `plugins/`, or the root `plugin.json` and
   `package.json`; they're generated (`python3 scripts/brainrc.py plugin`).

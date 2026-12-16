@@ -12,6 +12,8 @@ files and context.
   (a search with no path walks the call's folder, and `cd`/`pushd` move it) → deny, so the agent can't sign its own approval.
 - Writing guard-rules.json or guard.local.toml, with an edit tool or a Bash command that names one
   and isn't a plain read (#414) → deny, so the agent can't loosen its own guard.
+- Writing a file git runs (`.git/hooks/*`, core.hooksPath, `.git/config`) or setting a `git config`
+  key that names a program (#473) → ask, since the next git command would run it.
 Matched secret values are never echoed back; only the pattern name is reported.
 """
 from __future__ import annotations
@@ -568,6 +570,92 @@ def bash_config_write(command: str, cwd: str | None = None) -> str | None:
     return None if progs and all(prog in READERS for prog in progs) else named
 
 
+GIT_RUNS_REASON = ("git runs this file (a hook, or config that names a program), so writing it can run "
+                   "commands later; check what it does")
+# `git config` keys that name a program or folder git runs from (#473).
+GIT_RUNS_KEYS = re.compile(r"^(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass)"
+                           r"|alias\..+|diff\..+\.(textconv|command)|filter\..+\.(clean|smudge|process)"
+                           r"|credential\.helper|sequence\.editor)$", re.I)
+
+
+def _hook_dirs(cwd: str | None) -> list[Path]:
+    """The folders git runs hooks from for the call's repository: its .git/hooks (a worktree's too)
+    and core.hooksPath, read relative to the top of the work tree."""
+    start = Path(cwd) if cwd else Path.cwd()
+    gdir = guard_common.git_dir(start)
+    if gdir is None:
+        return []
+    gdir = gdir if gdir.is_absolute() else start / gdir
+    dirs = [gdir / "hooks", guard_common.common_dir(gdir) / "hooks"]
+    top = next((d for d in (start, *start.parents) if (d / ".git").exists()), start)
+    for value in guard_common.config_values(gdir).get(("core", ""), {}).get("hookspath", []):
+        hp = Path(os.path.expanduser(value))
+        dirs.append(hp if hp.is_absolute() else top / hp)
+    return dirs
+
+
+def git_runs_file(path: str, cwd: str | None = None) -> str | None:
+    """`.git/hooks/<name>`, a file in core.hooksPath, or a repository's .git/config, which git
+    reads programs from (#473). The words for the log: the path's last two parts."""
+    clean = path.strip("\"'").replace("\\", "/")
+    if not clean:
+        return None
+    parts = PurePath(clean).parts
+    for i in range(len(parts) - 1):
+        if parts[i] == ".git" and (parts[i + 1] == "hooks" or (parts[i + 1] in ("config", "config.worktree")
+                                                               and i + 2 == len(parts))):
+            return "/".join(parts[i:i + 3])
+    try:
+        full = Path(os.path.normpath(os.path.abspath(_full(clean, cwd))))
+        for d in _hook_dirs(cwd):
+            d = Path(os.path.normpath(os.path.abspath(d)))
+            if full == d or d in full.parents:
+                return "core.hooksPath/" + full.name
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
+    """A command that may write a file git runs: it names one and redirects output or runs anything
+    but a plain reader (`cp x .git/hooks/pre-commit`, `tee`, `git log --output=.git/hooks/x`), or
+    sets a `git config` key that names a program (`git config core.hooksPath ../h`)."""
+    try:
+        words = shlex.split(command.split("<<", 1)[0])
+    except ValueError:
+        words = command.split()
+    for i, w in enumerate(words):
+        if _name(w) == "git" and "config" in words[i + 1:i + 6]:
+            rest = words[words.index("config", i + 1) + 1:]
+            keys = [r for r in rest if not r.startswith("-")]
+            if keys and GIT_RUNS_KEYS.match(keys[0]) and len(keys) > 1 \
+                    and not any(r in ("--get", "--get-all", "--list", "-l", "--unset", "--unset-all") for r in rest):
+                return "git config " + keys[0].lower()
+    named = next((n for w in words for c in re.split(r"[=<>]", w) if c and (n := git_runs_file(c, cwd))), None)
+    if named is None:
+        return None
+    return named if _writes(command) else None
+
+
+def _name(word: str) -> str:
+    return PurePath(word.replace("\\", "/")).name
+
+
+def _writes(command: str) -> bool:
+    """The command redirects output, or some program in it isn't a plain reader."""
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        tokens = command.split()
+    if any(set(tok) & set(">") for tok in tokens):
+        return True
+    starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in SEP]
+    progs = [_name(tokens[i]) for i in starts if i < len(tokens) and tokens[i] not in SEP]
+    return not (progs and all(prog in READERS for prog in progs))
+
+
 def is_env_file(path: str) -> bool:
     name = PurePath(path).name
     return (name == ".env" or name.startswith(".env.")) and not name.endswith(ENV_OK_SUFFIXES)
@@ -635,6 +723,10 @@ def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, st
         return "deny", CONFIG_REASON, "guard-config", name
     if tool == "Bash" and (name := bash_gate_unsure(str(tool_input.get("command", "")), cwd)):
         return "ask", UNSURE_REASON, "gate-file-unsure", name
+    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") and (name := git_runs_file(path, cwd)):
+        return "ask", GIT_RUNS_REASON, "git-runs-write", name
+    if tool == "Bash" and (name := bash_git_runs_write(str(tool_input.get("command", "")), cwd)):
+        return "ask", GIT_RUNS_REASON, "git-runs-write", name
     if tool == "Read":
         if is_secret_file(path):
             return "ask", "reading a secret file may expose credentials", "secret-file-read", secret_tail(path) or ""

@@ -47,6 +47,10 @@ as a real run.
   `.netrc`, `.aws/credentials`, `.docker/config.json`, `.kube/config`, `.pgpass`, `.npmrc`, `.pypirc`
 - ask before reading or grepping them, including Bash commands that name one (`cat .env`,
   `--env-file=.env`)
+- ask before writing a file git runs: a hook in `.git/hooks/` or `core.hooksPath`, or `.git/config`,
+  with an edit tool or a Bash command that names one and isn't a plain read (`cp x .git/hooks/pre-commit`,
+  `git log --output=.git/hooks/pre-commit`), and before `git config` sets a key that names a program
+  (`core.hooksPath`, `core.fsmonitor`, `alias.*`, a filter or diff driver)
 
 **`check_mcp_pins.py`** (SessionStart, on startup and resume) → warns when an MCP server's tools changed
 after you approved them, the "rug pull" case. `brainrc pin-mcp` starts each stdio server brainrc

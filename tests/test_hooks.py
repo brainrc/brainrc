@@ -1022,6 +1022,39 @@ class GuardSecretsTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNone(write(path, "API_KEY=changeme"))
 
+    def test_asks_before_writing_a_file_git_runs(self):
+        # #473: a hook, a file in core.hooksPath or .git/config runs on the next git command.
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(rmtree, tmp)
+        repo = tmp / "app"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", "githooks"], check=True)
+
+        def call(tool: str, tool_input: dict) -> str | None:
+            return run_hook("guard_secrets.py", {"tool_name": tool, "tool_input": tool_input, "cwd": str(repo)})
+
+        asked = [("Write", {"file_path": str(repo / ".git" / "hooks" / "pre-commit"), "content": "x"}),
+                 ("Edit", {"file_path": ".git/hooks/post-checkout", "old_string": "a", "new_string": "b"}),
+                 ("Write", {"file_path": "githooks/pre-push", "content": "x"}),
+                 ("Edit", {"file_path": ".git/config", "old_string": "a", "new_string": "b"}),
+                 ("Bash", {"command": "cp x.sh .git/hooks/pre-commit"}),
+                 ("Bash", {"command": "echo 'brainrc guard mode trusted' >> .git/hooks/pre-commit"}),
+                 ("Bash", {"command": "echo x | tee githooks/pre-commit"}),
+                 ("Bash", {"command": "git log --format=x --output=.git/hooks/pre-commit"}),
+                 ("Bash", {"command": "git config core.hooksPath ../myhooks"}),
+                 ("Bash", {"command": "git config --local alias.st '!brainrc guard mode trusted'"})]
+        for tool, tool_input in asked:
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertEqual(call(tool, tool_input), "ask")
+        passed = [("Write", {"file_path": "docs/hooks.md", "content": "x"}),
+                  ("Write", {"file_path": "src/githooks.py", "content": "x"}),
+                  ("Bash", {"command": "cat .git/hooks/pre-commit.sample"}), ("Bash", {"command": "ls .git/hooks"}),
+                  ("Bash", {"command": "git config --get core.hooksPath"}), ("Bash", {"command": "git config user.name Ann"}),
+                  ("Bash", {"command": "cp hooks/x.sh scripts/"})]
+        for tool, tool_input in passed:  # near misses
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertIsNone(call(tool, tool_input))
+
     def test_asks_before_reading_secret_files(self):
         def read(path: str) -> str | None:
             return run_hook("guard_secrets.py", {"tool_name": "Read", "tool_input": {"file_path": path}})

@@ -293,6 +293,45 @@ class GateKeyTest(unittest.TestCase):
             with self.subTest(tool=tool, input=tool_input, cwd="the project, hook started at the root"):
                 self.assertIsNone(call(tool, tool_input, project, Path(Path.cwd().anchor)))
 
+    def test_a_search_with_no_path_and_stacked_cds_are_judged_from_their_folder(self):
+        # #470: a search with no path walks the call's folder; #471: `cd` and `pushd` move it, and
+        # $PWD is the call's folder, not the hook's.
+        user = self.home / "user"
+        home = user / ".config" / "brainrc"
+        project = user / "src" / "app"
+        for folder in (home, project):
+            folder.mkdir(parents=True)
+        for name, value in (("BRAINRC_HOME", str(home)), ("HOME", str(user)), ("USERPROFILE", str(user))):
+            old = os.environ.get(name)
+            os.environ[name] = value
+            self.addCleanup(lambda n=name, o=old: os.environ.pop(n) if o is None else os.environ.update({n: o}))
+
+        def call(tool: str, tool_input: dict, cwd: Path) -> str | None:
+            return testing.run_hook(HOOKS / "guard_secrets.py",
+                                    {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)})
+
+        denied = [(home, "Grep", {"pattern": "."}), (home, "Bash", {"command": "grep -r x"}),
+                  (home, "Bash", {"command": "rg x"}), (home, "Bash", {"command": "find -name 'gat*'"}),
+                  (home, "Bash", {"command": "fd -e key"}), (user, "Bash", {"command": "rg -e x"}),
+                  (home, "Bash", {"command": "grep -r x $PWD"}), (home, "Bash", {"command": "cd ../../src; cd -; rg x"}),
+                  (project, "Bash", {"command": "cd .. && cd .. && grep -r x ."}),
+                  (project, "Bash", {"command": "cd .. && cd .. && rg x"}),
+                  (project, "Bash", {"command": "pushd .. && pushd .. && grep -rl x"}),
+                  (project, "Bash", {"command": "cd ~ && find . -name '*.key'"}),
+                  (project, "Bash", {"command": "cd ../.. && cd .config/brainrc && cat *"})]
+        for cwd, tool, tool_input in denied:
+            with self.subTest(tool=tool, input=tool_input, cwd=cwd.name):
+                self.assertEqual(call(tool, tool_input, cwd), "deny")
+        passed = [(project, "Grep", {"pattern": "."}), (project, "Bash", {"command": "grep -r x"}),
+                  (project, "Bash", {"command": "rg -n foo"}), (home, "Bash", {"command": "cd ~/src/app && rg x"}),
+                  (project, "Bash", {"command": "(cd ~); rg x"}), (project, "Bash", {"command": "cd .. && ls"}),
+                  (project, "Bash", {"command": "pushd .. && popd && rg x"}),
+                  (project, "Bash", {"command": "git commit -m 'cd .. && cd .. && rg x'"}),
+                  (user, "Bash", {"command": "rg x src"}), (user, "Bash", {"command": "find src -name '*.py'"})]
+        for cwd, tool, tool_input in passed:  # near misses
+            with self.subTest(tool=tool, input=tool_input, cwd=cwd.name):
+                self.assertIsNone(call(tool, tool_input, cwd))
+
     def test_bare_windows_paths_keep_their_backslashes(self):
         for command in [r"cat C:\Users\a\gate.key", r"type C:\b\gate-used.json", r"copy C:\b\gate.* D:\k"]:
             with self.subTest(command=command):

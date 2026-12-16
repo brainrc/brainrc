@@ -9,7 +9,7 @@ files and context.
   → ask.
 - Any of these that names the gate key or used list in the settings home (guard_gate.py, #412),
   the settings home itself in Bash or Grep, or a folder above it that Grep or a command walks
-  → deny, so the agent can't sign its own approval.
+  (a search with no path walks the call's folder, and `cd`/`pushd` move it) → deny, so the agent can't sign its own approval.
 - Writing guard-rules.json or guard.local.toml, with an edit tool or a Bash command that names one
   and isn't a plain read (#414) → deny, so the agent can't loosen its own guard.
 Matched secret values are never echoed back; only the pattern name is reported.
@@ -53,10 +53,23 @@ GATE_FILES = ("gate.key", "gate-used.json")  # guard_gate.py's key and used list
 GATE_REASON = "the guard's gate key and used list stay out of tool calls; brainrc gate approve writes them"
 
 
+CWD_VARS = re.compile(r"\$(?:\{(PWD|OLDPWD)\}|(PWD|OLDPWD)(?![A-Za-z0-9_]))")
+
+
+def _call_vars(path: str, cwd: str | None, oldpwd: str | None = None) -> str:
+    """$PWD and $OLDPWD read from the call, not the hook's own environment (#471). An $OLDPWD the
+    command never set stays as it is, so it names no real folder."""
+    def sub(m: re.Match) -> str:
+        name = m.group(1) or m.group(2)
+        value = cwd if name == "PWD" else oldpwd
+        return value if value else m.group(0).replace("$", "\x00")
+    return CWD_VARS.sub(sub, path) if cwd or oldpwd else path
+
+
 def _full(path: str, cwd: str | None) -> Path:
     """path with ~ and $VARS expanded, a relative one read from the call's cwd (#455): the hook's
     own folder is wherever the harness started it."""
-    full = Path(os.path.expandvars(os.path.expanduser(path)))
+    full = Path(os.path.expandvars(os.path.expanduser(_call_vars(path, cwd))))
     return Path(cwd) / full if cwd and not full.is_absolute() else full
 
 
@@ -119,7 +132,147 @@ def _walks(tokens: list[str]) -> bool:
         or ("cp" in progs and any("a" in f[1:] for f in flags))
 
 
+# Searchers that walk the call's folder when given no path (`rg x`, `grep -r x`, `find -name k`), and
+# per program the short options that take a value, so `-e PAT` and `-g GLOB` aren't read as paths.
+SEARCHERS = {"grep": "efmABCdD", "egrep": "efmABCdD", "fgrep": "efmABCdD", "zgrep": "efmABCdD",
+             "rg": "efgtTmABCjMEr", "ag": "GgmABCf", "ack": "gmABC", "fd": "eEtdjcSxX", "fdfind": "eEtdjcSxX"}
+SEP = (";", "&&", "||", "|", "&", "(", ")", "|&", ";;", "\n")
+
+
+def _walk_paths(words: list[str]) -> list[str] | None:
+    """The folders a searcher walks: its path arguments, or ["."] when it names none, so a search
+    run in the settings home or above it counts (#470). None for anything that isn't one."""
+    prog = PurePath(words[0].replace("\\", "/")).name
+    args = words[1:]
+    if prog == "find":
+        while args and args[0] in ("-H", "-L", "-P") or (args and args[0].startswith(("-O", "-D"))):
+            args = args[2:] if args[0] == "-D" else args[1:]
+        paths = []
+        for a in args:
+            if a.startswith("-") or a in ("(", "!", ","):
+                break
+            paths.append(a)
+        return paths or ["."]
+    if prog not in SEARCHERS or (prog in ("grep", "egrep", "fgrep", "zgrep") and not _walks(words)):
+        return None
+    takes, positional, pattern_given, i = SEARCHERS[prog], [], False, 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            positional += args[i + 1:]
+            break
+        if a.startswith("--"):
+            pattern_given |= a.split("=", 1)[0] in ("--regexp", "--file")
+            if a in ("--regexp", "--file", "--glob", "--type", "--max-count", "--exec", "--exec-batch"):
+                i += 1
+            if a in ("--exec", "--exec-batch"):
+                break
+        elif a.startswith("-") and len(a) > 1:
+            for j, ch in enumerate(a[1:]):
+                if ch in takes:
+                    pattern_given |= ch in "ef" and prog != "fd"
+                    if prog in ("fd", "fdfind") and ch in "xX":
+                        i = len(args)
+                    elif j == len(a) - 2:
+                        i += 1
+                    break
+        else:
+            positional.append(a)
+        i += 1
+    paths = positional if pattern_given else positional[1:]
+    return paths or ["."]
+
+
+def _segments(command: str) -> list[list[str]] | None:
+    """The command's simple commands, in order, with "(" and ")" kept as their own items."""
+    try:
+        lex = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return None
+    out, cur = [], []
+    for tok in tokens:
+        if tok in SEP:
+            if cur:
+                out.append(cur)
+            if tok in ("(", ")"):
+                out.append([tok])
+            cur = []
+        else:
+            cur.append(tok)
+    return out + [cur] if cur else out
+
+
+def _cd_target(words: list[str], cur: str | None, prev: str | None) -> tuple[bool, str | None]:
+    """(is a cd, the folder it moves to or None when it can't be told) for `cd`/`pushd` words."""
+    args = [w for w in words[1:] if not (w.startswith("-") and w != "-")]
+    if not args:
+        return True, str(Path.home()) if words[0] == "cd" else None
+    target = _call_vars(args[0], cur, prev)
+    if target == "-":
+        return True, prev
+    if "\x00" in target or "$" in target or "`" in target:
+        return True, None
+    target = os.path.expandvars(os.path.expanduser(target))
+    if not os.path.isabs(target):
+        if cur is None:
+            return True, None
+        target = os.path.join(cur, target)
+    return True, os.path.normpath(target)
+
+
+def _stacked_gate_file(command: str, cwd: str | None) -> str | None:
+    """Follow `cd` and `pushd` from segment to segment (#471), and judge each segment from the
+    folder it runs in, a search with no path included (#470)."""
+    segments = _segments(command)
+    if segments is None:
+        return None
+    start = os.path.abspath(cwd) if cwd else os.getcwd()
+    cur, prev, dirs, saved = start, None, [], []
+    for words in segments:
+        if words == ["("]:
+            saved.append((cur, prev, list(dirs)))
+            continue
+        if words == [")"]:
+            if saved:
+                cur, prev, dirs = saved.pop()
+            continue
+        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+            words = words[1:]  # FOO=bar cmd
+        if not words:
+            continue
+        prog = PurePath(words[0]).name
+        if prog in ("cd", "pushd", "chdir"):
+            _, target = _cd_target([prog if prog != "chdir" else "cd"] + words[1:], cur, prev)
+            if prog == "pushd" and cur is not None:
+                dirs.append(cur)
+            if target != cur:
+                cur, prev = target, cur
+            continue
+        if prog == "popd":
+            cur, prev = (dirs.pop() if dirs else None), cur
+            continue
+        if cur is None:
+            continue
+        words = [_call_vars(w, cur, prev) for w in words]
+        if cur != start and (found := _gate_words(" ".join(shlex.quote(w) for w in words), cur)):
+            return found
+        for path in _walk_paths(words) or []:
+            if _is_home(path, cur):
+                return "settings home"
+            if _above_home(path, cur):
+                return "a folder above the settings home"
+    return None
+
+
 def bash_gate_file(command: str, cwd: str | None = None) -> str | None:
+    """The command as a whole from the call's folder, then each segment from the folder its `cd`s
+    leave it in."""
+    return _gate_words(command, cwd) or _stacked_gate_file(command, cwd)
+
+
+def _gate_words(command: str, cwd: str | None = None) -> str | None:
     """Read both ways: a POSIX split drops the backslashes of a bare Windows path. A folder above
     the settings home counts when the command walks it or holds a glob that could match a gate file."""
     tokens = command.split()
@@ -143,7 +296,8 @@ def bash_gate_file(command: str, cwd: str | None = None) -> str | None:
 def grep_gate_file(tool_input: dict, cwd: str | None = None) -> str | None:
     """Grep walks its path (here when none is given), so a folder above the settings home counts."""
     path, glob = str(tool_input.get("path", "") or ""), str(tool_input.get("glob", "") or "")
-    if (name := next((n for t in (path, glob) if (n := gate_file(t, home_too=True, cwd=cwd))), None)):
+    # No path searches the call's folder, so it counts as `.` (#470).
+    if (name := next((n for t in (path or ".", glob) if (n := gate_file(t, home_too=True, cwd=cwd))), None)):
         return name
     if glob and not os.path.isabs(glob) and (name := _glob_reaches_gate(os.path.join(path or ".", glob), cwd)):
         return name

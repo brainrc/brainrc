@@ -174,6 +174,9 @@ path = "tools/agent-pack"   # relative to the repo root
 `apply` writes it; nobody edits it. A second `apply` with no change to any source leaves it
 byte-identical.
 
+A [draft proposal](lockfile-standard.md) offers this format and the permission manifest as an
+open standard for any tool that installs agent configuration.
+
 ```toml
 # brainrc.lock: written by brainrc. Don't edit it by hand.
 version = 2

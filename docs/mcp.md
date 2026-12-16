@@ -75,5 +75,8 @@ prompt, a destructive or open-world write asks, and a write that says it is neit
 from the guard. A missing hint takes MCP's default (a write is destructive and open-world). A tool
 whose server gives no hints keeps the verb list in its name. A changed hint changes the pin: the
 session-start check names it ("changed the annotations of …") and `pin-mcp` asks again.
+`pin-mcp` marks each tool the guard will run with no prompt ("read-only: runs with no prompt"), by the
+guard's own check: a read-only tool whose name or a pack rule still asks, or any tool in strict mode,
+gets no mark. It asks before it adds hints to a pin that has none, from before it kept them or damaged.
 
 The full format is in [formats](formats.md#mcp-servers-mcpserverstoml).

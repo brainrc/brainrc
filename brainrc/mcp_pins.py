@@ -31,6 +31,17 @@ def client():
     return module
 
 
+def runs_unasked(server: str, tool: str, hints: dict) -> bool:
+    """Whether the guard would run this tool with these hints pinned and no prompt, by the guard's
+    own check: a read-only hint alone isn't enough when its name, a pack rule or strict mode asks (#453)."""
+    if hints.get("readOnlyHint") is not True:
+        return False
+    from .guard import _hook
+    hook = _hook()
+    found = hook.assess_mcp(f"mcp__{server}__{tool}", hook.guard_common.settings(), Path.cwd(), hints=hints)
+    return bool(found) and found[1] == "mcp-read-only"
+
+
 def pins_path() -> Path:
     return settings_home() / "mcp-pins.json"
 
@@ -153,9 +164,15 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
         old = pins.get(name) if isinstance(pins.get(name), dict) else {}
         was, was_marks = old.get("tools", {}), old.get("annotations")
         flipped = lambda n: isinstance(was_marks, dict) and was_marks.get(n, {}) != marks.get(n, {})  # noqa: E731
-        lines = [("+", n, "") for n in sorted(set(hashes) - set(was))]
-        lines += [("~", n, "  (annotations changed)" if flipped(n) else "  (definition changed)")
+        # The guard runs a pinned read-only tool with no prompt (#413), so say which ones (#453).
+        def ro(n: str) -> str:
+            return "  (read-only: runs with no prompt)" if runs_unasked(name, n, marks.get(n, {})) else ""
+        lines = [("+", n, ro(n)) for n in sorted(set(hashes) - set(was))]
+        lines += [("~", n, ("  (annotations changed)" if flipped(n) else "  (definition changed)") + ro(n))
                   for n in sorted(set(hashes) & set(was)) if hashes[n] != was[n]]
+        if old and not isinstance(was_marks, dict):  # no hints kept (before #413) or damaged: adding them is a change
+            lines += [("~", n, "  (annotations added)" + ro(n))
+                      for n in sorted(set(marks) & set(was)) if hashes[n] == was[n]]
         lines += [("-", n, "") for n in sorted(set(was) - set(hashes))]
         for sign, n, why in sorted(lines, key=lambda x: x[1]):
             print(f"{'PIN':9} {name:9} {sign} tool   {printable(n)}{why}")

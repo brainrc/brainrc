@@ -204,6 +204,24 @@
           "type": "string",
           "pattern": "^(\\*\\.)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*$"
         },
+        "samples": {
+          "description": "Commands (for match) or MCP tool names (for tool) the rule must match, as the guard sees them with no wrapper or shell; validate checks each (pack API 1.4).",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "near_misses": {
+          "description": "Commands or MCP tool names close to the rule that it must not match; validate checks each (pack API 1.4).",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "reason": {
           "description": "What the command does, shown when the guard stops it.",
           "type": "string",

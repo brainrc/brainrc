@@ -965,6 +965,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../enforcement/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rule checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../plugins/" class="md-nav__link">
         
   
@@ -2053,7 +2081,7 @@ verifier ─► doc-writer ─► ⛔ DELIVER ─► push · PR · ticket update
 </code></pre></div>
 <p>At each ⛔ gate the run stops and shows you what it wants approved. Answer with
 <code>/brainrc-gatework-approve</code>, or ask for changes. To try it on a toy repo first, use the
-<a href="https://github.com/brainrc/brainrc/blob/v0.8.54/examples/sandbox/README.md">sandbox</a>.</p>
+<a href="https://github.com/brainrc/brainrc/blob/v0.8.66/examples/sandbox/README.md">sandbox</a>.</p>
 <h2 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2177,6 +2205,11 @@ the PR:</p>
 <p>Nothing is pushed or posted without your yes at a <strong>Push gate</strong>, and after three review rounds the
 PR is handed back to you. It needs a ticket connector that can read PR status. Design and
 details: <a href="../post-deliver/">after delivery</a>.</p>
+<p>When you correct the agent, the <code>brainrc-correct</code> skill turns the lesson into the smallest lasting
+fix: a check that fails on the mistake when one fits, else a rule line or a skill edit. It proves
+the fix on the past case and shows it as a draft; nothing is written until you approve. A run's
+retro proposes one for any correction you made during the run. Adapted from Cursor's
+<a href="https://github.com/cursor/plugins">pstack</a> (MIT).</p>
 <h2 id="where-a-run-keeps-its-state">Where a run keeps its state<a class="headerlink" href="#where-a-run-keeps-its-state" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>specs/&lt;slug&gt;/</code> in your repo</strong>: the ticket, spec, plan, log, handoffs and <code>state.json</code>. Any

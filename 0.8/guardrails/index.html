@@ -16,7 +16,7 @@
         <link rel="prev" href="../mcp/">
       
       
-        <link rel="next" href="../plugins/">
+        <link rel="next" href="../enforcement/">
       
       
         
@@ -1125,6 +1125,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../enforcement/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rule checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../plugins/" class="md-nav__link">
         
   
@@ -2025,7 +2053,7 @@
 - AWS CLI writes (create/delete/put/update/terminate/invoke/…, <code>s3 cp|mv|rm|sync</code>) and secret reads
   (<code>secretsmanager get-secret-value</code>, <code>ssm get-parameter --with-decryption</code>)
 - migration tools and <code>psql</code> writes against <strong>non-local</strong> databases
-- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.54/examples/pack-homelab/README.md">homelab example pack</a>.
+- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.66/examples/pack-homelab/README.md">homelab example pack</a>.
 - <code>rm -rf</code> in any flag spelling</p>
 <p>A pack adds its own deny and ask rules in <code>pack.toml</code>, under its <code>[scope]</code>, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask (<a href="../packs/#guard-rules">guard rules</a>).</p>
@@ -2148,7 +2176,8 @@ recipients, members, emails, contacts, users, assignees, organizers, collaborato
 chats, threads, rooms, spaces, owners, approvers, audiences, webhooks, handles, <code>to</code>, <code>send_to</code>, <code>cc</code>,
 <code>bcc</code>, <code>with</code>, but not settings like <code>channel_type</code> or <code>sms_enabled</code>), or has a field whose whole value
 is one or more addresses or numbers (<code>Bob &lt;bob@acme.example&gt;</code>, <code>tel:+14155550100</code>, ten or more digits
-under a phone or number key; an address inside free text doesn't count), a
+under a phone or number key; an address inside free text, or in a commit trailer such as a
+<code>Co-Authored-By:</code> or <code>Signed-off-by:</code> line, doesn't count), a
 change to an event or a booking or appointment
 unless every notification field in the call says none (<code>notificationLevel</code>, <code>sendUpdates</code>,
 <code>sendNotifications</code>), or SQL that isn't a plain read. SQL is a read only when every statement starts
@@ -2160,7 +2189,8 @@ Every string under an argument named like <code>sql</code> or <code>statement</c
 named like <code>query</code>, <code>command</code>, <code>script</code>, <code>native</code>, <code>text</code> or <code>input</code> on a database's tool, lists
 included. On another tool such a string is SQL when it starts with a statement word and doesn't read
 as English ("update the docs", "call me later") under every dialect reading: English words in a
-comment, a string or a name (<code>CALL it</code>, <code>ANALYZE us.orders</code>) don't count. SQL is then a plain read or
+comment, a string, a name or an alias (<code>CALL it</code>, <code>ANALYZE us.orders</code>, <code>DELETE payroll a</code>) don't
+count, and a DELETE reads as English only by such a word (<code>Delete the old branch</code>). SQL is then a plain read or
 it asks. A named allow for a SQL tool trusts every function
 the database defines, which can write. A scoped allow is checked in the folder the command runs in,
 after any <code>cd</code>, and never covers a command pointed elsewhere (<code>--repo</code>, <code>-R</code>, <code>--context</code>, <code>--profile</code>).</p>
@@ -2202,12 +2232,17 @@ the allow that let a step through (<code>allow:local</code>).</p>
 <a href="../commands/#brainrc-guard-mode"><code>brainrc guard mode</code></a>, which takes effect at once (no <code>apply</code>);
 the guard always asks before that command runs, and tool calls can't write <code>guard.local.toml</code> or
 <code>guard-rules.json</code> (<code>guard_secrets.py</code> denies it), so the agent can't switch modes for itself.
-<code>brainrc status</code> prints the mode when it isn't balanced.</p>
+<code>brainrc status</code> prints the mode and where it comes from, <code>balanced (the default)</code> included.</p>
 <h3 id="gate-approvals">Gate approvals<a class="headerlink" href="#gate-approvals" title="Permanent link">&para;</a></h3>
 <p>A Gatework run lists the outward steps it will take at its Deliver gate (push this branch, open
 this draft PR) and asks you to approve them with
 <a href="../commands/#brainrc-gate-approve"><code>brainrc gate approve</code></a>, which names every step. The guard
-always asks about that command, in every mode. Your yes there records the steps in the run's
+always asks about that command, in every mode, wherever its words appear in a command, piped into
+a shell or wrapped in <code>python3 -c</code> included, and about code that reaches its gate or guard module
+or its CLI (<code>from brainrc import gate</code>, <code>from brainrc.cli import main</code>). The one exception is a
+command whose every part only reads or prints text (<code>git commit -m</code>, <code>git log</code>, <code>grep</code>, <code>echo</code> with
+no pipe into anything else, no redirect into a file and no option such as <code>git grep -O</code> that runs a
+program), where the words can only be prose. Your yes there records the steps in the run's
 <code>state.json</code> with an HMAC signature under <code>gate.key</code> in the settings home, and the hook lets each
 step through once, exactly as written, inside the run's checkout, for 24 hours, in any mode. So
 three asks become one.</p>
@@ -2216,7 +2251,7 @@ a hard stop (never covered), a record that is missing, older than 24 hours or ca
 whose signature doesn't verify, such as an approval the agent wrote into <code>state.json</code> itself. The
 secrets guard refuses any tool call that reads or writes <code>gate.key</code> or <code>gate-used.json</code>, or names
 the settings home in <code>Bash</code> or <code>Grep</code>, or searches, copies or globs a folder above it (<code>grep -r . ~/.config</code>,
-<code>cat ~/.config/*/gat*</code>). That stops an agent's file tools, not a program it writes:
+<code>cat ~/.config/*/gat*</code>), reading a relative path such as <code>.</code> from the call's folder. That stops an agent's file tools, not a program it writes:
 like every hook, this is a check on the agent's tool calls, not a sandbox.</p>
 <h3 id="decision-log">Decision log<a class="headerlink" href="#decision-log" title="Permanent link">&para;</a></h3>
 <p>Every deny, ask and allow the two guards make, in any tool, goes to <code>$BRAINRC_HOME/guard-log.jsonl</code>, one

@@ -963,6 +963,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../enforcement/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rule checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../plugins/" class="md-nav__link">
         
   
@@ -1721,6 +1749,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#cursor-in-one-process-430" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cursor in one process (#430)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-latest-runner-numbers-2026-12-15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The latest runner numbers (2026-12-15)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1801,6 +1851,28 @@
     <span class="md-ellipsis">
       
         Outcome
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cursor-in-one-process-430" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cursor in one process (#430)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-latest-runner-numbers-2026-12-15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The latest runner numbers (2026-12-15)
       
     </span>
   </a>
@@ -1937,8 +2009,10 @@ macos-latest (arm64), one column per run, because the runs disagree.</p>
 <code>python3 scripts/hook_latency.py</code>, or the workflow on a pull request that touches the hooks.</p>
 <h2 id="against-the-50-ms-bar">Against the 50 ms bar<a class="headerlink" href="#against-the-50-ms-bar" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Linux: under.</strong> A Claude Code call's p95 is at most 27 ms in every run. About 8 ms of it is
-  starting Python; the guard work is the rest.</li>
+<li><strong>Linux: under in November, over by December.</strong> A Claude Code call's p95 was at most 27 ms in every
+  November run, about 8 ms of it starting Python. On 2026-12-15 the same runner measured a Bash call
+  at 69 / 71 ms (see <a href="#the-latest-runner-numbers-2026-12-15">the latest run</a>): the guards do more work
+  now, so Linux is over the bar too.</li>
 <li><strong>macOS: over in two of three runs.</strong> A Claude Code call's p95 was 28 to 41 ms in the first
   run, 61 to 70 ms in the second and 88 to 112 ms in the third.</li>
 <li><strong>Cursor: over everywhere,</strong> because its <code>guard.py</code> starts a second Python for each guard.</li>
@@ -1957,6 +2031,115 @@ port to help, the hook a tool runs has to be the Go binary itself: a Python hook
 Go evaluator still pays for starting Python, which is most of the time measured here. The
 cheap Cursor fix (its guards in one process) is worth doing either way.</p>
 <p>No Go work has started; it waits for the owner's go-ahead.</p>
+<h2 id="cursor-in-one-process-430">Cursor in one process (#430)<a class="headerlink" href="#cursor-in-one-process-430" title="Permanent link">&para;</a></h2>
+<p>Cursor's <code>guard.py</code>, like every other harness's adapter, now runs core's guards in its own process
+(<code>guard_bridge.objection</code> imports each guard and calls its <code>evaluate</code>) instead of starting a Python
+for each one, so a shell command starts one interpreter, not three. Decisions are unchanged: the
+shared guard cases and every rule's samples pass in each harness.</p>
+<p>Measured with <code>scripts/hook_latency.py --runs 40</code> on one Linux container, before and after (median /
+p95 ms; that container's empty <code>python3 -c pass</code> took 18 / 22, more than twice GitHub's runner):</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cursor, shell command</td>
+<td>165.0 / 182.2</td>
+<td>76.4 / 90.5</td>
+</tr>
+<tr>
+<td>Cursor, file read</td>
+<td>78.2 / 93.7</td>
+<td>40.2 / 50.8</td>
+</tr>
+</tbody>
+</table>
+<p>Cursor now costs about what Claude Code's two hooks cost, but on GitHub's runners it is still just
+over the bar: 54.5 ms at p95 on Linux and 68.7 ms on macOS (table below), so #430 stays open. A guard
+in the same process has no 5-second timeout of its own any more; the harness's own limit on a hook
+applies, where it has one.</p>
+<h2 id="the-latest-runner-numbers-2026-12-15">The latest runner numbers (2026-12-15)<a class="headerlink" href="#the-latest-runner-numbers-2026-12-15" title="Permanent link">&para;</a></h2>
+<p>The <code>hook-latency</code> workflow on #466 (100 runs, Python 3.12), median / p95 in ms:</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Hooks</th>
+<th>Linux</th>
+<th>macOS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Baseline: <code>sh</code> + <code>python3 -c pass</code></td>
+<td>0</td>
+<td>11.8 / 12.2</td>
+<td>20.1 / 22.1</td>
+</tr>
+<tr>
+<td>Claude Code, Bash</td>
+<td>2</td>
+<td>69.1 / 70.7</td>
+<td>55.1 / 60.0</td>
+</tr>
+<tr>
+<td>Claude Code, Bash pipeline</td>
+<td>2</td>
+<td>69.7 / 89.9</td>
+<td>55.1 / 60.2</td>
+</tr>
+<tr>
+<td>Claude Code, Read</td>
+<td>1</td>
+<td>33.0 / 34.2</td>
+<td>33.0 / 38.3</td>
+</tr>
+<tr>
+<td>Claude Code, Edit</td>
+<td>1</td>
+<td>33.4 / 34.6</td>
+<td>33.9 / 40.7</td>
+</tr>
+<tr>
+<td>Claude Code, MCP tool</td>
+<td>1</td>
+<td>64.7 / 66.7</td>
+<td>64.8 / 84.4</td>
+</tr>
+<tr>
+<td>Cursor, shell command</td>
+<td>2</td>
+<td>53.4 / 54.5</td>
+<td>58.5 / 68.7</td>
+</tr>
+<tr>
+<td>Cursor, file read</td>
+<td>1</td>
+<td>31.1 / 31.8</td>
+<td>39.0 / 64.4</td>
+</tr>
+<tr>
+<td>Session start, no pins (once)</td>
+<td>1</td>
+<td>39.0 / 39.9</td>
+<td>48.8 / 66.0</td>
+</tr>
+<tr>
+<td>Session start, 1 pinned server (once)</td>
+<td>1</td>
+<td>59.5 / 61.1</td>
+<td>69.5 / 86.4</td>
+</tr>
+</tbody>
+</table>
+<p>A Claude Code Bash call and an MCP call are now over 50 ms at p95 on both runners, and a Cursor shell
+command is just over. Starting Python is no longer most of it: the guard work itself has grown since
+November, so the next step is to find where that time goes before choosing between Python and Go.</p>
 
 
 

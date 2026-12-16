@@ -115,6 +115,48 @@ class LintTest(unittest.TestCase):
         named = AGENT.format(tools="Read, Write").replace("report", "use Write for")
         self.assertEqual(lints.unused_tools(named), [])
 
+    def test_list_forms_and_patterns_are_read_as_tools(self):
+        # #463: `[Read, Write, Bash]` read the last as `Bash]`; a pattern like Bash(git:*) was skipped
+        block = AGENT.replace("tools: {tools}", "tools:\n  - Read\n  - Write")
+        for text in (AGENT.format(tools="[Read, Write, Bash]"), AGENT.format(tools="Read, Bash(git:*)"), block):
+            with self.subTest(text=text.splitlines()[3]):
+                self.assertTrue(lints.unused_tools(text))
+        self.assertEqual(lints.unused_tools(AGENT.format(tools="[Read, Write, Bash]")), ["Write", "Bash"])
+        self.assertEqual(lints.granted_tools({"tools": "Read, Bash(git:*)"}), ["Read", "Bash"])
+
+    def test_an_agent_with_no_tools_key_gets_every_tool(self):
+        (self.root / "agents/acme-checker.md").write_text(AGENT.replace("tools: {tools}\n", ""))
+        self.assertEqual(lints.findings(self.src), [
+            "acme:agents/acme-checker.md: has no `tools`, so it gets every tool; list the ones it needs"])
+
+    def test_a_noun_or_a_ban_is_not_a_use(self):
+        # #463: "Review the changes" isn't editing, and "Never use Bash" isn't running anything
+        for line in ("Review the changes.", "Read the last CI run.", "Post a status update.",
+                     "Never write, edit or run commands.", "Never use Bash.", "Don't edit files."):
+            with self.subTest(line=line):
+                text = AGENT.format(tools="Read, Edit, Bash").replace("Read the diff and report what you find.", line)
+                self.assertEqual(lints.unused_tools(text), ["Edit", "Bash"])
+        new_agent = (ROOT / "brainrc/_templates/items/agent.md").read_text()
+        method = new_agent[new_agent.index("1. Replace"):new_agent.index("## Must not")]
+        text = "---\nname: acme-x\ndescription: x\ntools: Read, Edit, MultiEdit\n---\n" \
+            + new_agent.replace(method, "1. Read the diff.\n\n")
+        self.assertEqual(lints.unused_tools(text), ["Edit", "MultiEdit"])  # its Must not line is a ban
+
+    def test_a_verb_that_acts_or_a_command_in_a_code_block_is_a_use(self):
+        for tools, line in (("Read, Edit, Bash", "Run the tests, then fix what fails."),
+                            ("Read, Edit", "Read the diff and update the docs."),
+                            ("Read, Bash", "Read the diff.\n\n```bash\nmake test\n```"),
+                            ("Read, Bash", "Read the diff.\n\n## Must not\nEdit files. Bash is for tests only."),
+                            ("Read, Write", "Read the diff.\n\n## Writes\n`report.md`")):
+            with self.subTest(line=line):
+                text = AGENT.format(tools=tools).replace("Read the diff and report what you find.", line)
+                self.assertEqual(lints.unused_tools(text), [])
+
+    def test_deeper_headings_count_and_a_heading_needs_every_word(self):
+        self.assertEqual(lints.missing_headings(DOMAIN.replace("## Validate", "### Validate")), [])
+        text = DOMAIN.replace("## Never without explicit approval", "## Never without exception")
+        self.assertEqual(lints.missing_headings(text), ["Never without approval"])
+
     def test_example_packs_and_core_are_quiet(self):
         for pack in ("pack-acme", "pack-homelab", "pack-template"):
             src = load_pack(ROOT / "examples" / pack)

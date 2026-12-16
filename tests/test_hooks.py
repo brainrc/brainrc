@@ -661,7 +661,8 @@ class TierTest(unittest.TestCase):
                      "DELETE payroll p", "DELETE payroll a", "Delete old branches"]:  # Oracle's DELETE (#448)
             with self.subTest(sql=text):
                 self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "ask")
-        for text in ["Insert a row into the sheet", "Update docs", "Delete the old branches", "List open issues",
+        for text in ["Call mom please", "Set timer please", "Copy files please",  # no alias after these verbs (#448)
+                     "Insert a row into the sheet", "Update docs", "Delete the old branches", "List open issues",
                      "Set up the repo", "Update issue #42 for the release"]:
             with self.subTest(text=text):
                 self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "allow")

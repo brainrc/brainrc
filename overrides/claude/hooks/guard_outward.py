@@ -292,6 +292,7 @@ SQL_NAME_AFTER = SQL_OBJECTS | {"CALL", "EXEC", "EXECUTE", "NOTIFY", "LISTEN", "
                                 "JOIN", "UPDATE", "TRUNCATE", "ANALYZE", "OPTIMIZE", "VACUUM", "PURGE", "KILL",
                                 "DESCRIBE", "DESC", "USE", "ON", "TO", "LOCK", "CLUSTER", "REINDEX", "REFRESH",
                                 "BY", "USING", "AS", "EXISTS"}
+SQL_ALIAS_AFTER = {"FROM", "JOIN", "USING", "INTO", "UPDATE"}  # a table name, then maybe an alias (#448)
 SQL_KEYWORDS = SQL_NAME_AFTER | {"ADD", "RENAME", "OWNER", "IF", "NOT", "CASCADE", "RESTRICT", "WITH", "FOR",
                                  "IN", "ALL", "PARTITION", "FULL", "VERBOSE", "FINAL", "WHERE", "SET", "VALUES",
                                  "SELECT", "RETURNING", "LIMIT", "GO", "AND", "OR", "COLUMN", "IS", "NULL"}
@@ -1485,8 +1486,11 @@ def _english_statement(st: str, quoted: bool) -> bool:
             continue
         prev, nxt = tokens[i - 1].upper(), tokens[i + 1].upper() if i + 1 < len(tokens) else ""
         name_slot = i == 1 or prev in SQL_NAME_AFTER
-        # An alias right after such a name (`DELETE payroll a`, `FROM t a`) is a name too (#448).
-        name_slot = name_slot or i >= 2 and (i == 2 or tokens[i - 2].upper() in SQL_NAME_AFTER) \
+        # An alias right after DELETE's table or a FROM, JOIN, USING, INTO or UPDATE name
+        # (`DELETE payroll a`, `FROM t a`) is a name too (#448); after other verbs it stays English
+        # (`Call mom please`).
+        name_slot = name_slot or i >= 2 \
+            and (i == 2 and verb == "DELETE" or tokens[i - 2].upper() in SQL_ALIAS_AFTER) \
             and re.match(r"[A-Za-z_]", tokens[i - 1]) is not None and prev not in SQL_KEYWORDS
         if name_slot and (not nxt or nxt in SQL_KEYWORDS or not re.match(r"[A-Z_\d]", nxt)):
             continue

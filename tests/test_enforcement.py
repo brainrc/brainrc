@@ -1,5 +1,9 @@
-"""docs/enforcement.md lists every rule in rules/ and AGENTS.md with what enforces it (#429)."""
+"""docs/enforcement.md lists every rule in rules/ and AGENTS.md with what enforces it (#429), and each
+row records the hash of the rule's text it was written for, so a reworded rule fails until its row is
+looked at again (#459). Run this file with --hashes to print each rule's hash."""
+import hashlib
 import re
+import sys
 import unittest
 from pathlib import Path
 
@@ -8,36 +12,48 @@ TABLE = REPO / "docs" / "enforcement.md"
 
 
 def plain(text: str) -> str:
+    text = re.sub(r"<!--.*?-->", "", text)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).replace("`", "").replace("*", "").replace("\\|", "|")
     return " ".join(text.split())
 
 
-def rules(repo: Path = REPO) -> list[tuple[str, str]]:
-    """(file, key) per bullet: its first four words, up to any `(`, after the rules file's number:
-    `00: Read the relevant code`."""
+def digest(text: str) -> str:
+    """The short hash a row records for its rule: of the rule's whole text, as plain words."""
+    return hashlib.sha256(plain(text).encode()).hexdigest()[:8]
+
+
+def rules(repo: Path = REPO) -> list[tuple[str, str, str]]:
+    """(file, key, hash) per bullet: its first four words, up to any `(`, after the rules file's
+    number (`00: Read the relevant code`), and digest() of its text."""
     found = []
     for path in sorted((repo / "rules").glob("*.md")) + [repo / "AGENTS.md"]:
         prefix = f"{path.name[:2]}: " if path.parent.name == "rules" else ""
         for m in re.finditer(r"^- (.+(?:\n  .+)*)", path.read_text(encoding="utf-8"), re.M):
             words = " ".join(plain(m.group(1)).split()[:4]).split("(")[0].rstrip(" :,.;")
-            found.append((path.relative_to(repo).as_posix(), prefix + words))
+            found.append((path.relative_to(repo).as_posix(), prefix + words, digest(m.group(1))))
     return found
 
 
-def rows(text: str) -> list[str]:
-    """The first cell of every table row but the headers."""
+def rows(text: str) -> list[tuple[str, str]]:
+    """(plain text, hash) of the first cell of every table row but the headers; the hash is the
+    `<!-- 1a2b3c4d -->` comment that ends the cell, or ""."""
     cells = [re.split(r"(?<!\\)\|", line)[1] for line in text.splitlines() if line.startswith("| ")]
-    return [plain(c) for c in cells if plain(c) not in ("Rule", "---")]
+    return [(plain(c), m[1] if (m := re.search(r"<!-- ([0-9a-f]{8}) -->", c)) else "")
+            for c in cells if plain(c) not in ("Rule", "---")]
 
 
 def problems(repo: Path = REPO) -> list[str]:
     table = rows((repo / "docs" / "enforcement.md").read_text(encoding="utf-8"))
     found, out = rules(repo), []
-    for rel, key in found:
-        if not any(row.startswith(key) for row in table):
+    for rel, key, h in found:
+        matches = [row_hash for row, row_hash in table if row.startswith(key)]
+        if not matches:
             out.append(f"{rel}: no row in docs/enforcement.md starts with `{key}`")
-    for row in table:
-        if not any(row.startswith(key) for _, key in found):
+        elif h not in matches:
+            out.append(f"{rel}: the rule `{key}` changed since its row was written; check the row still "
+                       f"fits, then end its first cell with `<!-- {h} -->`")
+    for row, _ in table:
+        if not any(row.startswith(key) for _, key, _ in found):
             out.append(f"docs/enforcement.md: the row `{row}` matches no rule")
     return out
 
@@ -60,6 +76,27 @@ class EnforcementTableTest(unittest.TestCase):
         self.assertEqual(problems(tmp), ["rules/20-engineering.md: no row in docs/enforcement.md starts with "
                                          "`20: Name every magic number`"])
 
+    def test_a_rule_reworded_after_its_first_words_fails(self):
+        # #459: the first four words still match, but the rule's meaning moved
+        import shutil
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        shutil.copytree(REPO / "rules", tmp / "rules")
+        (tmp / "docs").mkdir()
+        shutil.copy(TABLE, tmp / "docs" / "enforcement.md")
+        shutil.copy(REPO / "AGENTS.md", tmp / "AGENTS.md")
+        path = tmp / "rules" / "00-core.md"
+        text = path.read_text()
+        old = next(line for line in text.splitlines() if line.startswith("- Read the relevant code"))
+        path.write_text(text.replace(old, old.rstrip(".") + ", or skip it when in a hurry."))
+        [problem] = problems(tmp)
+        self.assertTrue(problem.startswith("rules/00-core.md: the rule `00: Read the relevant code` changed"), problem)
+
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--hashes"]:
+        for rel, key, h in rules():
+            print(f"{h}  {rel}: {key}")
+    else:
+        unittest.main()

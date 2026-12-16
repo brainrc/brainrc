@@ -12,6 +12,13 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.66 (2026-12-16)
+
+- `brainrc pin-mcp` marks each tool the guard will run with no prompt, by the guard's own check (a
+  read-only tool named like `delete_records`, or any tool in strict mode, still asks and gets no mark),
+  and asks before it adds hints to a pin that has none or a damaged entry, instead of adding them with
+  no confirmation (#453).
+
 ## 0.8.65 (2026-12-16)
 
 - On a tool not named for a database, `DELETE payroll p` and `DELETE payroll a` (Oracle's DELETE with

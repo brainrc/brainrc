@@ -1,0 +1,113 @@
+# Check a repo's agent files against brainrc.lock on every pull request, and post what drifted and
+# which pack permissions the PR changes as one comment, updated in place (#326):
+#
+#   on: pull_request
+#   permissions: { contents: read, pull-requests: write }
+#   steps:
+#     - uses: actions/checkout@<sha>
+#     - uses: brainrc/brainrc/.github/actions/check@<core tag or sha>
+#
+# The ref you pin is the brainrc that checks: GitHub runs the action from that commit of this
+# repository, so there is nothing else to install. See docs/project.md#checking-for-drift-in-ci.
+name: brainrc check
+description: Run `brainrc check` on a pull request and comment its drift and permission changes, updated in place.
+author: brainrc
+branding:
+  icon: shield
+  color: green
+inputs:
+  path:
+    description: The folder holding brainrc.toml and brainrc.lock, relative to the workspace.
+    required: false
+    default: "."
+  comment:
+    description: >-
+      "true" comments on the pull request when something drifted or a permission changed, and keeps
+      that one comment current; "false" only fails the job.
+    required: false
+    default: "true"
+  fail-on-drift:
+    description: '"true" fails the job when `brainrc check` finds a difference.'
+    required: false
+    default: "true"
+  token:
+    description: The token that writes the comment; it needs pull-requests write.
+    required: false
+    default: ${{ github.token }}
+  python-version:
+    description: >-
+      A Python (3.11 or later) for the action to set up; empty uses the python3 already there.
+    required: false
+    default: ""
+outputs:
+  exit-code:
+    description: "`brainrc check`'s exit code: 0 in sync, 1 drifted."
+    value: ${{ steps.check.outputs.code }}
+runs:
+  using: composite
+  steps:
+    - if: ${{ inputs.python-version != '' }}
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: brainrc check
+      id: check
+      shell: bash
+      env:
+        CORE: ${{ github.action_path }}/../../..
+        PROJECT: ${{ inputs.path }}
+      # A settings home of its own: nothing from the runner is checked by mistake.
+      run: |
+        python=python3
+        command -v python3 >/dev/null || python=python
+        out="${RUNNER_TEMP:-/tmp}/brainrc-check.txt"
+        set +e
+        (cd "$PROJECT" && BRAINRC_HOME="$(mktemp -d "${RUNNER_TEMP:-/tmp}/brainrc-check.XXXXXX")" \
+          "$python" "$CORE/scripts/brainrc.py" check --scope project) > "$out" 2>&1
+        code=$?
+        set -e
+        cat "$out"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+    - name: Comment on the pull request
+      if: ${{ inputs.comment == 'true' && github.event.pull_request.number }}
+      shell: bash
+      env:
+        CORE: ${{ github.action_path }}/../../..
+        PROJECT: ${{ inputs.path }}
+        CODE: ${{ steps.check.outputs.code }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        BASE_REF: ${{ github.event.pull_request.base.ref }}
+        SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        python=python3
+        command -v python3 >/dev/null || python=python
+        tmp="${RUNNER_TEMP:-/tmp}"
+        base="$tmp/brainrc-base.lock"
+        prefix="$(git -C "$PROJECT" rev-parse --show-prefix)"
+        rm -f "$base"
+        if git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF" 2>/dev/null; then
+          git show "FETCH_HEAD:${prefix}brainrc.lock" > "$base" 2>/dev/null || rm -f "$base"
+        fi
+        id="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq '.[] | select(.user.type == "Bot" and (.body | startswith("<!-- brainrc-check -->"))) | .id' | head -n1)"
+        args=(--head-lock "$PROJECT/brainrc.lock" --output "$tmp/brainrc-check.txt" --exit "$CODE" --sha "$SHA")
+        [ -f "$base" ] && args+=(--base-lock "$base")
+        [ -n "$id" ] && args+=(--always)
+        body="$("$python" "$CORE/scripts/check_comment.py" "${args[@]}")"
+        if [ -z "$body" ]; then
+          echo "Nothing to comment."
+        elif [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" >/dev/null \
+            || echo "::warning::couldn't update the brainrc check comment (does the token have pull-requests write?)"
+        else
+          gh api "repos/$REPO/issues/$PR/comments" -f body="$body" >/dev/null \
+            || echo "::warning::couldn't comment (a fork's pull request gets a read-only token)"
+        fi
+    - name: Fail on drift
+      if: ${{ inputs.fail-on-drift == 'true' && steps.check.outputs.code != '0' }}
+      shell: bash
+      run: |
+        echo "::error::brainrc check found differences from brainrc.lock; run brainrc apply and commit the result"
+        exit 1

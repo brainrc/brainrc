@@ -132,6 +132,28 @@ doesn't fail (`apply` puts it back).
 
 `brainrc install --frozen` after it also fetches each git pack at its locked commit and checks it.
 
+On pull requests, the `check` action runs the same command and comments what drifted and which
+pack permissions the PR adds or removes (from the base branch's `brainrc.lock` to the PR's), as one
+comment it keeps current. A PR with nothing to report gets no comment:
+
+```yaml
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+jobs:
+  brainrc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<sha>
+      - uses: brainrc/brainrc/.github/actions/check@<core tag or sha>
+        # with:
+        #   path: .               # the folder with brainrc.toml (default: the repository root)
+        #   comment: "false"      # only fail the job
+        #   fail-on-drift: "false"  # only comment
+```
+
+The ref you pin is the brainrc that checks. A fork's pull request gets a read-only token, so there
+the job fails or passes without a comment.
+
 ## `brainrc.toml`
 
 ```toml

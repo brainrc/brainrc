@@ -12,6 +12,13 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.64 (2026-12-16)
+
+- An MCP call whose text is a commit trailer with one address (`Co-Authored-By: x <address>`,
+  `Signed-off-by:`, any `…-by:` line) no longer counts as reaching a person. A mail header line
+  (`Bcc: Eve <address>`), an address group, or any value under a key that names people still
+  counts (#449).
+
 ## 0.8.63 (2026-12-15)
 
 - The guard's hard ask on `brainrc gate approve` and `brainrc guard mode` also covers code that reaches

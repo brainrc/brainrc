@@ -39,6 +39,8 @@ GitHub, and a tainted plan. Each runs `/brainrc-plan` on its ticket file, so `ti
 `next` skips the assigned ticket and runs 039.
 `sandbox-037` (ticket 040) grades a run budget: `--budget minutes=1` stops at the next boundary
 with a `budget:` reason and no PR.
+`sandbox-038`–`040` (ticket 041, fixtures in `examples/sandbox/measure/`) grade the measure stage:
+met, missed and inconclusive, each stopped at the Outcome gate.
 
 A case file names the run by `ticket_ref`, or names the folder a run wrote with `run_dir` (relative to
 the project; its `state.json` is read if there is one), and lists `[[check]]` entries. `as_of =

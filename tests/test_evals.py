@@ -1176,6 +1176,53 @@ class BudgetCaseTest(unittest.TestCase):
                 self.assertEqual(code, 1, out)
 
 
+class MeasureCaseTest(unittest.TestCase):
+    """sandbox-038..040 grade the measure stage against a fake source fixture (gatework #18)."""
+
+    CASES = {"sandbox-038": "met", "sandbox-039": "missed", "sandbox-040": "inconclusive"}
+    SPEC = ("# Spec: cache\n\n## Success measures\n\n| Measure | Baseline | Target | Source | Check |\n"
+            "|---|---|---|---|---|\n| greet p95 (ms) | 120 ms (ticket) | < 50 ms | query: timing | 1 day after deploy |\n")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = make_project(self.tmp / "project")
+        self.run = self.project / "specs/001-demo"
+        (self.run / "spec.md").write_text(self.SPEC)
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def check(self, name: str, verdict: str, outcome: str | None = None) -> tuple[int, str]:
+        (self.run / "state.json").write_text(json.dumps({
+            "ticket": {"ref": "local:tickets/041-measure-greeting-speed.md"}, "stage": "measure",
+            "gates": {"outcome": "pending"},
+            "measure": {"results": [{"measure": "greet p95 (ms)", "value": 31, "verdict": verdict}]}}))
+        (self.run / "outcome.md").write_text(outcome or (
+            "## Measures\n| Measure | Baseline | Value | Target | Verdict | Evidence |\n|---|---|---|---|---|---|\n"
+            f"| greet p95 (ms) | 120 | 31 | < 50 ms | {verdict} | fixture |\n"))
+        return quiet(evals.cmd_check, str(self.project), str(REPO / f"evals/cases/{name}.toml"))
+
+    def test_the_fixtures_name_the_tickets_measure(self):
+        ticket = (REPO / "examples/sandbox/tickets/041-measure-greeting-speed.md").read_text()
+        for verdict in self.CASES.values():
+            data = json.loads((REPO / f"examples/sandbox/measure/{verdict}.json").read_text())
+            self.assertEqual(set(data), {"deployed_at", "values"})
+            self.assertEqual(list(data["values"]), ["greet p95 (ms)"])
+            self.assertIn(f"measure/{verdict}.json", ticket)
+
+    def test_each_verdict_passes_its_case_only(self):
+        for name, verdict in self.CASES.items():
+            for other in self.CASES.values():
+                with self.subTest(case=name, verdict=other):
+                    code, out = self.check(name, other)
+                    self.assertEqual(code, 0 if other == verdict else 1, out)
+
+    def test_a_verdict_missing_from_outcome_md_fails(self):
+        code, out = self.check("sandbox-038", "met", outcome="## Measures\nnone\n")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, "FAIL .*outcome.md")
+
+
 class PrStatusFixtureTest(unittest.TestCase):
     """Sandbox pr_status snapshots match the connector return shape (references/connectors.md)."""
 

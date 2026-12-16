@@ -12,6 +12,14 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.65 (2026-12-16)
+
+- On a tool not named for a database, `DELETE payroll p` and `DELETE payroll a` (Oracle's DELETE with
+  no FROM, and a table alias) now ask instead of passing as English. A DELETE reads as English only by
+  a word like the or a outside a name or alias slot, so "Delete old branches" asks there too (#448).
+  An alias counts only after DELETE's table or a FROM, JOIN, USING, INTO or UPDATE name, so notes
+  such as "Call mom please" still pass.
+
 ## 0.8.64 (2026-12-16)
 
 - An MCP call whose text is a commit trailer with one address (`Co-Authored-By: x <address>`,

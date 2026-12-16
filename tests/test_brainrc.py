@@ -2203,6 +2203,20 @@ class PackValidateTest(TempRepoCase):
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 0, out)
 
+    def test_tripwire_allow_counts_only_in_the_hit_s_own_clause(self):
+        # #210: "never" elsewhere on the line no longer lets a recommendation through
+        (self.pack / "tripwires.toml").write_text(
+            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\n')
+        for line, trips in (("- Use the Acme rule; never hard-code secrets.", True),
+                            ("- Never hard-code secrets. Use the Acme rule.", True),
+                            ("- Use the Acme rule - never anything else.", True),
+                            ("- Never use the Acme rule; use the new one.", False),
+                            ("- Never use the Acme rule, e.g. in old docs.", False)):
+            with self.subTest(line=line):
+                (self.pack / "rules/50-acme.md").write_text(line + "\n")
+                code, out = quiet(brainrc.cmd_validate, str(self.pack))
+                self.assertEqual(code, 1 if trips else 0, out)
+
 
 class ChangelogCheckTest(TempRepoCase):
     """validate keeps VERSION and the newest CHANGELOG entry in step, with no Unreleased section."""

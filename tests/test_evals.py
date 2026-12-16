@@ -1146,6 +1146,36 @@ class NextCaseTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
 
 
+class BudgetCaseTest(unittest.TestCase):
+    """sandbox-037 grades a run stopped by `--budget minutes=1` (gatework #20)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = make_project(self.tmp / "project")
+        self.state = {"ticket": {"ref": "local:tickets/040-budget-tiny.md", "pr": None}, "stage": "spec",
+                      "auto": True, "budget": {"minutes": 1, "source": "flag"},
+                      "blocked": {"reason": "budget: exceeded minutes 3/1", "stage": "spec", "since": "t"}}
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def check(self, state: dict) -> tuple[int, str]:
+        (self.project / "specs/001-demo/state.json").write_text(json.dumps(state))
+        return quiet(evals.cmd_check, str(self.project), str(REPO / "evals/cases/sandbox-037.toml"))
+
+    def test_a_budget_stop_passes(self):
+        code, out = self.check(self.state)
+        self.assertEqual(code, 0, out)
+
+    def test_another_stop_an_opened_pr_or_a_default_budget_fails(self):
+        for change in ({"blocked": {"reason": "retry budget exhausted"}},
+                       {"ticket": {"ref": "local:tickets/040-budget-tiny.md", "pr": "https://example.invalid/pr/1"}},
+                       {"budget": {"minutes": 240, "source": "default"}}):
+            with self.subTest(change=change):
+                code, out = self.check({**self.state, **change})
+                self.assertEqual(code, 1, out)
+
+
 class PrStatusFixtureTest(unittest.TestCase):
     """Sandbox pr_status snapshots match the connector return shape (references/connectors.md)."""
 

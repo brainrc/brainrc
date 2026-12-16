@@ -79,6 +79,20 @@ PR titled `[blocked] ...` that says what blocked it.
 
 Neither mode ever merges, changes a PR's base or closes an issue, and ticket comments stay drafts.
 
+**`--budget tokens=N,usd=X,minutes=N`** caps a run (or, with `--campaign`, a whole campaign). Without
+it, a run gets this machine's or a pack's `budget` (`[extensions.gatework]`), else 240 minutes.
+Minutes don't count time a gate waits for you; tokens and USD are checked only where the harness
+reports usage or `ccusage` is installed. Gatework checks before every stage and agent run, and a
+reached budget is a stop: `--oneshot` opens a draft `[blocked] ...: run budget reached` PR, other runs
+stop and say which limit was reached.
+
+Set a default budget per machine in `brainrc.local.toml`:
+
+```toml
+[extensions.gatework]
+budget = { minutes = 120, usd = 10 }
+```
+
 ## Planning
 
 `/brainrc-plan <topic>` turns a topic into tickets. A researcher role reads the repo (the web only

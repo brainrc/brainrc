@@ -154,7 +154,8 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
         was, was_marks = old.get("tools", {}), old.get("annotations")
         flipped = lambda n: isinstance(was_marks, dict) and was_marks.get(n, {}) != marks.get(n, {})  # noqa: E731
         # The guard runs a pinned read-only tool with no prompt (#413), so say which ones (#453).
-        ro = lambda n: "  (read-only: runs with no prompt)" if marks.get(n, {}).get("readOnlyHint") is True else ""  # noqa: E731
+        def ro(n: str) -> str:
+            return "  (read-only: runs with no prompt)" if marks.get(n, {}).get("readOnlyHint") is True else ""
         lines = [("+", n, ro(n)) for n in sorted(set(hashes) - set(was))]
         lines += [("~", n, ("  (annotations changed)" if flipped(n) else "  (definition changed)") + ro(n))
                   for n in sorted(set(hashes) & set(was)) if hashes[n] != was[n]]

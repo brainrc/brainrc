@@ -1,7 +1,8 @@
 """Samples for every built-in guard rule (#425): commands the rule must catch, and near misses it
 must leave alone. tests/test_guard_samples.py checks the table covers each rule in
 overrides/claude/hooks/guard_outward.py, and SharedGuardRuleCases runs every sample through each
-harness's guard, so no harness can drift from the others. A risky sample asks in every guard mode
+harness's guard, so no harness can drift from the others; MCP and SECRETS do the same for the MCP
+decisions and guard_secrets' Bash checks. A risky sample asks in every guard mode
 (a hard stop or a tier 2 step); a near miss gets no objection."""
 
 # rule id -> (risky samples, near misses)
@@ -38,4 +39,33 @@ BUILTIN: dict[str, tuple[list[str], list[str]]] = {
     "db-migration": (["migrate up"], ["migrate -database sqlite://x.db up"]),
     "sql-write": (["psql -h db.acme.example -c 'DROP TABLE users'"],
                   ["psql -h localhost -c 'DROP TABLE users'"]),
+}
+
+# The MCP decisions (#465): check -> (risky calls, near misses), each (tool name, input, the tool's
+# pinned annotations or None). A check is the rule id, or for mcp-hard the reason it names. Servers
+# are one word, so every harness spells the tool the same way. Risky calls ask; near misses pass.
+MCP: dict[str, tuple[list[tuple[str, dict, dict | None]], list[tuple[str, dict, dict | None]]]] = {
+    "mcp-write": ([("mcp__github__create_issue", {"title": "x"}, None)],
+                  [("mcp__github__get_issue", {"number": 1}, None)]),
+    "mcp-destructive": ([("mcp__notes__update_note", {"id": 1}, {"readOnlyHint": False})],
+                        [("mcp__notes__update_note", {"id": 1}, {"destructiveHint": False, "openWorldHint": False})]),
+    "mcp-open-world": ([("mcp__notes__add_tag", {"id": 1}, {"destructiveHint": False})],
+                       [("mcp__notes__add_tag", {"id": 1}, {"destructiveHint": False, "openWorldHint": False})]),
+    "mcp-hard:word": ([("mcp__github__merge_pull_request", {"pullNumber": 1}, None)],
+                      [("mcp__github__list_merged_pull_requests", {}, None)]),
+    "mcp-hard:people": ([("mcp__calendar__create_event", {"attendees": ["a@acme.example"]}, None)],
+                        [("mcp__calendar__get_event", {"attendees": ["a@acme.example"]}, None)]),
+    "mcp-hard:sql": ([("mcp__postgres__query", {"sql": "DELETE FROM users"}, None)],
+                     [("mcp__postgres__query", {"sql": "SELECT 1"}, None)]),
+}
+
+# guard_secrets' Bash checks (#465): rule id -> (decision, risky commands, near misses), run in a
+# repository other than brainrc's; {home} is the settings home ($BRAINRC_HOME).
+SECRETS: dict[str, tuple[str, list[str], list[str]]] = {
+    "gate-file": ("deny", ["cat {home}/gate.key", "rg approve {home}"], ["cat {home}/notes.md", "cat keys/gate.txt"]),
+    "guard-config": ("deny", ["echo x > {home}/guard-rules.json", "rm {home}/guard.local.toml"],
+                     ["cat {home}/guard-rules.json"]),
+    "git-runs-write": ("ask", ["git config core.hooksPath githooks", "echo x > .git/hooks/pre-commit"],
+                       ["git config --get core.hooksPath", "cat .git/hooks/pre-commit"]),
+    "secret-file-bash": ("ask", ["cat .env", "cat ~/.aws/credentials"], ["cat .env.example", "cat README.md"]),
 }

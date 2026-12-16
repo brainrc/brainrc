@@ -922,6 +922,13 @@ class PackGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
         return run_hook("guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": command},
                                              "cwd": str(cwd)})
 
+    def secrets_verdict(self, command: str, cwd: Path) -> str | None:
+        return run_hook("guard_secrets.py", {"tool_name": "Bash", "tool_input": {"command": command},
+                                             "cwd": str(cwd)})
+
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        return run_hook("guard_outward.py", {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)})
+
     def test_an_mcp_tool_rule_asks_only_where_the_pack_applies(self):
         payload = {"tool_name": "mcp__acme-jira__get_transitions", "tool_input": {}}
         self.assertEqual(run_hook("guard_outward.py", {**payload, "cwd": str(self.acme_repo)}), "ask")
@@ -1191,6 +1198,11 @@ class OpenCodeGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
         out = opencode("bash", {"command": command}, str(cwd))
         return None if out == "OK" else from_message(out.removeprefix("BLOCKED "))
 
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        _, server, name = tool.split("__")
+        out = opencode(f"{server}_{name}", tool_input, str(cwd), (server,))
+        return None if out == "OK" else from_message(out.removeprefix("BLOCKED "))
+
     def test_the_bash_workdir_wins_over_the_session_directory(self):
         out = opencode("bash", {"command": "acme-deploy prod", "workdir": "src"}, str(self.acme_repo))
         self.assertEqual(out, "BLOCKED brainrc guard (acme pack): " + "acme-deploy prod deploys to production, "
@@ -1392,6 +1404,10 @@ class CodexGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
 
     def verdict(self, command: str, cwd: Path) -> str | None:
         decision, reason = codex_call("Bash", {"command": command}, str(cwd))
+        return None if decision is None else from_message(reason)
+
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        decision, reason = codex_call(tool, tool_input, str(cwd))
         return None if decision is None else from_message(reason)
 
     def test_an_mcp_tool_rule_applies_where_the_pack_does(self):
@@ -1651,6 +1667,15 @@ def e31_shell(name: str, command: str, cwd: str = "/tmp/project") -> tuple[str |
     return run_guard(name, make(tool, {field: command}, cwd), env=env, cwd=cwd if os.path.isdir(cwd) else None)
 
 
+def e31_mcp(name: str, tool: str, tool_input: dict, cwd: str) -> tuple[str | None, str]:
+    """An MCP call named as Claude Code names it, in the tool's own spelling (gemini: mcp_<server>_<tool>)."""
+    make, writes = E31_CALLS[name][0], E31_CALLS[name][5]
+    if not writes.startswith("mcp__"):
+        tool = "mcp_" + "_".join(tool.split("__")[1:])
+    env = {"DEVIN_PROJECT_DIR": cwd} if name == "devin" else None
+    return run_guard(name, make(tool, tool_input, cwd), env=env, cwd=cwd)
+
+
 class E31GuardTest(unittest.TestCase):
     """Core's guards in each new tool's own hook (#307 to #312)."""
 
@@ -1795,6 +1820,9 @@ class E31GuardRulesMixin(SharedGuardRuleCases):
     def verdict(self, command: str, cwd: Path) -> str | None:
         return e31_shell(self.tool, command, str(cwd))[0]
 
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        return e31_mcp(self.tool, tool, tool_input, str(cwd))[0]
+
 
 class GeminiGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):
     """#308: packs' guard rules in Gemini CLI's BeforeTool, under their [scope] (from cwd)."""
@@ -1804,6 +1832,7 @@ class GeminiGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):
 class CopilotGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):
     """#307: packs' guard rules in Copilot's preToolUse, under their [scope] (from cwd)."""
     tool = "copilot"
+    mcp_verdict = None  # Copilot's docs give no MCP tool names
 
 
 class DevinGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):

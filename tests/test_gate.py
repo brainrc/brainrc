@@ -301,10 +301,11 @@ class GateKeyTest(unittest.TestCase):
         project = user / "src" / "app"
         for folder in (home, project):
             folder.mkdir(parents=True)
-        for name, value in (("BRAINRC_HOME", str(home)), ("HOME", str(user)), ("USERPROFILE", str(user))):
+        for name, value in (("BRAINRC_HOME", str(home)), ("HOME", str(user)), ("USERPROFILE", str(user)),
+                            ("RIPGREP_CONFIG_PATH", None), ("NOPE_UNSET", None)):
             old = os.environ.get(name)
-            os.environ[name] = value
-            self.addCleanup(lambda n=name, o=old: os.environ.pop(n) if o is None else os.environ.update({n: o}))
+            os.environ.pop(name, None) if value is None else os.environ.update({name: value})
+            self.addCleanup(lambda n=name, o=old: os.environ.pop(n, None) if o is None else os.environ.update({n: o}))
 
         def call(tool: str, tool_input: dict, cwd: Path) -> str | None:
             return testing.run_hook(HOOKS / "guard_secrets.py",
@@ -312,10 +313,18 @@ class GateKeyTest(unittest.TestCase):
 
         denied = [(home, "Grep", {"pattern": "."}), (home, "Bash", {"command": "grep -r x"}),
                   (home, "Bash", {"command": "rg x"}), (home, "Bash", {"command": "find -name 'gat*'"}),
-                  (home, "Bash", {"command": "fd -e key"}), (user, "Bash", {"command": "rg -e x"}),
+                  (home, "Bash", {"command": "fd -e key"}), (user, "Bash", {"command": "rg --hidden -e x"}),
                   (home, "Bash", {"command": "grep -r x $PWD"}), (home, "Bash", {"command": "cd ../../src; cd -; rg x"}),
                   (project, "Bash", {"command": "cd .. && cd .. && grep -r x ."}),
-                  (project, "Bash", {"command": "cd .. && cd .. && rg x"}),
+                  (project, "Bash", {"command": "cd .. && cd .. && rg -uu x"}),
+                  (user / ".config", "Bash", {"command": "rg x"}), (user, "Bash", {"command": "fd -H key"}),
+                  (home, "Bash", {"command": "command grep -r x"}), (home, "Bash", {"command": "nice -n 5 grep -r x"}),
+                  (home, "Bash", {"command": "timeout 5 grep -r x"}), (home, "Bash", {"command": "env grep -r x"}),
+                  (home, "Bash", {"command": "xargs -n 1 grep -r x"}),
+                  (project, "Bash", {"command": "cd $NOPE_UNSET; grep -r x"}),
+                  (project, "Bash", {"command": "popd; cd ../..; grep -r x ."}),
+                  (project, "Bash", {"command": "D=../..; cd $D; grep -r x ."}),
+                  (project, "Bash", {"command": "cd $HOME/.config && grep -r x"}),
                   (project, "Bash", {"command": "pushd .. && pushd .. && grep -rl x"}),
                   (project, "Bash", {"command": "cd ~ && find . -name '*.key'"}),
                   (project, "Bash", {"command": "cd ../.. && cd .config/brainrc && cat *"})]
@@ -327,10 +336,21 @@ class GateKeyTest(unittest.TestCase):
                   (project, "Bash", {"command": "(cd ~); rg x"}), (project, "Bash", {"command": "cd .. && ls"}),
                   (project, "Bash", {"command": "pushd .. && popd && rg x"}),
                   (project, "Bash", {"command": "git commit -m 'cd .. && cd .. && rg x'"}),
-                  (user, "Bash", {"command": "rg x src"}), (user, "Bash", {"command": "find src -name '*.py'"})]
+                  (user, "Bash", {"command": "rg x src"}), (user, "Bash", {"command": "find src -name '*.py'"}),
+                  (user, "Bash", {"command": "rg -e x"}), (user, "Bash", {"command": "fd foo"}),
+                  (project, "Bash", {"command": "cd .. && cd .. && rg x"}),  # rg and fd skip ~/.config
+                  (project, "Bash", {"command": "nice -n 5 grep -r x"}), (project, "Bash", {"command": "cd -; grep -r x"}),
+                  (project, "Bash", {"command": "find . | xargs grep -n x"}),
+                  (project, "Bash", {"command": "cd \"$(git rev-parse --show-toplevel)\"; ls"})]
         for cwd, tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input, cwd=cwd.name):
                 self.assertIsNone(call(tool, tool_input, cwd))
+        os.environ["RIPGREP_CONFIG_PATH"] = str(user / "rg.conf")  # could hold --hidden
+        self.assertEqual(call("Bash", {"command": "rg -e x"}, user), "deny")
+        os.environ.pop("RIPGREP_CONFIG_PATH")
+        for command in ('cd "$(git rev-parse --show-toplevel)/../.."; grep -r x .', "cd `pwd`/x && rg x"):
+            with self.subTest(command=command):  # a cd the guard can't follow, then a search: asked
+                self.assertEqual(call("Bash", {"command": command}, project), "ask")
 
     def test_bare_windows_paths_keep_their_backslashes(self):
         for command in [r"cat C:\Users\a\gate.key", r"type C:\b\gate-used.json", r"copy C:\b\gate.* D:\k"]:

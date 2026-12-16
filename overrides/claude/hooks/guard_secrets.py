@@ -51,6 +51,8 @@ SECRET_FILES = {(".envrc",), (".netrc",), (".aws", "credentials"), (".docker", "
 
 GATE_FILES = ("gate.key", "gate-used.json")  # guard_gate.py's key and used list
 GATE_REASON = "the guard's gate key and used list stay out of tool calls; brainrc gate approve writes them"
+UNSURE_REASON = ("a search runs after a cd the guard can't follow, so it may walk the settings home "
+                 "and its gate key; check the folder")
 
 
 CWD_VARS = re.compile(r"\$(?:\{(PWD|OLDPWD)\}|(PWD|OLDPWD)(?![A-Za-z0-9_]))")
@@ -204,17 +206,76 @@ def _segments(command: str) -> list[list[str]] | None:
     return out + [cur] if cur else out
 
 
-def _cd_target(words: list[str], cur: str | None, prev: str | None) -> tuple[bool, str | None]:
-    """(is a cd, the folder it moves to or None when it can't be told) for `cd`/`pushd` words."""
+VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+# xargs's short options that take a value, and long ones that take one as the next word.
+XARGS_VALUE, XARGS_LONG = "aEdILnPs", {"--arg-file", "--delimiter", "--max-args", "--max-procs",
+                                       "--max-chars", "--process-slot-var"}
+# Searchers that skip hidden folders unless told not to, and the options that tell them.
+HIDDEN_SKIPPERS = {"rg": ".u", "ag": "u", "fd": "Hu", "fdfind": "Hu"}
+HIDDEN_LONG = ("--hidden", "--unrestricted")
+UNSURE = "a search from a folder the guard can't tell"
+
+
+def _run_words(words: list[str]) -> list[str]:
+    """The words from the program a simple command runs on: past VAR=value, wrappers such as nice,
+    timeout, env or command (guard_common's list), builtin, and xargs with its options."""
+    while True:
+        words = guard_common.command_run(words)
+        if words and words[0] == "builtin":
+            words = words[1:]
+            continue
+        if not words or PurePath(words[0].replace("\\", "/")).name != "xargs":
+            return words
+        i = 1
+        while i < len(words) and words[i].startswith("-") and words[i] != "-":
+            opt = words[i]
+            i += 1
+            if opt == "--":
+                break
+            if opt.startswith("--"):
+                i += opt in XARGS_LONG
+                continue
+            k = next((n for n, c in enumerate(opt[1:], 1) if c in XARGS_VALUE), None)
+            if k is not None and k == len(opt) - 1:
+                i += 1
+        words = words[i:]
+
+
+def _expand(word: str, cur: str | None, prev: str | None, assigned: dict[str, str]) -> str | None:
+    """word with $PWD, $OLDPWD, variables the command set and ones the environment holds filled
+    in. None when it can't be told, as with $(...) or a variable that's set nowhere."""
+    if "`" in word or "$(" in word:
+        return None
+    word = _call_vars(word, cur, prev) if cur else word
+    if "\x00" in word:
+        return None
+    unknown = False
+
+    def sub(m: re.Match) -> str:
+        nonlocal unknown
+        name = m.group(1) or m.group(2)
+        value = assigned.get(name, os.environ.get(name))
+        unknown |= value is None or "\x00" in value
+        return value or ""
+    word = VAR.sub(sub, word)
+    return None if unknown or "$" in word else word
+
+
+def _cd_target(words: list[str], cur: str | None, prev: str | None,
+               assigned: dict[str, str] | None = None) -> tuple[bool, str | None]:
+    """(is a cd, the folder it moves to or None when it can't be told) for `cd`/`pushd` words.
+    prev is "" when no cd has run yet, so `cd -` stays put."""
     args = [w for w in words[1:] if not (w.startswith("-") and w != "-")]
     if not args:
-        return True, str(Path.home()) if words[0] == "cd" else None
-    target = _call_vars(args[0], cur, prev)
-    if target == "-":
-        return True, prev
-    if "\x00" in target or "$" in target or "`" in target:
+        return True, str(Path.home()) if words[0] == "cd" else cur
+    if args[0] == "-":
+        return True, cur if prev == "" else prev
+    if VAR.fullmatch(args[0]) and _expand(args[0], cur, prev, assigned or {}) is None:
+        return True, str(Path.home())  # `cd $NOPE`: an unset variable leaves a bare cd, which goes to ~
+    target = _expand(args[0], cur, prev, assigned or {})
+    if target is None:
         return True, None
-    target = os.path.expandvars(os.path.expanduser(target))
+    target = os.path.expanduser(target)
     if not os.path.isabs(target):
         if cur is None:
             return True, None
@@ -222,48 +283,101 @@ def _cd_target(words: list[str], cur: str | None, prev: str | None) -> tuple[boo
     return True, os.path.normpath(target)
 
 
-def _stacked_gate_file(command: str, cwd: str | None) -> str | None:
+def _sees_hidden(prog: str, words: list[str]) -> bool:
+    """A searcher that skips hidden folders by default was told to walk them (`rg --hidden`,
+    `rg -uu`, `fd -H`), or reads a config file that could tell it to (RIPGREP_CONFIG_PATH)."""
+    if prog == "rg" and os.environ.get("RIPGREP_CONFIG_PATH"):
+        return True
+    letters, takes = HIDDEN_SKIPPERS[prog], SEARCHERS[prog]
+    for w in words[1:]:
+        if w == "--":
+            break
+        if w.split("=", 1)[0] in HIDDEN_LONG:
+            return True
+        if w.startswith("-") and not w.startswith("--"):
+            for ch in w[1:]:
+                if ch in letters:
+                    return True
+                if ch in takes:
+                    break
+    return False
+
+
+def _hidden_between(path: str, cwd: str | None) -> bool:
+    """The way down from path to the settings home passes a hidden folder (`~` to `~/.config`)."""
+    try:
+        down = guard_common.settings_home().resolve().relative_to(_full(path, cwd).resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return any(part.startswith(".") for part in down.parts)
+
+
+def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
     """Follow `cd` and `pushd` from segment to segment (#471), and judge each segment from the
-    folder it runs in, a search with no path included (#470)."""
+    folder it runs in, a search with no path included (#470). (what it reaches, sure): not sure
+    when a search with no path or a relative one runs after a cd the guard can't follow."""
     segments = _segments(command)
     if segments is None:
         return None
     start = os.path.abspath(cwd) if cwd else os.getcwd()
-    cur, prev, dirs, saved = start, None, [], []
+    cur, prev, dirs, saved, assigned = start, "", [], [], {}
     for words in segments:
         if words == ["("]:
-            saved.append((cur, prev, list(dirs)))
+            saved.append((cur, prev, list(dirs), dict(assigned)))
             continue
         if words == [")"]:
             if saved:
-                cur, prev, dirs = saved.pop()
+                cur, prev, dirs, assigned = saved.pop()
             continue
-        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
-            words = words[1:]  # FOO=bar cmd
+        sets = words[1:] if words[0] in ("export", "local", "declare", "typeset", "readonly") else words
+        if sets and all(guard_common.ASSIGNMENT.match(w) for w in sets):  # D=../..; cd $D
+            for w in sets:
+                name, value = w.split("=", 1)
+                expanded = _expand(value, cur, prev, assigned)
+                assigned[name] = expanded if expanded is not None else "\x00"  # set, but to what can't be told
+            continue
+        words = _run_words(words)
         if not words:
             continue
         prog = PurePath(words[0]).name
         if prog in ("cd", "pushd", "chdir"):
-            _, target = _cd_target([prog if prog != "chdir" else "cd"] + words[1:], cur, prev)
-            if prog == "pushd" and cur is not None:
+            _, target = _cd_target([prog if prog != "chdir" else "cd"] + words[1:], cur, prev, assigned)
+            if prog == "pushd":
                 dirs.append(cur)
             if target != cur:
                 cur, prev = target, cur
             continue
         if prog == "popd":
-            cur, prev = (dirs.pop() if dirs else None), cur
+            if dirs:  # an empty stack is an error that leaves the folder as it was
+                cur, prev = dirs.pop(), cur
             continue
-        if cur is None:
-            continue
-        words = [_call_vars(w, cur, prev) for w in words]
-        if cur != start and (found := _gate_words(" ".join(shlex.quote(w) for w in words), cur)):
-            return found
+        if cur is not None:
+            words = [_call_vars(w, cur, prev or None) for w in words]
+            if cur != start and (found := _gate_words(" ".join(shlex.quote(w) for w in words), cur)):
+                return found, True
+        prog = PurePath(words[0].replace("\\", "/")).name
         for path in _walk_paths(words) or []:
-            if _is_home(path, cur):
-                return "settings home"
-            if _above_home(path, cur):
-                return "a folder above the settings home"
+            full = os.path.expanduser(path)
+            if cur is None:
+                if not os.path.isabs(full):
+                    return UNSURE, False
+            if _is_home(full, cur):
+                return "settings home", True
+            if _above_home(full, cur) and (prog not in HIDDEN_SKIPPERS or _sees_hidden(prog, words)
+                                           or not _hidden_between(full, cur)):
+                return "a folder above the settings home", True
     return None
+
+
+def _stacked_gate_file(command: str, cwd: str | None) -> str | None:
+    found = _stacked(command, cwd)
+    return found[0] if found and found[1] else None
+
+
+def bash_gate_unsure(command: str, cwd: str | None = None) -> str | None:
+    """A search whose folder the guard lost track of (`cd "$(x)"; grep -r k`): asked, not denied."""
+    found = _stacked(command, cwd)
+    return found[0] if found and not found[1] else None
 
 
 def bash_gate_file(command: str, cwd: str | None = None) -> str | None:
@@ -434,6 +548,8 @@ def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, st
         return "deny", CONFIG_REASON, "guard-config", name
     if tool == "Bash" and (name := bash_config_write(str(tool_input.get("command", "")), cwd)):
         return "deny", CONFIG_REASON, "guard-config", name
+    if tool == "Bash" and (name := bash_gate_unsure(str(tool_input.get("command", "")), cwd)):
+        return "ask", UNSURE_REASON, "gate-file-unsure", name
     if tool == "Read":
         if is_secret_file(path):
             return "ask", "reading a secret file may expose credentials", "secret-file-read", secret_tail(path) or ""

@@ -223,7 +223,7 @@ a hard stop (never covered), a record that is missing, older than 24 hours or ca
 whose signature doesn't verify, such as an approval the agent wrote into `state.json` itself. The
 secrets guard refuses any tool call that reads or writes `gate.key` or `gate-used.json`, or names
 the settings home in `Bash` or `Grep`, or searches, copies or globs a folder above it (`grep -r . ~/.config`,
-`cat ~/.config/*/gat*`), reading a relative path such as `.` from the call's folder. A search with no path (`rg x`, `grep -r x`, `find -name k`, `Grep` with no path) walks that folder, and `cd`, `pushd` and `$PWD` follow the command from segment to segment. That stops an agent's file tools, not a program it writes:
+`cat ~/.config/*/gat*`), reading a relative path such as `.` from the call's folder. A search with no path (`rg x`, `grep -r x`, `find -name k`, `Grep` with no path) walks that folder, and `cd`, `pushd`, `$PWD`, variables the command sets and wrappers such as `nice`, `timeout`, `env` and `xargs` are followed from segment to segment. `rg`, `fd` and `ag` skip hidden folders, so they're refused above the settings home only when the way down has no hidden folder or they're told to walk them (`--hidden`, `-u`, `fd -H`, or a `RIPGREP_CONFIG_PATH`). After a `cd` the guard can't follow (`cd "$(x)"`), a search with no path or a relative one asks (`gate-file-unsure`). That stops an agent's file tools, not a program it writes:
 like every hook, this is a check on the agent's tool calls, not a sandbox.
 
 ### Decision log

@@ -639,6 +639,17 @@ class PackSyncTest(TempRepoCase):
         self.assertIn("skill `spec-agent` is defined in both gatework and acme", out)
         self.assertEqual(home_files(self.home), [])
 
+    def test_names_that_differ_only_in_case_collide(self):
+        # #211: on macOS and Windows these two agents would overwrite each other's links
+        from brainrc.sources import Source, collisions
+        a, b = self.settings_home.parent / "a", self.settings_home.parent / "b"
+        for root, name in ((a, "acme-Reviewer"), (b, "acme-reviewer")):
+            (root / "agents").mkdir(parents=True)
+            (root / "agents" / f"{name}.md").write_text(f"---\nname: {name}\ndescription: x\n---\n")
+        self.assertEqual(collisions([Source("one", a, "acme-", {}), Source("two", b, "acme-", {})], []),
+                         ["agent `acme-Reviewer` (one) and `acme-reviewer` (two) differ only in case, "
+                          "so they overwrite each other on macOS and Windows"])
+
     def test_missing_pack_is_an_error(self):
         (self.repo / "packs.local.toml").write_text('[ghost]\npath = "/nonexistent/pack"\n')
         code, out = quiet(brainrc.cmd_sync, False)

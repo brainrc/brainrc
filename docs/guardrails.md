@@ -179,7 +179,8 @@ Every string under an argument named like `sql` or `statement` is checked, and s
 named like `query`, `command`, `script`, `native`, `text` or `input` on a database's tool, lists
 included. On another tool such a string is SQL when it starts with a statement word and doesn't read
 as English ("update the docs", "call me later") under every dialect reading: English words in a
-comment, a string or a name (`CALL it`, `ANALYZE us.orders`) don't count. SQL is then a plain read or
+comment, a string, a name or an alias (`CALL it`, `ANALYZE us.orders`, `DELETE payroll a`) don't
+count, and a DELETE reads as English only by such a word (`Delete the old branch`). SQL is then a plain read or
 it asks. A named allow for a SQL tool trusts every function
 the database defines, which can write. A scoped allow is checked in the folder the command runs in,
 after any `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).

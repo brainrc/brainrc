@@ -657,10 +657,12 @@ class TierTest(unittest.TestCase):
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme-bi__run_card", "reason": "x"}])
         for text in ["KILL 123 # stop the query", "SHUTDOWN # the end", "INSTALL PLUGIN x SONAME 'y.so' # the plugin",
                      "CALL purge # the", "NOTIFY c, 'x\\' the'", "OPTIMIZE TABLE it.payroll", "ANALYZE us.orders",
-                     "PURGE TABLE it", "CALL it -- x", "NOTIFY us", "DELETE payroll", "LIST 's3://x'"]:
+                     "PURGE TABLE it", "CALL it -- x", "NOTIFY us", "DELETE payroll", "LIST 's3://x'",
+                     "DELETE payroll p", "DELETE payroll a", "Delete old branches"]:  # Oracle's DELETE (#448)
             with self.subTest(sql=text):
                 self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "ask")
-        for text in ["Insert a row into the sheet", "Update docs", "Delete old branches", "List open issues",
+        for text in ["Call mom please", "Set timer please", "Copy files please",  # no alias after these verbs (#448)
+                     "Insert a row into the sheet", "Update docs", "Delete the old branches", "List open issues",
                      "Set up the repo", "Update issue #42 for the release"]:
             with self.subTest(text=text):
                 self.assertEqual(self._mcp("mcp__acme-bi__run_card", {"query": text}), "allow")

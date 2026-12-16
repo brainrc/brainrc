@@ -1323,10 +1323,11 @@ def pinned_hints(tool_name: str) -> dict | None:
     return marks if isinstance(marks, dict) and marks else None
 
 
-def _mcp_why(tool_name: str) -> tuple[str | None, str | None, bool]:
-    """(rule, reason, read_only) for an MCP tool: from its pinned hints, else from its name. MCP's
-    defaults hold for a missing hint: a write is destructive and open-world unless it says not."""
-    hints = pinned_hints(tool_name)
+def _mcp_why(tool_name: str, hints: dict | None = None) -> tuple[str | None, str | None, bool]:
+    """(rule, reason, read_only) for an MCP tool: from its pinned hints (or `hints`, the ones
+    pin-mcp is about to pin), else from its name. MCP's defaults hold for a missing hint: a write
+    is destructive and open-world unless it says not."""
+    hints = pinned_hints(tool_name) if hints is None else hints or None
     if hints is None:
         why = mcp_reason(tool_name)
         return ("mcp-write" if why else None), why, False
@@ -1585,8 +1586,8 @@ def one_server(glob: str) -> bool:
     return len(parts) >= 3 and parts[0] == "mcp" and bool(parts[1]) and not set(parts[1]) & set("*?[]")
 
 
-def assess_mcp(tool_name: str, conf: dict, cwd: Path,
-               tool_input: dict | None = None) -> tuple[str, str, str, str] | None:
+def assess_mcp(tool_name: str, conf: dict, cwd: Path, tool_input: dict | None = None,
+               hints: dict | None = None) -> tuple[str, str, str, str] | None:
     rules = conf["rules"]
     # An allow names one server, and one that names its tools by glob covers only reads.
     usable = [r for r in rules if r.get("action") != "allow" or one_server(str(r.get("tool", "")))
@@ -1596,7 +1597,7 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path,
     if "deny" in found:
         pack, reason, words = found["deny"]
         return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
-    rule, why, read_only = _mcp_why(tool_name)
+    rule, why, read_only = _mcp_why(tool_name, hints)
     if "ask" in found:
         pack, own, words = found["ask"]
         return "ask", f"pack:{pack}", words, f"brainrc guard: {why or f'{own} ({pack} pack)'}. Confirm this is approved."

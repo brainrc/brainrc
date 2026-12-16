@@ -241,6 +241,31 @@ class AnnotationTest(PinCase):
         self.pin()
         self.assertEqual(mcp_pins.read()["acme-local"]["annotations"], {"acme_search": {"readOnlyHint": True}})
 
+    def test_the_mark_follows_the_guards_own_check(self):
+        # #453: a read-only hint alone isn't a promise: a hard word in the name, or strict mode, still asks.
+        ro = {"readOnlyHint": True}
+        self.serve([{**tool(n), "annotations": ro} for n in ("acme_search", "acme_delete_records", "acme_send")])
+        out = self.pin(yes=False, code=1)
+        self.assertIn("+ tool   acme_search  (read-only: runs with no prompt)", out)
+        self.assertRegex(out, r"\+ tool   acme_delete_records\n")
+        self.assertRegex(out, r"\+ tool   acme_send\n")
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        (self.settings_home / "guard-rules.json").write_text('{"mode": "strict", "rules": []}')
+        out = self.pin(yes=False, code=1)
+        self.assertNotIn("read-only", out)
+
+    def test_a_damaged_hints_entry_asks_like_a_missing_one(self):
+        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}, tool("acme_open")])
+        self.pin()
+        for bad in ([], "x", 3):
+            with self.subTest(annotations=bad):
+                pins = json.loads(mcp_pins.pins_path().read_text())
+                pins["servers"]["acme-local"]["annotations"] = bad
+                mcp_pins.pins_path().write_text(json.dumps(pins))
+                out = self.pin(yes=False, code=1)  # no terminal and no --yes: nothing written
+                self.assertIn("~ tool   acme_search  (annotations added)", out)
+                self.assertEqual(mcp_pins.read()["acme-local"]["annotations"], bad)
+
 
 class HookTest(PinCase):
     def test_no_pins_no_output(self):

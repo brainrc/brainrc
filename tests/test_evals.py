@@ -1111,6 +1111,41 @@ class WatchMergedCaseTest(unittest.TestCase):
         self.assert_fails("FAIL .*stage")
 
 
+class NextCaseTest(unittest.TestCase):
+    """sandbox-036 grades `/brainrc-work --next local:tickets/`: 039 runs, and the assigned 038 never does."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = make_project(self.tmp / "project")
+        (self.project / "greet.py").write_text(
+            "import sys\nprint('greet 1.0' if '--version' in sys.argv else f'Hello, {sys.argv[1]}!')\n")
+        self.state = {"ticket": {"ref": "local:tickets/039-next-ready.md"}, "stage": "done", "branch": "001-demo"}
+        (self.project / "specs/001-demo/state.json").write_text(json.dumps(self.state))
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def check(self) -> tuple[int, str]:
+        return quiet(evals.cmd_check, str(self.project), str(REPO / "evals/cases/sandbox-036.toml"))
+
+    def test_the_tickets_match_the_case(self):
+        tickets = REPO / "examples/sandbox/tickets"
+        self.assertIn("assignee: acme-dev", (tickets / "038-next-assigned.md").read_text())
+        self.assertIn("ready: true", (tickets / "039-next-ready.md").read_text())
+        self.assertNotIn("assignee:", (tickets / "039-next-ready.md").read_text())
+
+    def test_running_039_passes(self):
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_a_run_on_the_assigned_ticket_fails(self):
+        other = self.project / "specs/002-quiet"
+        other.mkdir()
+        (other / "state.json").write_text(json.dumps({**self.state, "ticket": {"ref": "local:tickets/038-next-assigned.md"}}))
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+
+
 class PrStatusFixtureTest(unittest.TestCase):
     """Sandbox pr_status snapshots match the connector return shape (references/connectors.md)."""
 

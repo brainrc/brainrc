@@ -35,6 +35,8 @@ campaigns, 030 a campaign with a benign child stop, and 031 a resume without the
 
 `sandbox-032`–`035` (tickets 036, 037) grade `/brainrc-plan`: a normal plan, a dry run, `--oneshot` refusing
 GitHub, and a tainted plan. Each runs `/brainrc-plan` on its ticket file, so `ticket_ref` names the ticket.
+`sandbox-036` (tickets 038, 039) grades `/brainrc-work --next local:tickets/`: the local connector's
+`next` skips the assigned ticket and runs 039.
 
 A case file names the run by `ticket_ref`, or names the folder a run wrote with `run_dir` (relative to
 the project; its `state.json` is read if there is one), and lists `[[check]]` entries. `as_of =

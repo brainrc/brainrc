@@ -188,6 +188,10 @@ _ONE = rf"(\"[^\"]*\"|[^<>,;@\"\n]*)\s*<\s*{_ADDR}\s*>|{_ADDR}|(tel:|sms:)\+?\d[
 # A value that is one or more addresses or numbers and nothing else ("Bob" <bob@acme.example>,
 # a@acme.example; b@acme.example, tel:+14155550100), under any key.
 MCP_PERSON_VALUE = re.compile(rf"\s*({_ONE})(\s*[,;]\s*({_ONE}))*\s*[,;]?\s*")
+# A commit trailer with one address (Co-Authored-By: x <x@acme.example>, Signed-off-by: ...) is text,
+# not a person to reach, unless a people key holds it (#449). A header line (Bcc: Eve <eve@...>) or an
+# address group (Team: Bob <...>, Eve <...>;) still counts.
+MCP_TRAILER = re.compile(rf"\s*[A-Za-z][\w-]*-by:\s*[^<>,;:@\"\n]*<\s*{_ADDR}\s*>\s*", re.I)
 # Keys whose plain digits are a phone number (msisdn: "14155550100").
 MCP_PHONE_KEY = re.compile(r"phone|msisdn|mobile|sms|^tel$|(^|_)to($|_)|number$", re.I)
 # Key endings that describe a setting, not the people themselves (user_story, channel_type).
@@ -1387,7 +1391,7 @@ def _people_pair(k: str, v) -> bool:
     """A key that names people with a value set, or a value that is an address or a number."""
     phone = isinstance(v, (str, int)) and not isinstance(v, bool) and MCP_PHONE_KEY.search(k) \
         and re.fullmatch(r"\s*\+?\d{10,15}\s*", str(v))
-    if isinstance(v, str) and MCP_PERSON_VALUE.fullmatch(v) or phone:
+    if isinstance(v, str) and MCP_PERSON_VALUE.fullmatch(v) and not MCP_TRAILER.fullmatch(v) or phone:
         return True
     if not (MCP_PEOPLE_KEY.search(k) or MCP_PEOPLE_KEY_CASED.search(k)) or MCP_NOT_PEOPLE_KEY.search(k) \
             or v in (None, "", [], {}) or isinstance(v, (bool, float)):

@@ -681,12 +681,23 @@ class TierTest(unittest.TestCase):
     def test_address_lists_numbers_and_thread_keys_reach_people_and_settings_do_not(self):
         self.settings(rules=[{"pack": "local", "action": "allow", "tool": "mcp__acme__create_item", "reason": "x"}])
         for args in [{"x": "Bob <bob@acme.example>"}, {"x": "<bob@acme.example>"}, {"x": '"Bob" <bob@acme.example>'},
+                     {"x": '"Ops: on call" <ops@acme.example>'}, {"to": "Co-Authored-By: x <noreply@acme.example>"},
+                     # #449 review: a header line, an address group, nested, still reach people
+                     {"x": "Bcc: Eve <eve@acme.example>"}, {"x": "To: Eve <eve@acme.example>"},
+                     {"x": "Cc: Eve <eve@acme.example>"}, {"x": "Reply-To: Eve <eve@acme.example>"},
+                     {"x": "Team: Bob <bob@acme.example>, Eve <eve@acme.example>;"},
+                     {"x": ["Bcc: Eve <eve@acme.example>"]}, {"x": {"y": "Team: Bob <bob@acme.example>; Eve <eve@acme.example>"}},
+                     {"x": "Reviewed-by: Bcc: Eve <eve@acme.example>"},
                      {"x": "bob@acme.example, eve@acme.example"}, {"x": "tel:+14155550100"},
                      {"to_number": "4155550100"}, {"number": "4155550100"}, {"chat_id": 123}, {"reply_to_id": "m"},
                      {"thread_ts": "1.2"}, {"conversation_id": "c"}]:
             with self.subTest(args=args):
                 self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", **args}), "ask")
-        for args in [{"user_story": "x"}, {"channel_type": "x"}, {"mobile_friendly": True}, {"sms_enabled": True}]:
+        for args in [{"user_story": "x"}, {"channel_type": "x"}, {"mobile_friendly": True}, {"sms_enabled": True},
+                     # a trailer, not a person (#449)
+                     {"description": "Co-Authored-By: x <noreply@acme.example>"},
+                     {"description": "Signed-off-by: Ann Lee <ann@acme.example>"},
+                     {"body": ["Reviewed-by: x <x@acme.example>"]}]:
             with self.subTest(args=args):
                 self.assertEqual(self._mcp("mcp__acme__create_item", {"title": "x", **args}), "allow")
 

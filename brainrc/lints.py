@@ -34,8 +34,10 @@ def domain_skills(src: Source) -> set[str]:
     ext = src.meta.get("extensions")
     gatework = ext.get("gatework") if isinstance(ext, dict) else None
     rows = gatework.get("domains") if isinstance(gatework, dict) else None  # validate names a bad shape
-    return {s for row in rows if isinstance(row, dict) for s in row.get("skills", []) if isinstance(s, str)} \
-        if isinstance(rows, list) else set()
+    if not isinstance(rows, list):
+        return set()
+    lists = [row.get("skills") for row in rows if isinstance(row, dict)]
+    return {s for skills in lists if isinstance(skills, list) for s in skills if isinstance(s, str)}
 
 
 def _split(text: str) -> tuple[dict[str, str], str]:

@@ -92,6 +92,15 @@ class LintTest(unittest.TestCase):
                 self.src.meta = meta
                 self.assertEqual(lints.findings(self.src), [])
 
+    def test_a_domains_row_whose_skills_is_not_a_list_names_no_skill(self):
+        # #462: an int or bool crashed the lint step; a string was read letter by letter
+        (self.root / "skills/acme-web/SKILL.md").write_text(DOMAIN.replace("## Validate", "## Steps"))
+        for skills in (5, True, "acme-web", [5, None]):
+            with self.subTest(skills=skills):
+                self.src.meta = {"extensions": {"gatework": {"domains": [{"files": "`web/*`", "skills": skills}]}}}
+                self.assertEqual(lints.domain_skills(self.src), set())
+                self.assertEqual(lints.findings(self.src), [])
+
     def test_agent_granted_tools_it_never_uses(self):
         (self.root / "agents/acme-checker.md").write_text(AGENT.format(tools="Read, Grep, Write, Bash"))
         self.assertEqual(lints.findings(self.src), [

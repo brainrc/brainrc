@@ -4,7 +4,8 @@ Replace this with who {{name}} is and what it owns, in a sentence or two.
 
 ## Method
 
-1. Replace these steps with how this agent does its job, one action each.
+1. Replace these steps with how this agent does its job, one action each, naming the commands it
+   runs and the files it may edit (validate warns about a granted tool the text never uses).
 
 ## Must not
 

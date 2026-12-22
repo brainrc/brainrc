@@ -25,14 +25,20 @@
 /tests/test_adapters.py @bxker
 /tests/test_adapter_goldens.py @bxker
 /tests/test_pack_settings_keys.py @bxker
+/tests/test_import_boundary.py @bxker
 
-# guard-rules: the guard's built-in rules and permissions, and their tests
+# guard-rules: the guard's built-in rules, modes, gate approvals and permissions, and their tests
 /brainrc/guard.py @bxker
+/brainrc/gate.py @bxker
 /brainrc/permissions.py @bxker
 /rules/30-guardrails.md @bxker
 /rules/40-security.md @bxker
 /tests/guard_cases.py @bxker
+/tests/guard_samples.py @bxker
 /tests/test_guard_rules.py @bxker
+/tests/test_guard_samples.py @bxker
+/tests/test_guard_mode.py @bxker
+/tests/test_gate.py @bxker
 /tests/test_permissions.py @bxker
 
 # install: what installs, updates, verifies and removes packs on a machine, and its tests
@@ -75,11 +81,13 @@
 **/dot-github/ @bxker
 /brainrc/release.py @bxker
 /scripts/check_dist.py @bxker
+/scripts/check_pr.py @bxker
 /scripts/homebrew_formula.py @bxker
 /scripts/risk_pr.py @bxker
 /tests/test_release_dist.py @bxker
 /tests/test_homebrew_formula.py @bxker
 /tests/test_validate_pack_action.py @bxker
+/tests/test_check_pr.py @bxker
 
 # review-rules: what decides which changes need a person, and its tests
 /.github/CODEOWNERS @bxker

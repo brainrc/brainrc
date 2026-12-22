@@ -12,6 +12,114 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.66 (2026-12-16)
+
+- `brainrc pin-mcp` marks each tool the guard will run with no prompt, by the guard's own check (a
+  read-only tool named like `delete_records`, or any tool in strict mode, still asks and gets no mark),
+  and asks before it adds hints to a pin that has none or a damaged entry, instead of adding them with
+  no confirmation (#453).
+
+## 0.8.65 (2026-12-16)
+
+- On a tool not named for a database, `DELETE payroll p` and `DELETE payroll a` (Oracle's DELETE with
+  no FROM, and a table alias) now ask instead of passing as English. A DELETE reads as English only by
+  a word like the or a outside a name or alias slot, so "Delete old branches" asks there too (#448).
+  An alias counts only after DELETE's table or a FROM, JOIN, USING, INTO or UPDATE name, so notes
+  such as "Call mom please" still pass.
+
+## 0.8.64 (2026-12-16)
+
+- An MCP call whose text is a commit trailer with one address (`Co-Authored-By: x <address>`,
+  `Signed-off-by:`, any `…-by:` line) no longer counts as reaching a person. A mail header line
+  (`Bcc: Eve <address>`), an address group, or any value under a key that names people still
+  counts (#449).
+
+## 0.8.63 (2026-12-15)
+
+- The guard's hard ask on `brainrc gate approve` and `brainrc guard mode` also covers code that reaches
+  brainrc's gate or guard module or its CLI (`from brainrc import gate`, `from brainrc.cli import main`,
+  `importlib.import_module('brainrc.' + 'gate')`), a program run from a variable (`$b gate approve`)
+  and `xargs brainrc` with its words from the input (#451).
+- The secrets guard refuses a command that writes the guard's settings through a glob
+  (`sed -i … $BRAINRC_HOME/guard-rules.js*`), as it already did for the gate files (#451). Only a
+  glob that can reach the settings folder counts, so `rm -f tests/guard*` still runs.
+
+## 0.8.62 (2026-12-15)
+
+- The guard's `brainrc gate approve` and `brainrc guard mode` asks no longer fire on a command
+  whose every part only reads or prints text: a commit message, `git log`, `grep` or `echo` that
+  quotes those words (#452). Anything else that holds the words still asks, including a pipe into a
+  shell, `python3 -c`, `man -P`, `git grep -O` (also bundled, as `-nO`), a `GIT_PAGER` or a
+  redirect into a file such as a git hook, and `python -m brainrc.__main__` and
+  `-m brainrc.cli` now count as brainrc. Both rules keep their guard samples.
+
+## 0.8.61 (2026-12-15)
+
+- The secrets guard reads a relative path such as `.`, `..` or `*/gat*` from the folder the tool
+  call runs in (the payload's `cwd`), not from the hook's own folder, in Claude Code and the other
+  harnesses alike. Before, `grep -r . .` or `cat */gat*` run from a folder above the settings home
+  got no objection when the hook started elsewhere, and from `/` every relative path counted as
+  above it (#455).
+
+## 0.8.60 (2026-12-15)
+
+- `brainrc status` always prints the guard mode and where it comes from, `balanced (the default)`
+  included, as the #450 changelog said it would (#454).
+
+## 0.8.59 (2026-12-15)
+
+- Every harness's adapter runs core's guards in its own process (#430): `guard_bridge` imports each
+  guard and calls its `evaluate` instead of starting a Python per guard, so a shell command in Cursor
+  starts one interpreter, not three, and takes about half as long (still just over the 50 ms bar
+  on GitHub's runners). Decisions are unchanged.
+  `docs/hook-latency.md` has the numbers.
+
+## 0.8.58 (2026-12-15)
+
+- **[pack contract]** Guard rules prove themselves (E36, #425). A pack's `match` and `tool` rules take
+  `samples` and `near_misses` (pack API 1.4): what the rule must match and what it must not.
+  `validate` fails when a rule decides one the other way, and a pack that requires `^1.4` must give
+  each rule at least one of each (older packs get a warning). Core's own command rules carry samples
+  in `tests/guard_samples.py`, and the tests run every sample through each harness's guard, so no
+  harness decides one differently.
+
+## 0.8.57 (2026-12-15)
+
+- `validate` warns about a rule over 400 tokens or a skill over 5,000, a domain skill missing one of
+  its four headings (Validate, Conventions, Review checklist, Never without approval), and an agent
+  whose `tools` grants a write or shell tool its text never uses. The caps and lists live in
+  `brainrc/lints.py` (#426).
+
+## 0.8.56 (2026-12-15)
+
+- Pins Gatework v0.9.4. Gatework 0.9.2 records an approved gate's shell steps with
+  `brainrc gate approve`, so the guard asks once for them; 0.9.3 declares `requires_api = "^1"`; 0.9.4
+  adds `brainrc-correct`, which turns a correction into a check, a rule line or a skill edit,
+  proposed as a draft for approval (#432).
+- `docs/gatework.md` says what `brainrc-correct` does, crediting Cursor's pstack (MIT) (#432).
+
+## 0.8.55 (2026-12-15)
+
+- Rules into checks, part 1 (E36): `tests/test_import_boundary.py` fails on any import in `brainrc/`
+  or a hook that isn't the standard library, and on a hook importing `brainrc` (#423). A new `PR
+  files` job in `validate.yml` runs `scripts/check_pr.py`: a PR may not edit `VERSION`,
+  `CHANGELOG.md` or `dist/`, adds exactly one `changelog.d` fragment (none with the `no-changelog`
+  label), and gives a reason on the same line for every skip, `noqa`, `type: ignore` or
+  `pragma: no cover` it adds (#424, #428). `docs/enforcement.md` names the check behind every rule in
+  `rules/` and `AGENTS.md`, or why it stays prose, and a test keeps it complete (#429).
+
+## 0.8.54 (2026-12-15)
+
+- Guard: a step approved with `brainrc gate approve` passes once inside the run's checkout for 24
+  hours (HMAC-signed; `gate.key` stays out of tool calls). (#412)
+- Guard: pinned MCP annotations decide read-only, destructive and open-world tools. (#413)
+- Guard: `guard.mode` strict, balanced and trusted each have their own rules, `brainrc guard mode`
+  switches with no apply, `brainrc status` shows the mode, and tool calls can't write the guard's
+  settings. (#414)
+- Guard: in tools that can't ask (Codex, Copilot, Gemini CLI, Cursor, Devin, Kiro, OpenCode), tier 1
+  steps such as a push of your own branch or a draft PR now pass, a tier 2 refusal says how to allow
+  it, and hard stops are still refused; docs/guardrails.md has a table per tool. (#415)
+
 ## 0.8.53 (2026-12-14)
 
 - Guard: an MCP SQL call is a read only if it reads under every dialect (`#` as a comment or an

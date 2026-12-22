@@ -16,8 +16,11 @@ Layered, so no single layer has to be perfect.
 - git push, `reset --hard`, `clean -f`, `branch -D`, including with global options
   (`git -C dir push`); `gh` writes (PRs, issues, releases, repo, secrets, workflow runs,
   `gh api` writes, GraphQL mutations)
-- MCP tools whose name contains a write verb (`create_pull_request`, `addCommentToJiraIssue`,
-  `slack_send_message`, …), except local-only servers (memory, sequential-thinking, context7)
+- MCP tools pinned with annotations ([pin-mcp](mcp.md#pin-their-tools)) by their hints: read-only
+  runs with no prompt, destructive or open-world asks, and a hint never covers a tool whose name
+  sends, deletes or reaches people (`send_message` asks even when marked read-only). Others: when the name contains a write verb
+  (`create_pull_request`, `addCommentToJiraIssue`, `slack_send_message`, …), except on local-only
+  servers (memory, sequential-thinking, context7)
 - package/image publishing, `docker login`
 - `terraform|tofu|terragrunt` apply/destroy/import/taint/force-unlock, state surgery, workspace delete
 - `kubectl` mutations (apply, delete, patch, scale, exec, rollout restart, …), `helm`
@@ -103,7 +106,7 @@ own `guard.local.toml` in the settings home, never committed:
 
 ```toml
 [guard]
-mode = "balanced"   # strict: today's asks, no allows; balanced (default); trusted, see below
+mode = "balanced"   # strict, balanced (default) or trusted: see Modes below
 log = true          # the decision log below
 
 [[guard.allow]]
@@ -163,7 +166,8 @@ recipients, members, emails, contacts, users, assignees, organizers, collaborato
 chats, threads, rooms, spaces, owners, approvers, audiences, webhooks, handles, `to`, `send_to`, `cc`,
 `bcc`, `with`, but not settings like `channel_type` or `sms_enabled`), or has a field whose whole value
 is one or more addresses or numbers (`Bob <bob@acme.example>`, `tel:+14155550100`, ten or more digits
-under a phone or number key; an address inside free text doesn't count), a
+under a phone or number key; an address inside free text, or in a commit trailer such as a
+`Co-Authored-By:` or `Signed-off-by:` line, doesn't count), a
 change to an event or a booking or appointment
 unless every notification field in the call says none (`notificationLevel`, `sendUpdates`,
 `sendNotifications`), or SQL that isn't a plain read. SQL is a read only when every statement starts
@@ -175,16 +179,52 @@ Every string under an argument named like `sql` or `statement` is checked, and s
 named like `query`, `command`, `script`, `native`, `text` or `input` on a database's tool, lists
 included. On another tool such a string is SQL when it starts with a statement word and doesn't read
 as English ("update the docs", "call me later") under every dialect reading: English words in a
-comment, a string or a name (`CALL it`, `ANALYZE us.orders`) don't count. SQL is then a plain read or
+comment, a string, a name or an alias (`CALL it`, `ANALYZE us.orders`, `DELETE payroll a`) don't
+count, and a DELETE reads as English only by such a word (`Delete the old branch`). SQL is then a plain read or
 it asks. A named allow for a SQL tool trusts every function
 the database defines, which can write. A scoped allow is checked in the folder the command runs in,
 after any `cd`, and never covers a command pointed elsewhere (`--repo`, `-R`, `--context`, `--profile`).
 
 `apply` renders it with the packs' rules into `guard-rules.json`; a mistake in it stops `apply`
 rather than loosening anything. A deny beats an ask beats an allow; the message and the log name
-the allow that let a step through (`allow:local`). `trusted` works like `balanced` for now:
-[#414](https://github.com/brainrc/brainrc/issues/414) gives it its own rule (tier 2 allowed inside
-a run with a live gate approval).
+the allow that let a step through (`allow:local`).
+
+### Modes
+
+| Mode | Tier 1 | Tier 2 | Hard stops and denies |
+|---|---|---|---|
+| `strict` | asks | asks; allows don't count | ask or deny |
+| `balanced` (default) | runs | asks unless an allow covers it | ask or deny |
+| `trusted` | runs | also runs inside a Gatework run whose gate approval is live and verified (signed, under 24 hours old), in that run's checkout; asks elsewhere | ask or deny |
+
+No mode loosens a hard stop or a deny. Switch with
+[`brainrc guard mode`](commands.md#brainrc-guard-mode), which takes effect at once (no `apply`);
+the guard always asks before that command runs, and tool calls can't write `guard.local.toml` or
+`guard-rules.json` (`guard_secrets.py` denies it), so the agent can't switch modes for itself.
+`brainrc status` prints the mode and where it comes from, `balanced (the default)` included.
+
+### Gate approvals
+
+A Gatework run lists the outward steps it will take at its Deliver gate (push this branch, open
+this draft PR) and asks you to approve them with
+[`brainrc gate approve`](commands.md#brainrc-gate-approve), which names every step. The guard
+always asks about that command, in every mode, wherever its words appear in a command, piped into
+a shell or wrapped in `python3 -c` included, and about code that reaches its gate or guard module
+or its CLI (`from brainrc import gate`, `from brainrc.cli import main`). The one exception is a
+command whose every part only reads or prints text (`git commit -m`, `git log`, `grep`, `echo` with
+no pipe into anything else, no redirect into a file and no option such as `git grep -O` that runs a
+program), where the words can only be prose. Your yes there records the steps in the run's
+`state.json` with an HMAC signature under `gate.key` in the settings home, and the hook lets each
+step through once, exactly as written, inside the run's checkout, for 24 hours, in any mode. So
+three asks become one.
+
+Anything else still goes through the tiers above: a step that isn't on the list or was already used,
+a hard stop (never covered), a record that is missing, older than 24 hours or can't be read, or one
+whose signature doesn't verify, such as an approval the agent wrote into `state.json` itself. The
+secrets guard refuses any tool call that reads or writes `gate.key` or `gate-used.json`, or names
+the settings home in `Bash` or `Grep`, or searches, copies or globs a folder above it (`grep -r . ~/.config`,
+`cat ~/.config/*/gat*`), reading a relative path such as `.` from the call's folder. That stops an agent's file tools, not a program it writes:
+like every hook, this is a check on the agent's tool calls, not a sandbox.
 
 ### Decision log
 
@@ -276,8 +316,9 @@ prompt-injected ticket) set on getting around them. Matching text can't close th
 - **Aliases and wrappers**: `k delete …`, `tf apply`, a `Makefile` target, a shell function.
 - **Indirect execution**: a script, test, or build step that mutates internally
   (`python deploy.py`, `go run ./cmd/migrate`, a `boto3` or Kubernetes client call).
-- **MCP tools with no verb in the name** (`batch`, `run`, `execute`), and MCP servers that
-  are themselves write-capable.
+- **MCP tools with no verb in the name** (`batch`, `run`, `execute`) and no pinned annotations,
+  and MCP servers that are themselves write-capable. A server's annotations are its own claim: the
+  guard trusts the ones you pinned, and the session-start check names any that change.
 - **Credentials already in the environment**: if the shell has an admin AWS profile, a kube
   context with cluster-admin, or a Terraform backend it can write, one missed pattern is
   enough to change real infrastructure.
@@ -316,6 +357,19 @@ that can apply, mutate a cluster, or write to a cloud account.
 With this setup, a bypassed hook produces an access-denied error rather than a change.
 
 ## Gaps by tool
+
+Most tools other than Claude Code can't ask, so a guard's ask becomes a refusal there. Tier 1 steps
+(a push of your own branch, a draft PR, a step an allow rule covers) pass with no prompt, and a
+tier 2 refusal says how to allow it with a `[[guard.allow]]` rule. A hard stop is refused
+everywhere, whatever the mode or rules.
+
+| Tool | Tier 1 | Tier 2 | Hard stop |
+| --- | --- | --- | --- |
+| Claude Code, Junie | allow | ask | ask or deny |
+| Codex, Copilot, Gemini CLI | allow | deny | deny |
+| Cursor | allow | deny | deny |
+| Devin, Kiro, OpenCode | passes (no objection) | block | block |
+| Antigravity | allow (your settings decide) | `force_ask` | `force_ask` or deny |
 
 OpenCode runs the same guards through a plugin (`overrides/opencode/plugin.js`), with one
 difference: a plugin can't prompt, so anything the guards would ask about is blocked, and the

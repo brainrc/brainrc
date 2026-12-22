@@ -75,7 +75,7 @@ class CopyModeTest(TempRepoCase):
             for got, src in pairs:
                 want = brainrc.adapters.get(entry["harness"]).copied_file(src.read_text(encoding="utf-8"), src)
                 self.assertEqual(got.read_text(encoding="utf-8"), want, got)
-        self.assertEqual(self.status(), (0, "Everything in sync.\n"))
+        self.assertEqual(self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))
         self.assertEqual(self.apply().strip(), "Everything in sync.")
 
     def test_a_changed_source_shows_as_an_update_and_apply_refreshes_the_copy(self):
@@ -88,7 +88,7 @@ class CopyModeTest(TempRepoCase):
         self.assertIn("code-reviewer.md", out)
         self.apply()
         self.assertEqual(dest.read_text(), source.read_text())
-        self.assertEqual(self.status(), (0, "Everything in sync.\n"))
+        self.assertEqual(self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))
 
     def test_an_edited_copy_is_reported_and_left_alone(self):
         self.apply()
@@ -121,12 +121,12 @@ class CopyModeTest(TempRepoCase):
         self.assertIn("UPDATE", self.status()[1])
         self.apply()
         self.assertEqual(links_under(self.home), [])
-        self.assertEqual(self.status(), (0, "Everything in sync.\n"))
+        self.assertEqual(self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))
         os.environ[copies.ENV] = "symlink"
         self.apply()
         self.assertTrue(links_under(self.home))
         self.assertFalse(copies.record_path().exists())
-        self.assertEqual(self.status(), (0, "Everything in sync.\n"))
+        self.assertEqual(self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))
 
     def test_uninstall_removes_the_copies_and_keeps_an_edited_one_as_a_backup(self):
         self.apply()
@@ -162,7 +162,7 @@ class CopyModeTest(TempRepoCase):
                                 capture_output=True, text=True, timeout=30, cwd=self.home)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertEqual(self.status(), (0, "Everything in sync.\n"))  # a run's __pycache__ doesn't count
+        self.assertEqual(self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))  # a run's __pycache__ doesn't count
 
     def test_a_dangling_link_in_a_skill_is_left_out_and_a_relative_one_followed(self):
         if not copies.can_symlink():

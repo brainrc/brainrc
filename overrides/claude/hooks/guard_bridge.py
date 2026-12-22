@@ -9,13 +9,15 @@ read, counts as no objection, as a broken Claude Code hook does.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))  # the guards beside this file, imported in objection()
 OUTWARD, SECRETS = "guard_outward.py", "guard_secrets.py"
 
 
@@ -26,34 +28,42 @@ def harness() -> str:
 
 
 def objection(guard: str, tool: str, tool_input: dict, cwd: str | None) -> tuple[str, str] | None:
-    """(decision, reason) when the guard asks or denies, else None."""
+    """(decision, reason) when the guard asks, denies or allows, else None. The guard runs in this
+    process (#430): starting a Python for each guard was most of a call's time."""
     payload = {"tool_name": tool, "tool_input": tool_input}
     if cwd:
         payload["cwd"] = cwd
+    os.environ["BRAINRC_GUARD_HARNESS"] = harness()  # the guard's decision log names the tool
     try:
-        run = subprocess.run([sys.executable, str(HERE / guard)], input=json.dumps(payload),
-                             capture_output=True, text=True, timeout=5,
-                             env={**os.environ, "BRAINRC_GUARD_HARNESS": harness()})
-        decision = json.loads(run.stdout).get("hookSpecificOutput", {}) if run.stdout.strip() else {}
-    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        found = importlib.import_module(guard.removesuffix(".py")).evaluate(payload)
+        decision, reason = found if found else (None, None)
+    except (Exception, SystemExit):  # a guard that can't run is no objection, as a broken hook is
         return None
-    if run.returncode != 0 or not isinstance(decision, dict):
-        return None
-    if decision.get("permissionDecision") in ("ask", "deny"):
-        return decision["permissionDecision"], str(decision.get("permissionDecisionReason")
-                                                    or "brainrc's guard objected.")
+    if decision in ("ask", "deny", "allow"):
+        return decision, str(reason or "brainrc's guard objected.")
     return None
 
 
-def decide(calls: list[tuple[str, str, dict]], cwd: str | None) -> tuple[str, str] | None:
-    """The strongest objection across calls: the first deny, else the first ask, else None."""
-    ask = None
+def verdict(calls: list[tuple[str, str, dict]], cwd: str | None) -> tuple[str, str] | None:
+    """What the guards make of the calls: the first deny, else the first ask, else an allow when a
+    guard allowed one (a tier 1 step such as a push of your own branch, or an allow rule) and none
+    objected, else None (no opinion: the harness's own approval decides)."""
+    ask = allow = None
     for guard, tool, tool_input in calls:
         found = objection(guard, tool, tool_input, cwd)
         if found and found[0] == "deny":
             return found
-        ask = ask or found
-    return ask
+        if found and found[0] == "ask":
+            ask = ask or found
+        elif found:
+            allow = allow or found
+    return ask or allow
+
+
+def decide(calls: list[tuple[str, str, dict]], cwd: str | None) -> tuple[str, str] | None:
+    """The strongest objection across calls: the first deny, else the first ask, else None."""
+    found = verdict(calls, cwd)
+    return found if found and found[0] != "allow" else None
 
 
 def blocked(decision: str, reason: str, harness: str) -> str:

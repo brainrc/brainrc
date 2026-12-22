@@ -6,7 +6,8 @@ Gemini CLI sends {"tool_name", "tool_input", "cwd", ...}: run_shell_command with
 tool_input.command, read_file, write_file and replace with tool_input.file_path (read_file's
 older absolute_path too), and MCP tools as mcp_<server>_<tool>. Its hooks reply "allow" or
 "deny", with no "ask", so an ask denies here and the agent is told to ask the user to run it
-themselves. No objection prints nothing, which leaves Gemini CLI's own confirmation in charge.
+themselves. A guard's allow (a tier 1 step, or an allow rule) replies allow; no opinion prints
+nothing, which leaves Gemini CLI's own confirmation in charge.
 Anything this hook can't handle is allowed, as a failing hook is.
 """
 from __future__ import annotations
@@ -55,8 +56,10 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
-    found = guard_bridge.decide(claude_calls(payload), cwd)
-    if found:
+    found = guard_bridge.verdict(claude_calls(payload), cwd)
+    if found and found[0] == "allow":
+        json.dump({"decision": "allow", "reason": found[1]}, sys.stdout)
+    elif found:
         json.dump({"decision": "deny", "reason": guard_bridge.blocked(*found, "Gemini CLI")}, sys.stdout)
     return 0
 

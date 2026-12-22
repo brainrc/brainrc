@@ -55,7 +55,7 @@ class MinimalProfileTest(ProfileCase):
         self.assertEqual(self.hook_commands(), [])
         self.assertEqual(brainrc.link_target(self.home / ".claude/CLAUDE.md"), self.settings_home / "instructions.md")
         code, out = quiet(brainrc.cmd_sync, False)
-        self.assertEqual((code, out.strip()), (0, "Everything in sync."))
+        self.assertEqual((code, out.strip().splitlines()[-1]), (0, "Everything in sync."))
         self.assertEqual(brainrc.doctor_findings(), [])
 
     def test_switching_to_minimal_removes_what_full_installed(self):
@@ -94,7 +94,7 @@ class ExcludeTest(ProfileCase):
         self.assertNotIn("brainrc-infra-reviewer.md", self.links(".claude/agents"))
         self.assertIn("brainrc-terraform", self.links(".claude/skills"))
         self.assertIn("brainrc-verifier.md", self.links(".claude/agents"))
-        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip(), "Everything in sync.")
+        self.assertEqual(quiet(brainrc.cmd_sync, False)[1].strip().splitlines()[-1], "Everything in sync.")
 
     def test_validate_still_checks_excluded_items(self):
         self.local('profile = "minimal"\nexclude = ["skills/*"]\n')

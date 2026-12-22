@@ -49,7 +49,7 @@ from pathlib import Path
 from . import adapters, config
 from .config import ConfigError
 from . import scope as pack_scope
-from .sources import Source
+from .sources import Source, parse_constraint
 
 ACTIONS = ("deny", "ask", "allow")
 MODES = ("strict", "balanced", "trusted")  # the hooks' guard_common.MODES
@@ -122,6 +122,60 @@ def check(meta: dict, where: str) -> list[str]:
                 errors += _sandbox_errors(rule, has[0], action, meta, at)
             errors += pack_scope.check(rule.get("scope"), f"{at}")
     return errors
+
+
+SAMPLES_API = (1, 4, 0)  # the pack API that added `samples` and `near_misses` (#425)
+
+
+def sample_findings(meta: dict, where: str) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for each command and tool rule's `samples` (what it must match) and
+    `near_misses` (what it must not), each one simple command or one tool name, read as the hook
+    reads it. A sample the rule doesn't decide as stated fails. A rule
+    without them fails in a pack that requires pack API 1.4 or later, and warns in older ones."""
+    errors, warnings = [], []
+    required = _min_api(meta.get("requires_api")) >= SAMPLES_API
+    for action in ACTIONS:
+        rules = _table(meta).get(action)
+        for i, rule in enumerate(rules if isinstance(rules, list) else []):
+            at = f"{where}: guard.{action}[{i}]"
+            if not isinstance(rule, dict) or [k for k in KINDS if k in rule] not in (["match"], ["tool"]):
+                continue  # check() reports it; path and host rules go to the sandbox, which has no samples
+            if "match" in rule and _match_errors(rule["match"], at):
+                continue
+            samples, near = rule.get("samples"), rule.get("near_misses")
+            if not samples or not near:
+                missing = " and ".join(f"`{k}`" for k, v in (("samples", samples), ("near_misses", near)) if not v)
+                text = (f"{at}: add {missing}: one or more commands or tools the rule must match, and one or "
+                        "more it must not (docs/packs.md#guard-rules)")
+                (errors if required else warnings).append(text)
+            for key, want in (("samples", True), ("near_misses", False)):
+                for sample in rule.get(key) if isinstance(rule.get(key), list) else []:
+                    if isinstance(sample, str) and _rule_matches(rule, action, sample) is not want:
+                        verb = "doesn't match" if want else "matches"
+                        errors.append(f"{at}: `{key}` holds `{sample}`, which the rule {verb}")
+    return errors, warnings
+
+
+def _min_api(text) -> tuple[int, ...]:
+    """The lowest pack API version a `requires_api` pin accepts, or (0, 0, 0)."""
+    try:
+        clauses = parse_constraint(str(text)) if text is not None else []
+    except ValueError:
+        return (0, 0, 0)
+    return max((v for op, v in clauses if op in (">=", ">", "==")), default=(0, 0, 0))
+
+
+def _rule_matches(rule: dict, action: str, sample: str) -> bool:
+    """Whether a rule matches a sample as the hook decides it: a deny or ask's words in order after
+    the program, an allow's word for word, a tool rule's glob."""
+    hook = _hook()
+    if "tool" in rule:
+        return isinstance(rule["tool"], str) and hook.tool_matches(sample, rule["tool"])
+    try:
+        rule_words, command = words(rule["match"]), shlex.split(sample)
+    except ValueError:
+        return False
+    return (hook.allow_matches if action == "allow" else hook.rule_matches)(rule_words, command)
 
 
 def _match_errors(match, at: str) -> list[str]:
@@ -341,3 +395,75 @@ def sandbox(srcs: list[Source], harness: str) -> dict:
                 if rule[kind] not in found:
                     found.append(rule[kind])
     return out
+
+
+MODE_NOTES = {
+    "strict": "every outward step asks; no allows",
+    "balanced": "tier 1 steps (an own-branch push, a draft PR) and your allows run with no prompt",
+    "trusted": "balanced, plus tier 2 steps inside a Gatework run with a live gate approval",
+}
+
+
+def current_mode() -> tuple[str, str]:
+    """(mode, where it comes from) as the hooks read it: guard-rules.json, else the default."""
+    try:
+        data = json.loads(rules_file().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return DEFAULT_MODE, "the default"
+    except (OSError, ValueError):
+        return "strict", f"{config.tilde(rules_file())} can't be read, so the hooks fall back to strict"
+    mode = data.get("mode") if isinstance(data, dict) else None
+    return (mode, config.tilde(local_file()) if local_file().is_file() else "the default") \
+        if mode in MODES else (DEFAULT_MODE, "the default")
+
+
+def _set_mode_text(text: str, mode: str) -> str:
+    """guard.local.toml's text with [guard] mode set, the rest kept as written."""
+    lines = text.splitlines()
+    table = None
+    for i, line in enumerate(lines):
+        head = line.strip()
+        if head.startswith("["):
+            table = head
+        elif table == "[guard]" and re.match(r"\s*mode\s*=", line):
+            lines[i] = f'mode = "{mode}"'
+            return "\n".join(lines) + "\n"
+    at = next((i for i, line in enumerate(lines) if line.strip() == "[guard]"), None)
+    if at is None:
+        return "\n".join(["[guard]", f'mode = "{mode}"', *([""] + lines if lines else [])]) + "\n"
+    lines.insert(at + 1, f'mode = "{mode}"')
+    return "\n".join(lines) + "\n"
+
+
+def cmd_mode(mode: str | None) -> int:
+    """`brainrc guard mode [MODE]`: print the guard's mode, or set it in guard.local.toml and
+    guard-rules.json at once, so the hooks use it from their next call with no apply or reinstall."""
+    if mode is None:
+        now, source = current_mode()
+        print(f"Guard mode: {now} ({source}): {MODE_NOTES[now]}.")
+        return 0
+    if mode not in MODES:
+        print(f"ERROR guard mode must be one of {', '.join(MODES)}, not {mode!r}")
+        return 1
+    path, was = local_file(), current_mode()[0]
+    old = path.read_text(encoding="utf-8") if path.is_file() else None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_set_mode_text(old or "", mode), encoding="utf-8")
+    try:
+        mine = local()
+    except ConfigError as e:
+        path.write_text(old, encoding="utf-8") if old is not None else path.unlink()
+        print(f"ERROR {e}\n\nNothing changed. Fix the file named, then re-run.")
+        return 1
+    try:
+        data = json.loads(rules_file().read_text(encoding="utf-8"))
+        data = data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        data = None
+    if data is None:  # no packs' rules yet: the file apply would write from guard.local.toml alone
+        data = {"version": VERSION, "generated_by": f"brainrc apply from each pack's pack.toml and {LOCAL_FILE}",
+                "log": mine["log"], "rules": mine["rules"]}
+    data["mode"] = mode
+    rules_file().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(f"Guard mode: {mode} (was {was}): {MODE_NOTES[mode]}. The hooks use it from their next call.")
+    return 0

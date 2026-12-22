@@ -13,7 +13,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import adapters, capabilities, config, copies, guard, guardlog, risk
+from . import adapters, capabilities, config, copies, gate, guard, guardlog, risk
 from .config import (
     ConfigError,
     check_config,
@@ -398,6 +398,9 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         names = ", ".join(f"{n} ({tilde(home)})" for n, home in missing.items())
         print(f"Skipped, not installed: {names}. To manage one anyway, set `enabled = true` "
               "for it in harnesses.local.toml.")
+    if not apply:
+        now = guard.current_mode()
+        print(f"Guard mode: {now[0]} ({now[1]}).")  # "balanced (the default)" too (#454)
     if not changes and not conflicts:
         print("Everything in sync.")
     elif not apply and changes:
@@ -858,13 +861,31 @@ def _parser() -> argparse.ArgumentParser:
                            "by rule and by the tool that made the call, newest days first. Reads only.")
     p.add_argument("--days", type=int, default=7, help="how many days back to count (default 7)")
     p.add_argument("--json", action="store_true", help="print the counts as JSON")
+    p = actions.add_parser("mode", help="show or switch the guard's mode (strict, balanced, trusted)",
+                           description="With no argument, print the guard's mode. With one, write it to "
+                           "guard.local.toml and guard-rules.json; the hooks use it from their next call, "
+                           "with no apply or reinstall. strict: every outward step asks. balanced (the "
+                           "default): tier 1 steps and your allows run with no prompt. trusted: balanced, plus "
+                           "tier 2 steps inside a Gatework run with a live gate approval. No mode loosens a "
+                           "deny or a hard stop, and the guard asks before a tool call switches it.")
+    p.add_argument("mode", nargs="?", choices=("strict", "balanced", "trusted"), help="the mode to switch to")
+    p = add("gate", "approve the outward steps of a Gatework run once", "Record the steps a person "
+            "approved at a Gatework gate in the active run's state.json, signed with a key in the settings "
+            "home. The guard hooks then let each step through once, exactly as written, for 24 hours. The "
+            "guard always asks before this command runs.")
+    actions = p.add_subparsers(dest="action", metavar="<action>", title="actions", required=True)
+    p = actions.add_parser("approve", help="approve each step once",
+                           description="Approve each step once: one command per argument, quoted, exactly "
+                           "as the run will execute it. Replaces the run's last approval.")
+    p.add_argument("steps", nargs="+", metavar="step", help="a command, quoted, e.g. 'git push -u origin feat'")
     p = add("risk", "grade a diff low, medium or high, and say why", "Read the diff from the merge "
             "base of --base to --head (the working tree and untracked files without --head) and grade "
             "it from one table of path classes: hooks, guard rules, install, CI and release, secrets "
-            "and the pack schema are high; dependencies and code are medium; docs, tests and examples "
-            "are low. A diff gets its highest class. Changing a pack's [guard] rules or adding a "
-            "credential file makes it high; a large diff or one that removes tests is at least medium. "
-            "CODEOWNERS, the risk workflow and Gatework read the same table. Reads only.")
+            "and the pack schema are high; dependencies, code and any test code are medium; docs, "
+            "examples and test data are low. A diff gets its highest class. Changing a pack's [guard] "
+            "rules or adding a credential file makes it high; a large diff or one that removes or skips "
+            "tests is at least medium. CODEOWNERS, the risk workflow and Gatework read the same table. "
+            "Reads only.")
     p.add_argument("paths", nargs="*", metavar="PATH",
                    help="grade these paths instead of a diff, as a planned change would touch them")
     p.add_argument("--base", metavar="REF", help="compare with this ref (default: origin/HEAD, else main)")
@@ -947,10 +968,14 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_release_notes(args.notes) if args.notes else cmd_release(dry_run=args.dry_run)
     if cmd == "doctor":
         return cmd_doctor()
+    if cmd == "guard" and args.action == "mode":
+        return guard.cmd_mode(args.mode)
     if cmd == "risk":
         return risk.cmd_risk(args.paths, args.base, args.head, args.json, args.table)
     if cmd == "guard":
         return guardlog.cmd_stats(args.days, args.json)
+    if cmd == "gate":
+        return gate.cmd_approve(args.steps)
     if cmd == "update":
         return cmd_update(args.packs, args.yes)
     if cmd == "search":

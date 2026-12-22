@@ -205,6 +205,68 @@ class PinMcpTest(PinCase):
         self.assertIn("acme-local", mcp_pins.read())
 
 
+class AnnotationTest(PinCase):
+    """#413: pins keep each tool's annotation hints, and a flipped hint is named as such."""
+
+    def test_pin_records_hints_and_a_flipped_hint_is_reported(self):
+        read = {**tool("acme_search"), "annotations": {"readOnlyHint": True, "title": "Search"}}
+        self.serve([read, tool("acme_open")])
+        self.pin()
+        self.assertEqual(mcp_pins.read()["acme-local"]["annotations"], {"acme_search": {"readOnlyHint": True}})
+        self.assertIsNone(self.run_hook())
+        self.serve([{**read, "annotations": {"readOnlyHint": False, "destructiveHint": True}}, tool("acme_open")])
+        self.assertIn("acme-local: changed the annotations of acme_search", self.run_hook()["systemMessage"])
+        out = self.pin(yes=False, code=1)
+        self.assertIn("~ tool   acme_search  (annotations changed)", out)
+        self.assertNotIn("read-only", out)  # no longer read-only
+
+    def test_each_read_only_tool_is_named(self):
+        # #453: a pinned readOnlyHint runs the tool with no prompt, so pin-mcp says which.
+        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}, tool("acme_open")])
+        out = self.pin(yes=False, code=1)
+        self.assertIn("+ tool   acme_search  (read-only: runs with no prompt)", out)
+        self.assertRegex(out, r"\+ tool   acme_open\n")
+
+    def test_an_old_pin_asks_before_it_gains_hints(self):
+        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}, tool("acme_open")])
+        self.pin()
+        pins = json.loads(mcp_pins.pins_path().read_text())
+        del pins["servers"]["acme-local"]["annotations"]
+        mcp_pins.pins_path().write_text(json.dumps(pins))
+        self.assertIsNone(self.run_hook())  # no hints pinned yet: nothing to compare them with
+        out = self.pin(yes=False, code=1)  # #453: the hints are a change to approve
+        self.assertIn("~ tool   acme_search  (annotations added)  (read-only: runs with no prompt)", out)
+        self.assertNotIn("acme_open", out)
+        self.assertNotIn("annotations", mcp_pins.read()["acme-local"])
+        self.pin()
+        self.assertEqual(mcp_pins.read()["acme-local"]["annotations"], {"acme_search": {"readOnlyHint": True}})
+
+    def test_the_mark_follows_the_guards_own_check(self):
+        # #453: a read-only hint alone isn't a promise: a hard word in the name, or strict mode, still asks.
+        ro = {"readOnlyHint": True}
+        self.serve([{**tool(n), "annotations": ro} for n in ("acme_search", "acme_delete_records", "acme_send")])
+        out = self.pin(yes=False, code=1)
+        self.assertIn("+ tool   acme_search  (read-only: runs with no prompt)", out)
+        self.assertRegex(out, r"\+ tool   acme_delete_records\n")
+        self.assertRegex(out, r"\+ tool   acme_send\n")
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        (self.settings_home / "guard-rules.json").write_text('{"mode": "strict", "rules": []}')
+        out = self.pin(yes=False, code=1)
+        self.assertNotIn("read-only", out)
+
+    def test_a_damaged_hints_entry_asks_like_a_missing_one(self):
+        self.serve([{**tool("acme_search"), "annotations": {"readOnlyHint": True}}, tool("acme_open")])
+        self.pin()
+        for bad in ([], "x", 3):
+            with self.subTest(annotations=bad):
+                pins = json.loads(mcp_pins.pins_path().read_text())
+                pins["servers"]["acme-local"]["annotations"] = bad
+                mcp_pins.pins_path().write_text(json.dumps(pins))
+                out = self.pin(yes=False, code=1)  # no terminal and no --yes: nothing written
+                self.assertIn("~ tool   acme_search  (annotations added)", out)
+                self.assertEqual(mcp_pins.read()["acme-local"]["annotations"], bad)
+
+
 class HookTest(PinCase):
     def test_no_pins_no_output(self):
         self.assertIsNone(self.run_hook())

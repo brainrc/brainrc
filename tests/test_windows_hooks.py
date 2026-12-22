@@ -224,7 +224,7 @@ class WindowsApplyTest(TempRepoCase):
     def test_apply_is_in_sync_after_and_uninstall_removes_the_hooks(self):
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
-        self.assertEqual(quiet(brainrc.cmd_sync, False), (0, "Everything in sync.\n"))
+        self.assertEqual(quiet(brainrc.cmd_sync, False), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))
         codex = json.loads((self.home / ".codex/hooks.json").read_text())
         (entry,) = codex["hooks"]["PreToolUse"][0]["hooks"]
         self.assertIn("/.codex/hooks/brainrc/guard.py", entry["commandWindows"])

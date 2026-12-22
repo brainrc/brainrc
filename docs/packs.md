@@ -305,10 +305,14 @@ A pack adds rules to core's guard in `pack.toml`, without a hook of its own:
 [[guard.deny]]                 # refused
 match = "acme-deploy prod"
 reason = "deploys to production, which only the release pipeline does"
+samples = ["acme-deploy prod", "acme-deploy --wait prod"]   # what it must match
+near_misses = ["acme-deploy staging", "acme-deploy-docs prod"]   # what it must not
 
 [[guard.ask]]                  # asked about first
 tool = "mcp__acme-jira__*transition*"
 reason = "moves an Acme ticket to another status"
+samples = ["mcp__acme-jira__transition_issue"]
+near_misses = ["mcp__acme-jira__get_issue"]
 scope = { kube_contexts = ["acme-*"] }   # optional: in place of the pack's [scope]
 ```
 
@@ -317,6 +321,14 @@ from any directory, after `VAR=value`, `sudo` or `env`) and then the other words
 with other words and flags allowed between them; each word may be a glob. `tool` is a glob for an
 MCP tool's full name. A rule takes effect only where the pack's [`[scope]`](#scope) matches the
 directory the command runs in, or the rule's own `scope` when it sets one.
+
+`samples` and `near_misses` (pack API 1.4) prove the rule: commands, or MCP tool names for a
+`tool` rule, that it must match and that it must not, one simple command each, matched as the
+guard matches it. `validate` fails when the rule decides one of them the other way. A pack that
+requires pack API 1.4 or later (`requires_api = "^1.4"`) must give each `match` and `tool` rule at
+least one of each, and `validate` fails without them; older packs get a warning. Core's own rules
+carry samples too ([tests/guard_samples.py](../tests/guard_samples.py)), and the tests run every
+sample through each harness's guard, so no harness decides one differently.
 
 `apply` renders every enabled pack's rules, with their scopes, into
 `$BRAINRC_HOME/guard-rules.json`, and core's `guard_outward.py` checks them on every Bash and MCP
@@ -597,7 +609,7 @@ Packs pin the **pack API**, the version of what packs can rely on, not brainrc's
 requires_api = "^1"
 ```
 
-The pack API version is `PACK_API` in `brainrc/packapi.py` (now `1.3`). Core releases that change
+The pack API version is `PACK_API` in `brainrc/packapi.py` (now `1.4`). Core releases that change
 only content (skills, rules, docs, fixes) leave it alone, so a pin survives them. `requires_api`
 takes comma-separated clauses of `>=`, `>`, `<=`, `<`, `==`, `!=` or `^` and a version (missing
 parts are zero, a bare version means `>=`, and `^1` means `>=1.0, <2`).
@@ -615,8 +627,8 @@ schemas; the [layout](#layout) and the frontmatter each file needs; item kinds a
 [naming](#naming) patterns; and the names a [validator plugin](#validator-plugins) may define,
 with the arguments core passes each function. [docs/schemas/pack-api/1.0.json](schemas/pack-api/1.0.json) is the frozen list;
 1.1 adds [facts](#facts) (`max_fact_age_days`, and `verified` and `owner` in a skill's references), and
-1.2 the `[[claims]]` extractors for [auditing facts](#auditing-facts), and 1.3 `[[guard.allow]]`
-[guard rules](#guard-rules).
+1.2 the `[[claims]]` extractors for [auditing facts](#auditing-facts), 1.3 `[[guard.allow]]`
+[guard rules](#guard-rules), and 1.4 their `samples` and `near_misses`.
 Core's tests build the live contract (the schemas, the kinds, models, naming patterns and
 validator calls from the code, and a written list of the layout) and fail when it differs from
 the frozen list for `PACK_API`; `python3 scripts/pack_api.py --write` freezes a new version.
@@ -656,5 +668,12 @@ and agents); the [naming](#naming) rules; collisions; extension references and
 [tests](#pack-tests). A skill named in prose counts only when its name has a hyphen and starts with
 the pack's prefix or a first part two known skills share, so "the follow-up skill" stays prose. A
 relative link in a rule warns, since rules are rendered into each harness's own file; link a URL.
+It also warns, from
+[`brainrc/lints.py`](../brainrc/lints.py), where the caps and lists live: a rule file over 400
+tokens or a `SKILL.md` over 5,000; a skill a [Domains row](#extensions) names without
+`## Validate`, `## Conventions`, `## Review checklist` and `## Never without approval` headings
+(a heading counts when it starts with the name's first two words, so `## Validate (offline)` does);
+and an agent granted `Write`, `Edit`, `MultiEdit`, `NotebookEdit` or `Bash` whose prompt never
+names the tool or a word for using it (write, edit, run and the like).
 `apply` refuses a pack only for what would break the install (frontmatter, names, collisions,
 tags, links in skills, agents and commands); the rest only `validate` reports.

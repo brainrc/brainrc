@@ -9,8 +9,10 @@ Everything else produces no output, leaving the normal permission flow unchanged
 Covers git/GitHub, package and image publishing, Terraform/OpenTofu/Terragrunt, Kubernetes,
 Helm, Argo CD, Flux, AWS CLI writes and secret reads, database migrations and SQL against
 non-local databases, and host reboot/poweroff. Commands wrapped in
-`sh -c '...'`, `eval`, `$(...)`, or backticks are checked too. MCP tools whose name contains a
-write verb (create, update, send, merge, ...) are asked about, except on local-only servers.
+`sh -c '...'`, `eval`, `$(...)`, or backticks are checked too. An MCP tool pinned with annotation
+hints (`brainrc pin-mcp`, #413) is decided from them: read-only runs with no prompt, a destructive
+or open-world one asks. Any other MCP tool whose name holds a write verb (create, update, send,
+merge, ...) is asked about, except on local-only servers.
 Dry runs and clearly local-only operations pass through without a prompt.
 
 Packs add rules of their own as [[guard.deny]] and [[guard.ask]] in pack.toml (#141): `brainrc
@@ -22,6 +24,8 @@ Each finding has a tier (guard_tiers.py, E34): a hard stop always asks; tier 2 a
 or guard.local.toml's [[guard.allow]] covers it; tier 1 (your own branch pushed to origin, a draft
 PR) runs with no prompt in balanced mode. The hook says "allow" only when every simple command in
 the call is covered or harmless; otherwise it asks, or leaves the call to the tool's own prompts.
+A step approved at a Gatework gate with `brainrc gate approve` (guard_gate.py) is covered once, in
+any mode; a hard stop never is.
 """
 from __future__ import annotations
 
@@ -35,8 +39,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits beside this hook
 import guard_common  # noqa: E402
+import guard_gate  # noqa: E402
 import guard_tiers  # noqa: E402
-from guard_tiers import HARD, TIER1  # noqa: E402
+from guard_tiers import HARD, TIER1, TIER2  # noqa: E402
 
 # Up to the end of the current simple command (don't match across ; && || |).
 SAME_CMD = r"[^|;&\n]*"
@@ -82,6 +87,7 @@ RULES: list[tuple[str, str, str]] = [
     ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bsecretsmanager\s+get-secret-value\b", "reveals secret values"),
     ("aws-secret-read", r"\baws\b" + SAME_CMD + r"\bssm\s+get-parameters?\b" + SAME_CMD + r"--with-decryption",
      "reveals secret values"),
+    # gate approvals (#412) and the guard's mode (#414) are read word by word in _segment_reason
     # hosts (Proxmox and Talos rules: examples/pack-homelab)
     ("host-power", r"(^|[;&|]\s*|\bsudo\s+)(reboot|shutdown|poweroff|halt)\b", "reboots or powers off a host"),
 ]
@@ -182,6 +188,10 @@ _ONE = rf"(\"[^\"]*\"|[^<>,;@\"\n]*)\s*<\s*{_ADDR}\s*>|{_ADDR}|(tel:|sms:)\+?\d[
 # A value that is one or more addresses or numbers and nothing else ("Bob" <bob@acme.example>,
 # a@acme.example; b@acme.example, tel:+14155550100), under any key.
 MCP_PERSON_VALUE = re.compile(rf"\s*({_ONE})(\s*[,;]\s*({_ONE}))*\s*[,;]?\s*")
+# A commit trailer with one address (Co-Authored-By: x <x@acme.example>, Signed-off-by: ...) is text,
+# not a person to reach, unless a people key holds it (#449). A header line (Bcc: Eve <eve@...>) or an
+# address group (Team: Bob <...>, Eve <...>;) still counts.
+MCP_TRAILER = re.compile(rf"\s*[A-Za-z][\w-]*-by:\s*[^<>,;:@\"\n]*<\s*{_ADDR}\s*>\s*", re.I)
 # Keys whose plain digits are a phone number (msisdn: "14155550100").
 MCP_PHONE_KEY = re.compile(r"phone|msisdn|mobile|sms|^tel$|(^|_)to($|_)|number$", re.I)
 # Key endings that describe a setting, not the people themselves (user_story, channel_type).
@@ -282,6 +292,7 @@ SQL_NAME_AFTER = SQL_OBJECTS | {"CALL", "EXEC", "EXECUTE", "NOTIFY", "LISTEN", "
                                 "JOIN", "UPDATE", "TRUNCATE", "ANALYZE", "OPTIMIZE", "VACUUM", "PURGE", "KILL",
                                 "DESCRIBE", "DESC", "USE", "ON", "TO", "LOCK", "CLUSTER", "REINDEX", "REFRESH",
                                 "BY", "USING", "AS", "EXISTS"}
+SQL_ALIAS_AFTER = {"FROM", "JOIN", "USING", "INTO", "UPDATE"}  # a table name, then maybe an alias (#448)
 SQL_KEYWORDS = SQL_NAME_AFTER | {"ADD", "RENAME", "OWNER", "IF", "NOT", "CASCADE", "RESTRICT", "WITH", "FOR",
                                  "IN", "ALL", "PARTITION", "FULL", "VERBOSE", "FINAL", "WHERE", "SET", "VALUES",
                                  "SELECT", "RETURNING", "LIMIT", "GO", "AND", "OR", "COLUMN", "IS", "NULL"}
@@ -380,6 +391,9 @@ def _sql_start(text: str) -> bool:
     return bool(word) and word.group(0).upper() in SQL_START or head.startswith("/*!")
 
 
+# Added to a tier 2 ask, which an allow can cover (a hard stop's ask never gets it).
+ALLOW_HINT = (" To let steps like this run with no prompt, add a [[guard.allow]] rule to guard.local.toml "
+              "in the settings home (docs/guardrails.md).")
 # Servers whose writes stay on this machine.
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
@@ -517,9 +531,110 @@ def _aws_write(seg: list[str], i: int) -> bool:
     return bool(AWS_WRITE_VERB.match(op))
 
 
+GATE_APPROVE = ("gate-approve",
+                "brainrc gate approve lets each step it names run once with no further prompt; check every one")
+GUARD_MODE = ("guard-mode", "brainrc guard mode changes what the guard lets through with no prompt")
+STEP_RULES = (GATE_APPROVE, GUARD_MODE)  # decided on tokens, not by a regex in RULES (#452)
+# brainrc's gate or guard module, or its CLI, reached from code (#451): `import brainrc.gate`,
+# `from brainrc import gate`, `from brainrc.cli import main`, `import_module('brainrc.' + 'gate')`.
+BRAINRC_MODULE = re.compile(r"\bbrainrc\.(gate|guard|cli)\b|\bfrom\s+brainrc\s+import\b[^;\n]*?\b(gate|guard|cli)\b"
+                            r"|\b(import_module|__import__)\s*\(\s*['\"]brainrc\b")
+# The two rules' old whole-command patterns (#412, #414). They still apply unless every simple
+# command only reads text (#452 round 2): a pipe into sh, an interpreter's -c, a pager or editor
+# setting all run what they read, so quoted words there may be a command.
+STEP_PATTERNS = (
+    (*GATE_APPROVE, re.compile(r"\bbrainrc\b" + SAME_CMD + r"\bgate\s+approve\b|\bbrainrc\.gate\b")),
+    (*GUARD_MODE, re.compile(r"\bbrainrc\b" + SAME_CMD + r"\bguard\s+mode\s+[^\s-]|\bbrainrc\.guard\b")),
+)
+# Programs that only read text or paths, so a quoted `brainrc gate approve` there is prose (#452).
+# Pagers (less, more, man) and sort (--compress-program) can run commands, so they aren't here.
+TEXT_PROGRAMS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "ls", "cat", "head", "tail", "wc", "file",
+                 "stat", "tree", "echo", "printf", "diff", "du", "which", "type", "uniq", "cd", "pwd", "true"}
+# git counts only with its subcommand first (no `-c` that could set an alias or a hook) and one of these.
+GIT_TEXT = {"commit", "log", "grep", "tag", "notes"}
+# Options that make a text program run another one: man -P, git grep -O, git log --ext-diff, rg --pre.
+RUNS_OPTIONS = ("-P", "-O", "--open-files-in-pager", "--ext-diff", "--textconv", "--pre", "--pager",
+                "--exec", "--editor")
+BRAINRC_PROGRAMS = ("brainrc", "brainrc.py", "brainrc.__main__", "brainrc.cli")
+
+
+def _text_program(run: list[str]) -> bool:
+    """True when the command run only reads text: a program in TEXT_PROGRAMS, or git with a text-only
+    subcommand first, and no option that runs another program."""
+    if not run:
+        return False
+    name = _name(run[0])
+    if not (name in TEXT_PROGRAMS or (name == "git" and run[1:2] and run[1] in GIT_TEXT)):
+        return False
+    return not any(_runs_option(t) for t in run[1:])
+
+
+def _runs_option(token: str) -> bool:
+    """An option that may run another program: -P or -O, also inside a bundle of short options
+    (`git grep -nO'cmd'`), or a long one in RUNS_OPTIONS or a prefix of one, since git takes
+    unambiguous abbreviations (`--open`, `--ext`) (#452 round 3)."""
+    if token.startswith("--"):
+        name = token.split("=", 1)[0]
+        return len(name) > 2 and any(o.startswith(name) for o in RUNS_OPTIONS if o.startswith("--"))
+    return token.startswith("-") and ("P" in token or "O" in token)
+
+
+def _only_text(command: str, segments: list[list[str]]) -> bool:
+    """Every simple command reads text and runs nothing: no VAR=value or wrapper, no here-string or
+    here-doc, no command substitution, no redirect into a file (a git hook it then runs), and each
+    program in TEXT_PROGRAMS (#452 rounds 2 and 3)."""
+    if any(mark in command for mark in ("<<", "`", "$(", "<(", ">")):  # > can write a hook or rc file
+        return False
+    return bool(segments) and all(_command_run(seg) == seg and _text_program(seg) for seg in segments)
+
+
+def _step_fallback(command: str, segments: list[list[str]]) -> list[tuple[str, str, str]]:
+    """gate-approve and guard-mode by their whole-command patterns, unless every simple command only
+    reads text, where the words can only be prose (#452 round 2)."""
+    if _only_text(command, segments):
+        return []
+    texts = [command] + [" ".join(seg) for seg in segments]
+    return [(rule_id, reason, hit.group(0)) for rule_id, reason, pattern in STEP_PATTERNS
+            if (hit := next((m for t in texts if (m := pattern.search(t))), None))]
+
+def _brainrc_step(seg: list[str], i: int) -> tuple[str, str, str] | None:
+    """gate-approve or guard-mode when seg[i] runs brainrc (`brainrc`, `scripts/brainrc.py`, or
+    `python -m brainrc`, where brainrc is its own word). A quoted argument is one token, so
+    `git commit -m 'brainrc gate approve'` and `grep 'brainrc guard mode' docs` never match (#452)."""
+    name = _name(seg[i])
+    if name not in BRAINRC_PROGRAMS and not name.startswith("$"):  # `$b gate approve` (#451)
+        return None
+    words = _words(seg, i + 1)
+    if name.startswith("$") is False and i and _name(seg[i - 1]) in ("xargs", "parallel") \
+            and (not words or words[-1:] == ["gate"] or words[-2:] == ["guard", "mode"] or words[-1:] == ["guard"]):
+        return (*GATE_APPROVE, "xargs brainrc")  # its words come from the input (#451)
+    for k in range(len(words)):
+        if words[k:k + 2] == ["gate", "approve"]:
+            return (*GATE_APPROVE, "brainrc gate approve")
+        if words[k:k + 2] == ["guard", "mode"] and len(words) > k + 2:
+            return (*GUARD_MODE, "brainrc guard mode " + words[k + 2])
+    return None
+
+
+def _brainrc_module(seg: list[str]) -> tuple[str, str, str] | None:
+    """Code that imports brainrc.gate or brainrc.guard (`python3 -c 'import brainrc.gate'`), unless
+    the program run only takes text (`git commit -m`, `grep`)."""
+    run = _command_run(seg)
+    if not run or _text_program(run):
+        return None
+    for tok in run:
+        if (m := BRAINRC_MODULE.search(tok)):
+            return (*(GUARD_MODE if "guard" in (m.group(1), m.group(2)) else GATE_APPROVE), m.group(0))
+    return None
+
+
 def _segment_reason(seg: list[str], raw: str) -> tuple[str, str, str] | None:
     """(rule id, reason, the words matched) for the first risky command in a simple command."""
+    if (found := _brainrc_module(seg)):
+        return found
     for i, tok in enumerate(seg):
+        if (found := _brainrc_step(seg, i)):
+            return found
         prog = _prog(tok)
         dry_run = _dry_run(seg)
         if prog == "rm" and _rm_recursive_force(seg, i):
@@ -561,6 +676,8 @@ def rule_for(command: str, depth: int = 0) -> tuple[str, str, str] | None:
         found = _segment_reason(seg, " ".join(seg))
         if found:
             return found
+    for found in _step_fallback(command, segments):
+        return found
     if depth < MAX_DEPTH:
         for inner in _inner_commands(command, segments):
             found = rule_for(inner, depth + 1)
@@ -1042,13 +1159,15 @@ def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path |
 
 def _wheres(command: str, segments: list[list[str]], cwd: Path) -> list[Path | None]:
     """The directory each simple command runs in, following `cd dir` before it; None after a cd the
-    guard can't follow (no argument, `cd -`, a variable, pushd and popd, or one inside parentheses)."""
+    guard can't follow (no argument, `cd -`, a variable, pushd and popd, one inside parentheses, or
+    any in a command with a backslash, which the split may have dropped from a bare Windows path)."""
     found, here = [], cwd
     for seg in segments:
         found.append(here)
         if seg and _prog(seg[0]) in ("cd", "pushd", "popd"):
             args = [a for a in seg[1:] if not a.startswith("-")]
-            plain = _prog(seg[0]) == "cd" and len(args) == 1 and "$" not in args[0] and not set("()") & set(command)
+            plain = _prog(seg[0]) == "cd" and len(args) == 1 and "$" not in args[0] \
+                and not set("()\\") & set(command)  # a backslash may be a bare Windows path the split dropped
             here = here / os.path.expanduser(args[0]) if plain and here is not None else None
     return found
 
@@ -1072,6 +1191,9 @@ def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
     for seg, where in zip(segments, wheres):
         if (hit := _segment_reason(seg, " ".join(seg))):
             found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg, where))
+    for rule_id, reason, words in _step_fallback(command, segments):
+        if not any(f.rule == rule_id for f in found):
+            found.append(Finding(rule_id, reason, words, HARD, None))
     if depth < MAX_DEPTH:
         for inner in _inner_commands(command, segments):
             found += findings(inner, cwd, depth + 1)
@@ -1133,22 +1255,31 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
     plain = guard_tiers.plain_command(command)
     items = findings(plain if plain is not None else command, cwd)
-    ask = lambda f: ("ask", f.rule, f.words, f"brainrc guard: {f.reason}. Confirm this is approved.")  # noqa: E731
-    if (hard := next((f for f in items if f.tier == HARD), None)):
-        return ask(hard)
+    ask = lambda f: ("ask", f.rule, f.words, f"brainrc guard: {f.reason}. Confirm this is approved.{ALLOW_HINT if f.tier == TIER2 else ''}")  # noqa: E731
+    hard = [f for f in items if f.tier == HARD]
+    if hard:  # an approval's own prompt names it, whatever else matched
+        return ask(next((f for f in hard if f.rule == "gate-approve"), hard[0]))
     if "ask" in found:
         pack, why, words = found["ask"]
         return "ask", f"pack:{pack}", words, f"brainrc guard: {why} ({pack} pack). Confirm this is approved."
     strict = conf["mode"] == "strict"
     allows = [] if strict else [r for r in rules if r.get("action") == "allow"]
     cache, credit = {}, None
+    gate, taken, trusted = (guard_gate.load() if items else None), [], []
     for f in items:
         if f.tier == TIER1 and not strict:
             continue
-        if not (rule := _allowed_by(f.seg, allows, f.where, cache)):
+        if (rule := _allowed_by(f.seg, allows, f.where, cache)):
+            credit = credit or rule
+            continue
+        step = gate.find(f.seg, f.where, taken) if gate and f.seg and _plain(f.seg) else None
+        if step is not None:
+            taken.append(step)
+        elif conf["mode"] == "trusted" and gate and f.tier == TIER2 and gate.holds(f.where):
+            trusted.append(f)  # trusted mode: a tier 2 step inside a run a person approved today
+        else:
             return ask(f)
-        credit = credit or rule
-    if strict or plain is None:
+    if plain is None or (strict and not taken):
         return None
     risky = [f.seg for f in items]
     segments = _segments(_tokens(plain))
@@ -1157,6 +1288,17 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         if not (rule or seg in risky or _inert(seg)):
             return None
         credit = credit or rule
+    if taken:
+        if not gate.use(taken):  # unrecorded, a step could run twice
+            return ask(items[0])
+        f = items[0]
+        steps = ", ".join(str(i + 1) for i in sorted(taken))
+        return "allow", "gate-approved", f.words, \
+            f"brainrc guard: {f.reason}, approved at the gate (step {steps} of {len(gate.steps)}, once)."
+    if trusted:
+        f = trusted[0]
+        return "allow", "trusted-run", f.words, \
+            f"brainrc guard: {f.reason}, allowed (trusted mode, inside a Gatework run approved at its gate)."
     if credit:
         pack = str(credit.get("pack", "a"))
         return "allow", f"allow:{pack}", " ".join(map(str, credit["match"])), \
@@ -1165,6 +1307,38 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         f = items[0]
         return "allow", f.rule, f.words, f"brainrc guard: {f.reason}, allowed ({conf['mode']} mode)."
     return None
+
+
+def pinned_hints(tool_name: str) -> dict | None:
+    """The annotation hints `brainrc pin-mcp` recorded for this tool, after the user approved its
+    server's tools; None when it has none (or the pins can't be read), so the verb list decides."""
+    parts = tool_name.split("__")
+    if len(parts) != 3:
+        return None
+    try:
+        data = json.loads((guard_common.settings_home() / "mcp-pins.json").read_text(encoding="utf-8"))
+        marks = data["servers"][parts[1]]["annotations"][parts[2]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return marks if isinstance(marks, dict) and marks else None
+
+
+def _mcp_why(tool_name: str, hints: dict | None = None) -> tuple[str | None, str | None, bool]:
+    """(rule, reason, read_only) for an MCP tool: from its pinned hints (or `hints`, the ones
+    pin-mcp is about to pin), else from its name. MCP's defaults hold for a missing hint: a write
+    is destructive and open-world unless it says not."""
+    hints = pinned_hints(tool_name) if hints is None else hints or None
+    if hints is None:
+        why = mcp_reason(tool_name)
+        return ("mcp-write" if why else None), why, False
+    server, tool = tool_name.split("__")[1:]
+    if hints.get("readOnlyHint") is True:
+        return None, None, True
+    if hints.get("destructiveHint", True) is not False:
+        return "mcp-destructive", f"MCP tool {tool} can delete or overwrite data in {server}, by its annotations", False
+    if hints.get("openWorldHint", True) is not False:
+        return "mcp-open-world", f"MCP tool {tool} writes to systems outside {server}, by its annotations", False
+    return None, None, False
 
 
 def _stem_in(word: str, words: set[str]) -> str | None:
@@ -1219,7 +1393,7 @@ def _people_pair(k: str, v) -> bool:
     """A key that names people with a value set, or a value that is an address or a number."""
     phone = isinstance(v, (str, int)) and not isinstance(v, bool) and MCP_PHONE_KEY.search(k) \
         and re.fullmatch(r"\s*\+?\d{10,15}\s*", str(v))
-    if isinstance(v, str) and MCP_PERSON_VALUE.fullmatch(v) or phone:
+    if isinstance(v, str) and MCP_PERSON_VALUE.fullmatch(v) and not MCP_TRAILER.fullmatch(v) or phone:
         return True
     if not (MCP_PEOPLE_KEY.search(k) or MCP_PEOPLE_KEY_CASED.search(k)) or MCP_NOT_PEOPLE_KEY.search(k) \
             or v in (None, "", [], {}) or isinstance(v, (bool, float)):
@@ -1303,14 +1477,22 @@ def _english_statement(st: str, quoted: bool) -> bool:
     words = [w for w in tokens if re.match(r"[A-Za-z_\d]", w)]
     upper = [w.upper() for w in words]
     verb = upper[0]
-    if verb in SQL_NEEDS and not set(upper) & SQL_NEEDS[verb] and (
-            len(words) > 2 or verb not in ("DELETE",)) and not (quoted and not SQL_NEEDS[verb]):
+    # DELETE needs nothing after it in Oracle (`DELETE payroll p` deletes every row), so it is
+    # English only by a word like the or a outside a name slot (#448).
+    if verb in SQL_NEEDS and verb != "DELETE" and not set(upper) & SQL_NEEDS[verb] \
+            and not (quoted and not SQL_NEEDS[verb]):
         return True
     for i, tok in enumerate(tokens[1:], 1):
         if tok.lower() not in ENGLISH_WORDS:
             continue
         prev, nxt = tokens[i - 1].upper(), tokens[i + 1].upper() if i + 1 < len(tokens) else ""
         name_slot = i == 1 or prev in SQL_NAME_AFTER
+        # An alias right after DELETE's table or a FROM, JOIN, USING, INTO or UPDATE name
+        # (`DELETE payroll a`, `FROM t a`) is a name too (#448); after other verbs it stays English
+        # (`Call mom please`).
+        name_slot = name_slot or i >= 2 \
+            and (i == 2 and verb == "DELETE" or tokens[i - 2].upper() in SQL_ALIAS_AFTER) \
+            and re.match(r"[A-Za-z_]", tokens[i - 1]) is not None and prev not in SQL_KEYWORDS
         if name_slot and (not nxt or nxt in SQL_KEYWORDS or not re.match(r"[A-Z_\d]", nxt)):
             continue
         return True
@@ -1404,8 +1586,8 @@ def one_server(glob: str) -> bool:
     return len(parts) >= 3 and parts[0] == "mcp" and bool(parts[1]) and not set(parts[1]) & set("*?[]")
 
 
-def assess_mcp(tool_name: str, conf: dict, cwd: Path,
-               tool_input: dict | None = None) -> tuple[str, str, str, str] | None:
+def assess_mcp(tool_name: str, conf: dict, cwd: Path, tool_input: dict | None = None,
+               hints: dict | None = None) -> tuple[str, str, str, str] | None:
     rules = conf["rules"]
     # An allow names one server, and one that names its tools by glob covers only reads.
     usable = [r for r in rules if r.get("action") != "allow" or one_server(str(r.get("tool", "")))
@@ -1415,33 +1597,34 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path,
     if "deny" in found:
         pack, reason, words = found["deny"]
         return "deny", f"pack:{pack}", words, f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this."
+    rule, why, read_only = _mcp_why(tool_name, hints)
     if "ask" in found:
-        pack, why, words = found["ask"]
-        why = mcp_reason(tool_name) or f"{why} ({pack} pack)"
-        return "ask", f"pack:{pack}", words, f"brainrc guard: {why}. Confirm this is approved."
+        pack, own, words = found["ask"]
+        return "ask", f"pack:{pack}", words, f"brainrc guard: {why or f'{own} ({pack} pack)'}. Confirm this is approved."
     if (hard := mcp_hard(tool_name, tool_input)):
         return "ask", "mcp-hard", tool_name, f"brainrc guard: {hard}. Confirm this is approved."
-    why = mcp_reason(tool_name)
-    allowed = found.get("allow") if conf["mode"] != "strict" else None
+    strict = conf["mode"] == "strict"
+    allowed = found.get("allow") if not strict else None
     if allowed:
         pack, reason, words = allowed
         return "allow", f"allow:{pack}", words, f"brainrc guard: allowed by the {pack} rules ({reason})."
     if why:
-        return "ask", "mcp-write", tool_name, f"brainrc guard: {why}. Confirm this is approved."
+        return "ask", rule, tool_name, f"brainrc guard: {why}. Confirm this is approved.{ALLOW_HINT}"
+    if read_only and not strict:
+        return "allow", "mcp-read-only", tool_name, \
+            f"brainrc guard: MCP tool {tool_name.split('__')[-1]} is read-only by its pinned annotations, allowed."
     return None
 
 
-def main() -> int:
-    try:
-        payload = json.load(sys.stdin)
-    except json.JSONDecodeError:
-        return 0  # malformed payload: defer to the harness's normal permission flow
+def evaluate(payload: object) -> tuple[str, str] | None:
+    """(decision, reason) for a PreToolUse payload, logged, or None for no opinion. guard_bridge
+    calls this in its own process for the other harnesses (#430)."""
     if not isinstance(payload, dict):
-        return 0
+        return None
     tool_name = str(payload.get("tool_name", ""))
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     if tool_name != "Bash" and not tool_name.startswith("mcp__"):
-        return 0
+        return None
     conf = guard_common.settings()
     cwd = Path(os.path.abspath(str(payload["cwd"]))) if payload.get("cwd") else Path.cwd()
     if tool_name == "Bash":
@@ -1449,10 +1632,19 @@ def main() -> int:
     else:
         result = assess_mcp(tool_name, conf, cwd, tool_input)
     if result is None:
-        return 0
+        return None
     decision, rule, words, message = result
     guard_common.log(decision, rule, words, cwd, conf["log"])
-    return _decide(decision, message)
+    return decision, message
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+    except json.JSONDecodeError:
+        return 0  # malformed payload: defer to the harness's normal permission flow
+    found = evaluate(payload)
+    return _decide(*found) if found else 0
 
 
 def _decide(decision: str, reason: str) -> int:

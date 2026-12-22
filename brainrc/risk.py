@@ -49,10 +49,12 @@ CLASSES = (
         "brainrc/hookcmd.py", "brainrc/settings.py", ".githooks/", ".husky/", "**/.pre-commit-config.yaml",
         "**/.pre-commit-hooks.yaml", "**/dot-pre-commit-config.yaml", "tests/test_hooks.py",
         "tests/test_windows_hooks.py", "tests/test_hook_latency.py", "tests/test_adapters.py",
-        "tests/test_adapter_goldens.py", "tests/test_pack_settings_keys.py")),
-    PathClass("guard-rules", "high", "the guard's built-in rules and permissions, and their tests", (
-        "brainrc/guard.py", "brainrc/permissions.py", "rules/30-guardrails.md", "rules/40-security.md",
-        "tests/guard_cases.py", "tests/test_guard_rules.py", "tests/test_permissions.py")),
+        "tests/test_adapter_goldens.py", "tests/test_pack_settings_keys.py", "tests/test_import_boundary.py")),
+    PathClass("guard-rules", "high", "the guard's built-in rules, modes, gate approvals and permissions, and their tests", (
+        "brainrc/guard.py", "brainrc/gate.py", "brainrc/permissions.py", "rules/30-guardrails.md",
+        "rules/40-security.md", "tests/guard_cases.py", "tests/guard_samples.py", "tests/test_guard_rules.py",
+        "tests/test_guard_samples.py", "tests/test_guard_mode.py", "tests/test_gate.py",
+        "tests/test_permissions.py")),
     PathClass("install", "high", "what installs, updates, verifies and removes packs on a machine, and its tests", (
         "brainrc/cli.py", "brainrc/plan.py", "brainrc/copies.py", "brainrc/packs.py", "brainrc/plugin.py",
         "brainrc/uninstall.py", "brainrc/update.py", "brainrc/frozen.py", "brainrc/lock.py",
@@ -65,8 +67,9 @@ CLASSES = (
         "tests/test_mcp_pins.py", "tests/test_pins.py")),
     PathClass("ci-release", "high", "CI, release and publishing, in this repo and in templates people copy", (
         "**/.github/workflows/", "**/.github/actions/", "**/dot-github/", "brainrc/release.py",
-        "scripts/check_dist.py", "scripts/homebrew_formula.py", "scripts/risk_pr.py",
-        "tests/test_release_dist.py", "tests/test_homebrew_formula.py", "tests/test_validate_pack_action.py")),
+        "scripts/check_dist.py", "scripts/check_pr.py", "scripts/homebrew_formula.py", "scripts/risk_pr.py",
+        "tests/test_release_dist.py", "tests/test_homebrew_formula.py", "tests/test_validate_pack_action.py",
+        "tests/test_check_pr.py")),
     PathClass("review-rules", "high", "what decides which changes need a person, and its tests", (
         ".github/CODEOWNERS", "brainrc/risk.py", "scripts/check_test_run.py", "tests/test_risk.py",
         "tests/test_risk_pr.py", "tests/test_check_test_run.py",

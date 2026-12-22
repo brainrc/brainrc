@@ -118,6 +118,12 @@ Nothing is pushed or posted without your yes at a **Push gate**, and after three
 PR is handed back to you. It needs a ticket connector that can read PR status. Design and
 details: [after delivery](post-deliver.md).
 
+When you correct the agent, the `brainrc-correct` skill turns the lesson into the smallest lasting
+fix: a check that fails on the mistake when one fits, else a rule line or a skill edit. It proves
+the fix on the past case and shows it as a draft; nothing is written until you approve. A run's
+retro proposes one for any correction you made during the run. Adapted from Cursor's
+[pstack](https://github.com/cursor/plugins) (MIT).
+
 ## Where a run keeps its state
 
 - **`specs/<slug>/` in your repo**: the ticket, spec, plan, log, handoffs and `state.json`. Any
@@ -131,6 +137,9 @@ details: [after delivery](post-deliver.md).
   delivery diff shows the behaviour change next to the code.
 - **The active run** is recorded in `~/.config/brainrc/active-run`, for tools outside the repo
   ([contract](https://github.com/brainrc/gatework/blob/main/skills/brainrc-gatework/references/state.md#active-run-pointer)).
+- **Approved outward steps**: at the Deliver gate the run names each push and PR it will make, and
+  `brainrc gate approve` records them, signed, in `state.json`. The guard asks once about that
+  command, then lets each step through once ([gate approvals](guardrails.md#gate-approvals)).
 
 ## Roles
 

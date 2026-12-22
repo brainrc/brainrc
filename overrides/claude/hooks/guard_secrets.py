@@ -185,8 +185,50 @@ def _walk_paths(words: list[str]) -> list[str] | None:
     return paths or ["."]
 
 
+def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
+    """command with each `$(...)` outside single quotes swapped for a word the guard can't read
+    (`D=$(echo .config)` stays one assignment), and the commands inside, which run first in a
+    subshell. `$((...))` is arithmetic and runs nothing. None when the parentheses don't close."""
+    out, inner, i, quote = [], [], 0, ""
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\" and quote != "'":
+            out.append(command[i:i + 2])
+            i += 2
+            continue
+        if ch in "'\"" and quote in ("", ch):
+            quote = "" if quote else ch
+        elif command.startswith("$(", i) and quote != "'":
+            depth, j = 1, i + 2
+            while j < len(command) and depth:
+                depth += {"(": 1, ")": -1}.get(command[j], 0)
+                j += 1
+            if depth:
+                return None
+            body = command[i + 2:j - 1]
+            if not (body.startswith("(") and body.endswith(")")):
+                inner.append(body)
+            out.append(SUBSTITUTED)
+            i = j
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out), inner
+
+
 def _segments(command: str) -> list[list[str]] | None:
-    """The command's simple commands, in order, with "(" and ")" kept as their own items."""
+    """The command's simple commands, in order, with "(" and ")" kept as their own items. A
+    command substitution's commands come first, inside their own "(" and ")"."""
+    lifted = _lift_substitutions(command)
+    if lifted is None:
+        return None
+    command, inner = lifted
+    first: list[list[str]] = []
+    for body in inner:
+        segments = _segments(body)
+        if segments is None:
+            return None
+        first += [["("], *segments, [")"]]
     try:
         lex = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
         lex.whitespace_split = True
@@ -203,9 +245,10 @@ def _segments(command: str) -> list[list[str]] | None:
             cur = []
         else:
             cur.append(tok)
-    return out + [cur] if cur else out
+    return first + out + [cur] if cur else first + out
 
 
+SUBSTITUTED = "`...`"  # stands for a $(...) whose output the guard can't know
 VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 # xargs's short options that take a value, and long ones that take one as the next word.
 XARGS_VALUE, XARGS_LONG = "aEdILnPs", {"--arg-file", "--delimiter", "--max-args", "--max-procs",
@@ -270,8 +313,9 @@ def _cd_target(words: list[str], cur: str | None, prev: str | None,
         return True, str(Path.home()) if words[0] == "cd" else cur
     if args[0] == "-":
         return True, cur if prev == "" else prev
-    if VAR.fullmatch(args[0]) and _expand(args[0], cur, prev, assigned or {}) is None:
-        return True, str(Path.home())  # `cd $NOPE`: an unset variable leaves a bare cd, which goes to ~
+    bare = VAR.fullmatch(args[0])
+    if bare and (bare.group(1) or bare.group(2)) not in {**os.environ, **(assigned or {}), "PWD": "", "OLDPWD": ""}:
+        return True, str(Path.home())  # `cd $NOPE`: a variable set nowhere leaves a bare cd, which goes to ~
     target = _expand(args[0], cur, prev, assigned or {})
     if target is None:
         return True, None
@@ -283,10 +327,14 @@ def _cd_target(words: list[str], cur: str | None, prev: str | None,
     return True, os.path.normpath(target)
 
 
-def _sees_hidden(prog: str, words: list[str]) -> bool:
+def _sees_hidden(prog: str, words: list[str], assigned: dict[str, str] | None = None,
+                 prefix: list[str] = ()) -> bool:
     """A searcher that skips hidden folders by default was told to walk them (`rg --hidden`,
-    `rg -uu`, `fd -H`), or reads a config file that could tell it to (RIPGREP_CONFIG_PATH)."""
-    if prog == "rg" and os.environ.get("RIPGREP_CONFIG_PATH"):
+    `rg -uu`, `fd -H`), or reads a config file that could tell it to: RIPGREP_CONFIG_PATH from the
+    environment, set earlier in the command, or set before the program (`env NAME=value rg`)."""
+    if prog == "rg" and (os.environ.get("RIPGREP_CONFIG_PATH") or (assigned or {}).get("RIPGREP_CONFIG_PATH")
+                         or any(w.startswith("RIPGREP_CONFIG_PATH=") and w != "RIPGREP_CONFIG_PATH="
+                                for w in prefix)):
         return True
     letters, takes = HIDDEN_SKIPPERS[prog], SEARCHERS[prog]
     for w in words[1:]:
@@ -336,9 +384,10 @@ def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
                 expanded = _expand(value, cur, prev, assigned)
                 assigned[name] = expanded if expanded is not None else "\x00"  # set, but to what can't be told
             continue
-        words = _run_words(words)
+        raw, words = words, _run_words(words)
         if not words:
             continue
+        prefix = raw[:len(raw) - len(words)]  # VAR=value and wrapper words before the program
         prog = PurePath(words[0]).name
         if prog in ("cd", "pushd", "chdir"):
             _, target = _cd_target([prog if prog != "chdir" else "cd"] + words[1:], cur, prev, assigned)
@@ -363,7 +412,7 @@ def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
                     return UNSURE, False
             if _is_home(full, cur):
                 return "settings home", True
-            if _above_home(full, cur) and (prog not in HIDDEN_SKIPPERS or _sees_hidden(prog, words)
+            if _above_home(full, cur) and (prog not in HIDDEN_SKIPPERS or _sees_hidden(prog, words, assigned, prefix)
                                            or not _hidden_between(full, cur)):
                 return "a folder above the settings home", True
     return None

@@ -348,9 +348,22 @@ class GateKeyTest(unittest.TestCase):
         os.environ["RIPGREP_CONFIG_PATH"] = str(user / "rg.conf")  # could hold --hidden
         self.assertEqual(call("Bash", {"command": "rg -e x"}, user), "deny")
         os.environ.pop("RIPGREP_CONFIG_PATH")
-        for command in ('cd "$(git rev-parse --show-toplevel)/../.."; grep -r x .', "cd `pwd`/x && rg x"):
+        for command in ("RIPGREP_CONFIG_PATH=rg.conf rg x", "env RIPGREP_CONFIG_PATH=rg.conf rg x",
+                        "export RIPGREP_CONFIG_PATH=rg.conf; rg x", "nice env RIPGREP_CONFIG_PATH=rg.conf rg x"):
+            with self.subTest(command=command):  # the config, set in the command, could hold --hidden
+                self.assertEqual(call("Bash", {"command": command}, user), "deny")
+        for command in ("RIPGREP_CONFIG_PATH= rg x", "FOO=rg.conf rg x"):  # near misses
+            with self.subTest(command=command):
+                self.assertIsNone(call("Bash", {"command": command}, user))
+        for command in ('cd "$(git rev-parse --show-toplevel)/../.."; grep -r x .', "cd `pwd`/x && rg x",
+                        "D=$(echo .config); cd $D; rg x"):
             with self.subTest(command=command):  # a cd the guard can't follow, then a search: asked
                 self.assertEqual(call("Bash", {"command": command}, project), "ask")
+        # a variable set to what can't be told is not an unset one: from ~ it could name .config
+        self.assertEqual(call("Bash", {"command": "D=$(echo .config); cd $D; rg x"}, user), "ask")
+        # a command substitution runs its commands first, in a subshell
+        self.assertEqual(call("Bash", {"command": "x=$(cd ../..; grep -r k .)"}, project), "deny")
+        self.assertIsNone(call("Bash", {"command": "x=$(cd ../..); grep -r k"}, project))  # near miss
 
     def test_bare_windows_paths_keep_their_backslashes(self):
         for command in [r"cat C:\Users\a\gate.key", r"type C:\b\gate-used.json", r"copy C:\b\gate.* D:\k"]:

@@ -185,10 +185,34 @@ def _walk_paths(words: list[str]) -> list[str] | None:
     return paths or ["."]
 
 
+def _closing_paren(command: str, i: int) -> int | None:
+    """The index just past the `)` that closes the `(` before i, skipping quoted text and
+    escapes, or None when it never closes."""
+    depth, quote = 1, ""
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if not depth:
+                return i + 1
+        i += 1
+    return None
+
+
 def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
-    """command with each `$(...)` outside single quotes swapped for a word the guard can't read
-    (`D=$(echo .config)` stays one assignment), and the commands inside, which run first in a
-    subshell. `$((...))` is arithmetic and runs nothing. None when the parentheses don't close."""
+    """command with each `$(...)` and `` `...` `` outside single quotes swapped for a word the
+    guard can't read (`D=$(echo .config)` stays one assignment), and the commands inside, which run
+    first in a subshell. `$((...))` is arithmetic and runs nothing. A `#` that starts a word ends
+    the scan: the rest is a comment. None when a substitution doesn't close."""
     out, inner, i, quote = [], [], 0, ""
     while i < len(command):
         ch = command[i]
@@ -196,20 +220,32 @@ def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
             out.append(command[i:i + 2])
             i += 2
             continue
+        if ch == "#" and not quote and (i == 0 or command[i - 1] in " \t\n;&|("):
+            end = command.find("\n", i)
+            out.append(command[i:] if end < 0 else command[i:end])
+            i = len(command) if end < 0 else end
+            continue
         if ch in "'\"" and quote in ("", ch):
             quote = "" if quote else ch
         elif command.startswith("$(", i) and quote != "'":
-            depth, j = 1, i + 2
-            while j < len(command) and depth:
-                depth += {"(": 1, ")": -1}.get(command[j], 0)
-                j += 1
-            if depth:
+            j = _closing_paren(command, i + 2)
+            if j is None:
                 return None
             body = command[i + 2:j - 1]
             if not (body.startswith("(") and body.endswith(")")):
                 inner.append(body)
             out.append(SUBSTITUTED)
             i = j
+            continue
+        elif ch == "`" and quote != "'":
+            j = i + 1
+            while j < len(command) and command[j] != "`":
+                j += 2 if command[j] == "\\" else 1
+            if j >= len(command):
+                return None
+            inner.append(command[i + 1:j])
+            out.append(SUBSTITUTED)
+            i = j + 1
             continue
         out.append(ch)
         i += 1
@@ -219,10 +255,8 @@ def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
 def _segments(command: str) -> list[list[str]] | None:
     """The command's simple commands, in order, with "(" and ")" kept as their own items. A
     command substitution's commands come first, inside their own "(" and ")"."""
-    lifted = _lift_substitutions(command)
-    if lifted is None:
-        return None
-    command, inner = lifted
+    # A substitution that doesn't close is judged as written, unlifted, rather than not at all.
+    command, inner = _lift_substitutions(command) or (command, [])
     first: list[list[str]] = []
     for body in inner:
         segments = _segments(body)

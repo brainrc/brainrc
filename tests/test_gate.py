@@ -360,7 +360,13 @@ class GateKeyTest(unittest.TestCase):
             with self.subTest(command=command):  # a cd the guard can't follow, then a search: asked
                 self.assertEqual(call("Bash", {"command": command}, project), "ask")
         # a variable set to what can't be told is not an unset one: from ~ it could name .config
-        self.assertEqual(call("Bash", {"command": "D=$(echo .config); cd $D; rg x"}, user), "ask")
+        for command in ("D=$(echo .config); cd $D; rg x", "D=`echo .config`; cd $D; rg x"):
+            with self.subTest(command=command):
+                self.assertEqual(call("Bash", {"command": command}, user), "ask")
+        # a substitution that doesn't close, or a ( inside quotes, still gets judged
+        for command in ("cd ../..; grep -r x . # $(", "x=\"$(echo '(')\"; cd ../..; grep -r x ."):
+            with self.subTest(command=command):
+                self.assertEqual(call("Bash", {"command": command}, project), "deny")
         # a command substitution runs its commands first, in a subshell
         self.assertEqual(call("Bash", {"command": "x=$(cd ../..; grep -r k .)"}, project), "deny")
         self.assertIsNone(call("Bash", {"command": "x=$(cd ../..); grep -r k"}, project))  # near miss

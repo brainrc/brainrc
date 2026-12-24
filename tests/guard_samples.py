@@ -67,5 +67,6 @@ SECRETS: dict[str, tuple[str, list[str], list[str]]] = {
                      ["cat {home}/guard-rules.json"]),
     "git-runs-write": ("ask", ["git config core.hooksPath githooks", "echo x > .git/hooks/pre-commit"],
                        ["git config --get core.hooksPath", "cat .git/hooks/pre-commit"]),
+    "gate-file-unsure": ("ask", ['cd "$(x)"; grep -r x .'], ['cd "$(x)"; ls']),
     "secret-file-bash": ("ask", ["cat .env", "cat ~/.aws/credentials"], ["cat .env.example", "cat README.md"]),
 }

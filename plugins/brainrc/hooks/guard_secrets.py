@@ -675,10 +675,10 @@ def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
         for i, w in enumerate(seg):
             if _name(w) != "git":
                 continue
-            sub = next((x for x in seg[i + 1:] if not x.startswith("-")), "")
-            if sub == "config" and (found := _git_config_write(seg[seg.index("config", i + 1) + 1:])):
+            sub, j = _git_sub(seg, i)
+            if sub == "config" and (found := _git_config_write(seg[j + 1:])):
                 return found
-            if sub in ("init", "clone") and any(x == "--template" or x.startswith("--template=") for x in seg[i + 1:]):
+            if sub in ("init", "clone") and any(x == "--template" or x.startswith("--template=") for x in seg[j + 1:]):
                 return f"git {sub} --template"
     named = next((n for w in words for c in re.split(r"[=<>]", w) if c and (n := git_runs_file(c, cwd))), None)
     gitdir = re.search(r"(?i)(?<![\w.])\.git(?=[/\s'\";|&)]|$)", command)
@@ -690,26 +690,76 @@ def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
     return named if _writes(command) else None
 
 
-def _shell_segments(command: str) -> list[list[str]]:
-    """The command's simple commands as words, cut at each operator and at a comment."""
+def _unquoted_lines(command: str) -> str:
+    """command with each newline outside quotes turned into `;` and each comment (a `#` that
+    starts a word, outside quotes) dropped to the end of its line, so the lexer sees every line as
+    its own command and a comment hides only its own line."""
+    out, quote, i = [], "", 0
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\" and quote != "'":
+            out.append(command[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "\n":
+            out.append(" ; ")
+            i += 1
+            continue
+        elif ch == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
+            while i < len(command) and command[i] != "\n":
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _shell_tokens(command: str) -> list[str]:
+    """The command's words and operators, heredoc bodies and comments out, each line its own
+    command: the one splitter both the config check and the write check read."""
+    text = _unquoted_lines(_drop_heredoc_bodies(command))
     try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex = shlex.shlex(text, posix=True, punctuation_chars=True)
         lex.commenters = ""
         lex.whitespace_split = True
-        tokens = list(lex)
+        return list(lex)
     except ValueError:
-        tokens = command.split()
+        return text.split()
+
+
+def _shell_segments(command: str) -> list[list[str]]:
+    """The command's simple commands as words, cut at each operator, newline and comment."""
     segments, cur = [], []
-    for tok in tokens:
-        if tok in SEP or (set(tok) <= set(";&|()") and tok):
+    for tok in _shell_tokens(command):
+        if tok in SEP or (tok and set(tok) <= set(";&|()")):
             segments.append(cur)
             cur = []
-        elif tok.startswith("#") and not cur:
-            cur = ["#"]  # a comment: words up to the next line don't run
-        elif cur != ["#"]:
+        else:
             cur.append(tok)
     segments.append(cur)
-    return [seg for seg in segments if seg and seg != ["#"]]
+    return [seg for seg in segments if seg]
+
+
+# git's own options that take the next word as their value (`git -C dir config ...`).
+GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env",
+                  "--super-prefix", "--list-cmds", "--attr-source"}
+
+
+def _git_sub(seg: list[str], i: int) -> tuple[str, int]:
+    """(git's subcommand, its index) for the `git` at seg[i], past its own options and their values."""
+    j = i + 1
+    while j < len(seg):
+        if seg[j] in GIT_VALUE_OPTS:
+            j += 2
+        elif seg[j].startswith("-"):
+            j += 1
+        else:
+            return seg[j], j
+    return "", j
 
 
 def _git_config_write(args: list[str]) -> str | None:
@@ -778,12 +828,7 @@ def _name(word: str) -> str:
 
 def _writes(command: str) -> bool:
     """The command redirects output, or some program in it isn't a plain reader."""
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lex.whitespace_split = True
-        tokens = list(lex)
-    except ValueError:
-        tokens = command.split()
+    tokens = _shell_tokens(command)
     for i, tok in enumerate(tokens):
         if set(tok) & set(">"):
             target = tokens[i + 1] if i + 1 < len(tokens) else ""
@@ -796,8 +841,8 @@ def _writes(command: str) -> bool:
         prog = _name(tokens[i])
         if prog in READERS:
             continue
-        seg = tokens[i + 1:next((j for j in range(i + 1, len(tokens)) if tokens[j] in SEP), len(tokens))]
-        sub = next((t for t in seg if not t.startswith("-")), "")
+        seg = tokens[i:next((j for j in range(i + 1, len(tokens)) if tokens[j] in SEP), len(tokens))]
+        sub, _ = _git_sub(seg, 0)
         if prog == "git" and sub in GIT_READS and not any(t == "-o" or t.startswith("--output") for t in seg):
             continue
         return True

@@ -1085,7 +1085,15 @@ class GuardSecretsTest(unittest.TestCase):
                      "uploadpack.packObjectsHook", "instaweb.httpd", "sendemail.smtpServer", "protocol.ext.allow")],
                  ("Bash", {"command": "cp x $XDG_CONFIG_HOME/git/config"}),
                  ("Bash", {"command": "git init --template=/tmp/t"}),
-                 ("Bash", {"command": "git clone --template /tmp/t https://a.example/r"})]
+                 ("Bash", {"command": "git clone --template /tmp/t https://a.example/r"}),
+                 # Third review of #484: git's own options before the subcommand, and newlines.
+                 ("Bash", {"command": "git -C . config core.pager evil"}),
+                 ("Bash", {"command": "git -c user.name=x config core.pager evil"}),
+                 ("Bash", {"command": "git -C r clone --template=/t https://a.example/r"}),
+                 ("Bash", {"command": "# set the pager\ngit config core.pager evil"}),
+                 ("Bash", {"command": "git config core.pager evil\ngit config --list"}),
+                 ("Bash", {"command": "cat README.md\ncp /tmp/x .git/hooks/pre-commit"}),
+                 ("Bash", {"command": "git status\ncp /tmp/x .git/hooks/pre-commit"})]
         for tool, tool_input in asked:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(call(tool, tool_input), "ask")
@@ -1100,7 +1108,9 @@ class GuardSecretsTest(unittest.TestCase):
                   ("Bash", {"command": "git config http.proxy http://p"}), ("Bash", {"command": "git config color.pager false"}),
                   ("Bash", {"command": "cp .git-blame-ignore-revs config/"}),
                   ("Bash", {"command": "cp fixtures/.gitconfig /tmp/out"}), ("Bash", {"command": "cat x 2>&1"}),
-                  ("Bash", {"command": "git config user.name Ann; git config -l"})]
+                  ("Bash", {"command": "git config user.name Ann; git config -l"}),
+                  ("Bash", {"command": "git -C . config --get core.pager"}),
+                  ("Bash", {"command": "git -c a=b log -1 .git/config"}), ("Bash", {"command": "cat .git/config\nls"})]
         for tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(call(tool, tool_input))

@@ -211,8 +211,9 @@ def _closing_paren(command: str, i: int) -> int | None:
 def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
     """command with each `$(...)` and `` `...` `` outside single quotes swapped for a word the
     guard can't read (`D=$(echo .config)` stays one assignment), and the commands inside, which run
-    first in a subshell. `$((...))` is arithmetic and runs nothing. A `#` that starts a word ends
-    the scan: the rest is a comment. None when a substitution doesn't close."""
+    first in a subshell. `$((...))` is arithmetic and runs nothing. A `#` that starts a word starts
+    a comment, dropped up to the end of its line; one inside a word (`a#b`) is text. None when a
+    substitution doesn't close."""
     out, inner, i, quote = [], [], 0, ""
     while i < len(command):
         ch = command[i]
@@ -221,8 +222,7 @@ def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
             i += 2
             continue
         if ch == "#" and not quote and (i == 0 or command[i - 1] in " \t\n;&|("):
-            end = command.find("\n", i)
-            out.append(command[i:] if end < 0 else command[i:end])
+            end = command.find("\n", i)  # a comment: dropped up to the end of its line, then on
             i = len(command) if end < 0 else end
             continue
         if ch in "'\"" and quote in ("", ch):
@@ -265,6 +265,7 @@ def _segments(command: str) -> list[list[str]] | None:
         first += [["("], *segments, [")"]]
     try:
         lex = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lex.commenters = ""  # comments are gone already; a # inside a word (`a#b`) is text
         lex.whitespace_split = True
         tokens = list(lex)
     except ValueError:
@@ -545,6 +546,7 @@ def bash_config_write(command: str, cwd: str | None = None) -> str | None:
     `jq`, ...). Prose that mentions a file's name (a commit message, a doc's text) isn't a path."""
     try:
         lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.commenters = ""  # shlex's default would cut the rest of the command at any #
         lex.whitespace_split = True
         tokens = list(lex)
     except ValueError:

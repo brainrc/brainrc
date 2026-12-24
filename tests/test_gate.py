@@ -363,6 +363,12 @@ class GateKeyTest(unittest.TestCase):
         for command in ("D=$(echo .config); cd $D; rg x", "D=`echo .config`; cd $D; rg x"):
             with self.subTest(command=command):
                 self.assertEqual(call("Bash", {"command": command}, user), "ask")
+        # a # inside a word is text, not a comment, and a comment line hides nothing after it
+        for command in ("echo a#b; cd ../..; grep -r x .", "echo a#b; cd ~/.config/brainrc; cat *",
+                        "# note\ncd ../..; grep -r x ."):
+            with self.subTest(command=command):
+                self.assertEqual(call("Bash", {"command": command}, project), "deny")
+        self.assertIsNone(call("Bash", {"command": "git log --format='%h # %s' -1; rg x"}, project))  # near miss
         # a substitution that doesn't close, or a ( inside quotes, still gets judged
         for command in ("cd ../..; grep -r x . # $(", "x=\"$(echo '(')\"; cd ../..; grep -r x ."):
             with self.subTest(command=command):

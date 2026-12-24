@@ -80,6 +80,21 @@ over the bar: 54.5 ms at p95 on Linux and 68.7 ms on macOS (table below), so #43
 in the same process has no 5-second timeout of its own any more; the harness's own limit on a hook
 applies, where it has one.
 
+Then the guards stopped compiling what a call doesn't use (#430). Starting Python each call meant
+compiling every regular expression the guards hold, about 60 of them, though a call uses a few:
+`guard_common.lazy_compile` now compiles each one on first use. The gate approval module and
+`tempfile` load only when a command has a risky step. Decisions are unchanged. On the same Linux
+container, `scripts/hook_latency.py --runs 40` (median / p95 ms; an empty `python3 -c pass` took
+19 / 22):
+
+| Call | Before | After |
+| --- | --- | --- |
+| Cursor, shell command | 65.0 / 79.2 | 47.2 / 55.4 |
+| Cursor, file read | 39.6 / 47.3 | 39.4 / 44.5 |
+
+That container's baseline is about one and a half times GitHub's runner, so a Cursor shell command
+should fall under the 50 ms bar there; the `hook-latency` workflow on this change is the check.
+
 ## The latest runner numbers (2026-12-15)
 
 The `hook-latency` workflow on #466 (100 runs, Python 3.12), median / p95 in ms:

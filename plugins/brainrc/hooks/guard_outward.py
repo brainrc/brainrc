@@ -39,7 +39,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits beside this hook
 import guard_common  # noqa: E402
-import guard_gate  # noqa: E402
 import guard_tiers  # noqa: E402
 from guard_tiers import HARD, TIER1, TIER2  # noqa: E402
 
@@ -104,7 +103,7 @@ KUBECTL_ROLLOUT_MUTATING = {"restart", "undo", "pause", "resume"}
 HELM_MUTATING = {"install", "upgrade", "uninstall", "delete", "rollback"}
 HELM_READ = {"template", "lint", "list", "ls", "status", "history", "get", "show", "search", "repo",
              "dependency", "dep", "package", "pull", "version", "env", "diff", "plugin", "verify"}
-AWS_WRITE_VERB = re.compile(
+AWS_WRITE_VERB = guard_common.lazy_compile(
     r"^(create|delete|put|update|modify|terminate|run|start|stop|reboot|attach|detach|associate|"
     r"disassociate|remove|add|register|deregister|set|tag|untag|invoke|publish|send|restore|revoke|"
     r"authorize|reset|enable|disable|import|copy|replace|cancel|deploy|execute|admin-|rotate|purge)"
@@ -115,11 +114,11 @@ AWS_VALUE_FLAGS_BOOLEAN = {"--debug", "--no-cli-pager", "--no-paginate", "--no-v
 MIGRATION_TOOLS = {"migrate", "goose", "atlas", "alembic", "flyway", "dbmate", "sqlx"}
 MIGRATION_VERBS = {"up", "down", "apply", "upgrade", "downgrade", "migrate", "redo", "reset",
                    "rollback", "drop", "force", "run"}
-LOCAL_DB = re.compile(r"localhost|127\.0\.0\.1|\[::1\]|sqlite|:memory:|file:")
-SQL_WRITE = re.compile(r"\b(DROP|TRUNCATE|DELETE|ALTER|UPDATE|INSERT|GRANT|REVOKE)\b", re.I)
+LOCAL_DB = guard_common.lazy_compile(r"localhost|127\.0\.0\.1|\[::1\]|sqlite|:memory:|file:")
+SQL_WRITE = guard_common.lazy_compile(r"\b(DROP|TRUNCATE|DELETE|ALTER|UPDATE|INSERT|GRANT|REVOKE)\b", re.I)
 GH_API_WRITE_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-SUBSHELL = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+SUBSHELL = guard_common.lazy_compile(r"\$\(([^()]*)\)|`([^`]*)`")
 MAX_DEPTH = 3  # nested sh -c / $(...) levels to unwrap
 
 # MCP tools: `mcp__<server>__<tool>`. A tool name containing one of these words is a write.
@@ -175,29 +174,29 @@ MCP_BODY_NOT = {"max", "min", "length", "size", "limit", "include", "exclude", "
                 "disposition", "language", "location", "security", "policy", "range", "md"}
 # Argument names that carry people a call reaches (attendees, requiredAttendees, guest_emails,
 # participants), anywhere in a call's input, and the ones that say whether they're told.
-MCP_PEOPLE_KEY = re.compile(r"attendee|guest|invit|participant|recipient|member|people|email|contact|send_?to|"
+MCP_PEOPLE_KEY = guard_common.lazy_compile(r"attendee|guest|invit|participant|recipient|member|people|email|contact|send_?to|"
                             r"^(to|cc|bcc|with)$|[_-]to$|[_-](cc|bcc)$|^users?$|user_?(ids?|names?|list)$|"
                             r"assignee|organi[sz]er|phone|share|collaborat|^channels?$|address(es)?$|reviewer|"
                             r"watcher|subscriber|mention|notify|channel|^(chat|room|thread|dm)_?ids?$|"
                             r"^spaces?(_?(ids?|names?))?$|owner_?ids?$|(^|_)users?($|_)(?!agent)|user_?ids?$|"
                             r"approver|audience|webhook|handles?$|msisdn|mobile|^sms|^tel$|reply_?to|thread_?ts|conversation", re.I)
-MCP_PEOPLE_KEY_CASED = re.compile(r"[a-z](To|Cc|Bcc|Address|Addresses)$")  # sendTo, replyTo, toAddress
+MCP_PEOPLE_KEY_CASED = guard_common.lazy_compile(r"[a-z](To|Cc|Bcc|Address|Addresses)$")  # sendTo, replyTo, toAddress
 # Values that are a person's address or number, under any key (notify: ["b@acme.example"]).
 _ADDR = r"(mailto:)?[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
 _ONE = rf"(\"[^\"]*\"|[^<>,;@\"\n]*)\s*<\s*{_ADDR}\s*>|{_ADDR}|(tel:|sms:)\+?\d[\d\s().-]{{5,}}\d|\+\d[\d\s().-]{{6,}}\d"
 # A value that is one or more addresses or numbers and nothing else ("Bob" <bob@acme.example>,
 # a@acme.example; b@acme.example, tel:+14155550100), under any key.
-MCP_PERSON_VALUE = re.compile(rf"\s*({_ONE})(\s*[,;]\s*({_ONE}))*\s*[,;]?\s*")
+MCP_PERSON_VALUE = guard_common.lazy_compile(rf"\s*({_ONE})(\s*[,;]\s*({_ONE}))*\s*[,;]?\s*")
 # A commit trailer with one address (Co-Authored-By: x <x@acme.example>, Signed-off-by: ...) is text,
 # not a person to reach, unless a people key holds it (#449). A header line (Bcc: Eve <eve@...>) or an
 # address group (Team: Bob <...>, Eve <...>;) still counts.
-MCP_TRAILER = re.compile(rf"\s*[A-Za-z][\w-]*-by:\s*[^<>,;:@\"\n]*<\s*{_ADDR}\s*>\s*", re.I)
+MCP_TRAILER = guard_common.lazy_compile(rf"\s*[A-Za-z][\w-]*-by:\s*[^<>,;:@\"\n]*<\s*{_ADDR}\s*>\s*", re.I)
 # Keys whose plain digits are a phone number (msisdn: "14155550100").
-MCP_PHONE_KEY = re.compile(r"phone|msisdn|mobile|sms|^tel$|(^|_)to($|_)|number$", re.I)
+MCP_PHONE_KEY = guard_common.lazy_compile(r"phone|msisdn|mobile|sms|^tel$|(^|_)to($|_)|number$", re.I)
 # Key endings that describe a setting, not the people themselves (user_story, channel_type).
-MCP_NOT_PEOPLE_KEY = re.compile(r"[_-]?(type|story|stories|friendly|enabled|disabled|count|kind|format|mode|"
+MCP_NOT_PEOPLE_KEY = guard_common.lazy_compile(r"[_-]?(type|story|stories|friendly|enabled|disabled|count|kind|format|mode|"
                                 r"style|settings?|template|limit)$", re.I)
-MCP_NOTIFY_KEY = re.compile(r"notif|send_?updates|send_?invit|send_?email", re.I)
+MCP_NOTIFY_KEY = guard_common.lazy_compile(r"notif|send_?updates|send_?invit|send_?email", re.I)
 MCP_QUIET = {"none", "false", "0", "no", "off", "never"}
 # Changing an event mails its guests unless the call says not to; a booking or appointment
 # reaches its people even when it's made.
@@ -206,9 +205,9 @@ MCP_BOOKING_WORDS = {"booking", "appointment", "reschedule", "invitation"}
 # SELECT, SHOW, DESCRIBE, DESC, VALUES, EXPLAIN (not ANALYZE) or WITH, and no word or function in
 # it can write. Arguments named like sql or statement always hold SQL; ones named like query,
 # command, script or input do on a database tool, or when they start with a write.
-MCP_SQL_KEY = re.compile(r"sql|statement|stmt|quer(y|ies)|command|script|native|^q$|^input$|^code$|^text$|^body$",
+MCP_SQL_KEY = guard_common.lazy_compile(r"sql|statement|stmt|quer(y|ies)|command|script|native|^q$|^input$|^code$|^text$|^body$",
                          re.I)
-MCP_SQL_ONLY_KEY = re.compile(r"sql|statement|stmt", re.I)
+MCP_SQL_ONLY_KEY = guard_common.lazy_compile(r"sql|statement|stmt", re.I)
 MCP_DB_WORDS = {"sql", "query", "queries", "db", "database", "databases", "statement", "statements", "table",
                 "tables", "postgres", "postgresql", "pg", "mysql", "mariadb", "sqlite", "mssql", "oracle",
                 "duckdb", "clickhouse", "snowflake", "bigquery", "redshift", "supabase", "neon", "turso",
@@ -231,7 +230,7 @@ SQL_WRITE_WORDS = {"INTO", "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "DRO
                    "TRUNCATE", "GRANT", "REVOKE", "EXEC", "EXECUTE", "ANALYZE", "ANALYSE", "CALL", "COPY"}
 # Built-in functions that write, reach another server or run SQL handed to them. A function the
 # database defines itself can write too, which this can't see.
-SQL_WRITE_FUNCS = re.compile(
+SQL_WRITE_FUNCS = guard_common.lazy_compile(
     r"^(dblink\w*|lo_\w+|set_config|nextval|setval|load_file|load_extension|readfile|writefile|edit|"
     r"sys_\w+|xp_\w+|sp_\w+|query_to_xml\w*|cursor_to_xml\w*|\w*exec\w*|\w*write\w*|\w*import\w*|"
     r"\w*export\w*|pg_(terminate|cancel|reload|rotate|switch|create|drop|read|ls|stat_reset|file|promote|"
@@ -263,7 +262,7 @@ SQL_NOT_FUNCS = {"in", "as", "on", "over", "filter", "using", "values", "exists"
 # Read functions whose names look like the families above (parse_url, json_query).
 SQL_KNOWN_READS = {"parse_url", "url_decode", "url_encode", "urldecode", "urlencode", "json_query", "json_value",
                    "jsonb_path_query", "jsonb_path_query_array", "jsonb_path_query_first", "json_exists"}
-SQL_WRITE_TEXT = re.compile(
+SQL_WRITE_TEXT = guard_common.lazy_compile(
     r"\b(DELETE\s+(\S+\s+)?FROM|INSERT\s+(\w+\s+)?INTO|UPDATE\s+\S+.*\bSET\b|DROP\s+\w+|TRUNCATE\s+\w+|"
     r"ALTER\s+\w+\s+\w+|MERGE\s+INTO|COPY\s+\S+.*\b(FROM|TO)\b|CALL\s+[\w.$]+\s*\(|"
     r"ATTACH\s+(DATABASE\s+)?['\"]|DETACH\s+(DATABASE\s+)?\w+|GRANT\s+[\w ,]+\s+(ON|TO)\s|"
@@ -537,14 +536,14 @@ GUARD_MODE = ("guard-mode", "brainrc guard mode changes what the guard lets thro
 STEP_RULES = (GATE_APPROVE, GUARD_MODE)  # decided on tokens, not by a regex in RULES (#452)
 # brainrc's gate or guard module, or its CLI, reached from code (#451): `import brainrc.gate`,
 # `from brainrc import gate`, `from brainrc.cli import main`, `import_module('brainrc.' + 'gate')`.
-BRAINRC_MODULE = re.compile(r"\bbrainrc\.(gate|guard|cli)\b|\bfrom\s+brainrc\s+import\b[^;\n]*?\b(gate|guard|cli)\b"
+BRAINRC_MODULE = guard_common.lazy_compile(r"\bbrainrc\.(gate|guard|cli)\b|\bfrom\s+brainrc\s+import\b[^;\n]*?\b(gate|guard|cli)\b"
                             r"|\b(import_module|__import__)\s*\(\s*['\"]brainrc\b")
 # The two rules' old whole-command patterns (#412, #414). They still apply unless every simple
 # command only reads text (#452 round 2): a pipe into sh, an interpreter's -c, a pager or editor
 # setting all run what they read, so quoted words there may be a command.
 STEP_PATTERNS = (
-    (*GATE_APPROVE, re.compile(r"\bbrainrc\b" + SAME_CMD + r"\bgate\s+approve\b|\bbrainrc\.gate\b")),
-    (*GUARD_MODE, re.compile(r"\bbrainrc\b" + SAME_CMD + r"\bguard\s+mode\s+[^\s-]|\bbrainrc\.guard\b")),
+    (*GATE_APPROVE, guard_common.lazy_compile(r"\bbrainrc\b" + SAME_CMD + r"\bgate\s+approve\b|\bbrainrc\.gate\b")),
+    (*GUARD_MODE, guard_common.lazy_compile(r"\bbrainrc\b" + SAME_CMD + r"\bguard\s+mode\s+[^\s-]|\bbrainrc\.guard\b")),
 )
 # Programs that only read text or paths, so a quoted `brainrc gate approve` there is prose (#452).
 # Pagers (less, more, man) and sort (--compress-program) can run commands, so they aren't here.
@@ -709,9 +708,9 @@ def mcp_reason(tool_name: str) -> str | None:
 # Pack rules (#141). The [scope] evaluator below is a copy of brainrc/scope.py, which this hook can't
 # import (it runs without brainrc installed); tests/test_scope.py checks the two agree.
 SCOPE_KEYS = ("remotes", "paths", "kube_contexts", "aws_profiles", "tickets")
-TICKET = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![0-9])")
-REMOTE_URL = re.compile(r"^\s*url\s*=\s*(.+?)\s*$", re.I)
-SECTION = re.compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
+TICKET = guard_common.lazy_compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![0-9])")
+REMOTE_URL = guard_common.lazy_compile(r"^\s*url\s*=\s*(.+?)\s*$", re.I)
+SECTION = guard_common.lazy_compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
 WRAPPERS, ASSIGNMENT = guard_common.WRAPPERS, guard_common.ASSIGNMENT  # shared with guard_secrets
 
 
@@ -808,7 +807,7 @@ RUNNERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "pwsh", "p
            "toolbox", "flatpak-spawn", "dbus-run-session", "faketime"}
 # Interpreter families, with any build before the name (ipython, graalpy, truffleruby, jruby) and
 # any version or build after it (python3.13t, python3-dbg, py3, node-22, node_22, php-cgi, bun1).
-INTERPRETER = re.compile(r"^(i|b|pt|graal|micro|circuit|truffle|j|iron|rust)?(python|py|pypy|ython|node|nodejs|bun|"
+INTERPRETER = guard_common.lazy_compile(r"^(i|b|pt|graal|micro|circuit|truffle|j|iron|rust)?(python|py|pypy|ython|node|nodejs|bun|"
                          r"deno|ruby|perl|php|lua|luajit|java|julia|tclsh|wish|pwsh|powershell|bash|zsh|ksh|dash|"
                          r"fish|cscript|wscript|mshta|rscript)w?([-_.]?\d[\w.]*([-_][\w.]+)?|[-_](dbg|debug|cgi|cli|fpm))?$")
 # Programs that run named targets: an allow for one target covers only options after it, never
@@ -862,7 +861,7 @@ PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun", "pip", "uv", "cargo", "go", "g
                     "apt-get", "aptitude", "dnf", "yum", "zypper", "apk", "port", "choco", "winget", "scoop",
                     "snap", "flatpak", "mise", "asdf", "rustup", "volta", "nvm", "pyenv", "rbenv", "sdk", "nix-env",
                     "pkg", "pkgin", "opam", "cabal", "stack", "luarocks", "cpanm", "cpan", "deno", "jbang"}
-PACKAGE_INSTALL = re.compile(r"i|in|ins\w*|isnt\w*|\w*install\w*|add|update|udpate|upgrade|up|link|ln|require|sync|"
+PACKAGE_INSTALL = guard_common.lazy_compile(r"i|in|ins\w*|isnt\w*|\w*install\w*|add|update|udpate|upgrade|up|link|ln|require|sync|"
                              r"download|ci|it|binstall|tap|fetch|pull|use|global|plugin", re.I)
 # Options that point a command at another repository, cluster or account than where it runs, so an
 # allow's scope can't vouch for it.
@@ -1213,6 +1212,8 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
     strict = conf["mode"] == "strict"
     allows = [] if strict else [r for r in rules if r.get("action") == "allow"]
     cache, credit = {}, None
+    if items:
+        import guard_gate  # only a command with a risky step can need an approval: loading it costs ms (#430)
     gate, taken, trusted = (guard_gate.load() if items else None), [], []
     for f in items:
         if f.tier == TIER1 and not strict:

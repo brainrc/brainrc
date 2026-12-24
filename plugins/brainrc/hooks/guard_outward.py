@@ -710,7 +710,7 @@ def mcp_reason(tool_name: str) -> str | None:
 SCOPE_KEYS = ("remotes", "paths", "kube_contexts", "aws_profiles", "tickets")
 TICKET = guard_common.lazy_compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![0-9])")
 REMOTE_URL = guard_common.lazy_compile(r"^\s*url\s*=\s*(.+?)\s*$", re.I)
-SECTION = guard_common.lazy_compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
+SECTION = guard_common.SECTION
 WRAPPERS, ASSIGNMENT = guard_common.WRAPPERS, guard_common.ASSIGNMENT  # shared with guard_secrets
 
 

@@ -18,7 +18,9 @@ from pathlib import Path
 class LazyPattern:
     """A regular expression compiled the first time it's used (#430). A hook is a new Python for
     every tool call, and compiling every pattern the guards hold was most of a call's time, though a
-    call uses only a few of them. Reads like the re.Pattern it stands for."""
+    call uses only a few of them. Reads like the re.Pattern it stands for, attribute by attribute
+    (P.search(s), P.pattern), but isn't one: re.search(P, s) and isinstance(P, re.Pattern) don't
+    work with it."""
 
     __slots__ = ("_args", "_compiled")
 
@@ -31,8 +33,9 @@ class LazyPattern:
         return getattr(self._compiled, name)
 
 
-def lazy_compile(pattern: str, flags: int = 0) -> LazyPattern:
-    return LazyPattern(pattern, flags)
+def lazy_compile(pattern: str, flags: int = 0) -> re.Pattern[str]:
+    """A LazyPattern, typed as the re.Pattern it stands in for (see LazyPattern for the limits)."""
+    return LazyPattern(pattern, flags)  # type: ignore[return-value]  # a LazyPattern answers every Pattern attribute
 
 
 LOG_FILE = "guard-log.jsonl"

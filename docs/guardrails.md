@@ -47,6 +47,15 @@ as a real run.
   `.netrc`, `.aws/credentials`, `.docker/config.json`, `.kube/config`, `.pgpass`, `.npmrc`, `.pypirc`
 - ask before reading or grepping them, including Bash commands that name one (`cat .env`,
   `--env-file=.env`)
+- ask before writing a file git runs: a hook in `.git/hooks/` (a submodule's too) or `core.hooksPath`,
+  or a config file (`.git/config`, a worktree's or submodule's, `~/.gitconfig`,
+  `$XDG_CONFIG_HOME/git/config` or `~/.config/git/config`, `/etc/gitconfig`),
+  with an edit tool or a Bash command that names one and isn't a plain read (`cp x .git/hooks/pre-commit`,
+  `git log --output=.git/hooks/pre-commit`, a heredoc into one), case and globs included, each line of
+  the command on its own; and before `git config` (also `git -C dir config`, `git -c k=v config`) sets a key that names a program or pulls in more config: by how the key ends
+  (`…command`, `…program`, `…helper`, `…driver`, `…pager`, `…proxy`, `…editor`, …), every `alias.*`
+  and `pager.*`, `include.path`, or `--edit` (`http.proxy` and `color.pager` don't count); and before
+  `git init` or `git clone` with `--template`
 
 **`check_mcp_pins.py`** (SessionStart, on startup and resume) → warns when an MCP server's tools changed
 after you approved them, the "rug pull" case. `brainrc pin-mcp` starts each stdio server brainrc

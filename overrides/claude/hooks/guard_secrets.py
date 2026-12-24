@@ -12,6 +12,8 @@ files and context.
   (a search with no path walks the call's folder, and `cd`/`pushd` move it) → deny, so the agent can't sign its own approval.
 - Writing guard-rules.json or guard.local.toml, with an edit tool or a Bash command that names one
   and isn't a plain read (#414) → deny, so the agent can't loosen its own guard.
+- Writing a file git runs (`.git/hooks/*`, core.hooksPath, `.git/config`) or setting a `git config`
+  key that names a program (#473) → ask, since the next git command would run it.
 Matched secret values are never echoed back; only the pattern name is reported.
 """
 from __future__ import annotations
@@ -568,6 +570,287 @@ def bash_config_write(command: str, cwd: str | None = None) -> str | None:
     return None if progs and all(prog in READERS for prog in progs) else named
 
 
+GIT_RUNS_REASON = ("git runs this file (a hook, or config that names a program), so writing it can run "
+                   "commands later; check what it does")
+# `git config` keys that name a program, or a file or folder git runs from (#473): by how the last
+# part of the key ends (`core.gitProxy`, `core.sshCommand`), so new keys of the same kind count too (`gpg.ssh.program`, `merge.<d>.driver`,
+# `credential.<url>.helper`, `mergetool.<t>.cmd`), every key in `alias.` and `pager.`, and the
+# paths that pull in more config or hooks.
+GIT_RUNS_KEYS = re.compile(r"^(alias|pager)\..+$"
+                           r"|^.+\.[^.]*(command|cmd|program|helper|driver|pager|proxy|editor|textconv|clean|smudge"
+                           r"|process|fsmonitor|askpass|uploadpack|receivepack|difffilter|external|templatedir"
+                           r"|hookspath)$"
+                           r"|^(include|includeif\..+)\.path$|^submodule\..+\.update$"
+                           r"|^(difftool|mergetool|man|browser)\..+\.path$|^uploadpack\.packobjectshook$"
+                           r"|^instaweb\.httpd$|^sendemail\.smtpserver$|^protocol\.ext\.allow$", re.I)
+# Keys the endings above match that name no program: a proxy URL, a color setting.
+NOT_PROGRAM_KEYS = re.compile(r"^(https?(\..+)?\.proxy|color\.pager)$", re.I)
+# git config options that take the next word as their value, and subcommands (git 2.46+).
+GIT_CONFIG_VALUE_OPTS = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--fixed-value"}
+GIT_CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--unset",
+                    "--unset-all", "--remove-section", "--show-origin", "--show-scope", "--name-only"}
+GIT_CONFIG_READ_SUBCOMMANDS = {"get", "list", "unset", "remove-section", "rename-section"}
+# git subcommands that only read, unless told to write a file (`--output`, `-o`).
+GIT_READS = {"log", "show", "diff", "status", "blame", "cat-file", "ls-files", "rev-parse", "grep"}
+
+
+def _hook_dirs(cwd: str | None) -> list[Path]:
+    """The folders git runs hooks from for the call's repository: its .git/hooks (a worktree's too)
+    and core.hooksPath, read relative to the top of the work tree."""
+    start = Path(cwd) if cwd else Path.cwd()
+    gdir = guard_common.git_dir(start)
+    if gdir is None:
+        return []
+    gdir = gdir if gdir.is_absolute() else start / gdir
+    dirs = [gdir / "hooks", guard_common.common_dir(gdir) / "hooks"]
+    top = next((d for d in (start, *start.parents) if (d / ".git").exists()), start)
+    for value in guard_common.config_values(gdir).get(("core", ""), {}).get("hookspath", []):
+        hp = Path(os.path.expanduser(value))
+        dirs.append(hp if hp.is_absolute() else top / hp)
+    return dirs
+
+
+def _is(part: str, name: str) -> bool:
+    """A path part that is, or could be, name: compared case-insensitively, since macOS and
+    Windows open `.Git/HOOKS` as `.git/hooks`, and as a glob (`.gi?`, `hoo*`)."""
+    return part.lower() == name or (bool(set(part) & set("*?[")) and fnmatch.fnmatch(name, part.lower()))
+
+
+def _global_git_config(path: str, cwd: str | None) -> str | None:
+    """git's own config outside a repository, where a program named runs in every repository:
+    `~/.gitconfig`, `$XDG_CONFIG_HOME/git/config` (else `~/.config/git/config`) and `/etc/gitconfig`.
+    A `.gitconfig` anywhere else (a fixture) isn't one."""
+    if re.search(r"\$\{?XDG_CONFIG_HOME\}?/git/config$", path):
+        return "$XDG_CONFIG_HOME/git/config"
+    home = Path.home()
+    xdg = os.environ.get("XDG_CONFIG_HOME") or str(home / ".config")
+    try:
+        full = Path(os.path.normpath(_full(os.path.expanduser(os.path.expandvars(path)), cwd)))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    wanted = {home / ".gitconfig": "~/.gitconfig", Path(xdg) / "git" / "config": "~/.config/git/config",
+              Path("/etc/gitconfig"): "/etc/gitconfig"}
+    return next((name for p, name in wanted.items() if os.path.normcase(str(full)) == os.path.normcase(str(p))), None)
+
+
+def git_runs_file(path: str, cwd: str | None = None) -> str | None:
+    """A hook (`.git/hooks/<name>`, a submodule's under `.git/modules/`, a file in core.hooksPath), or
+    a config file git reads programs from: a repository's `.git/config` and `config.worktree`, a
+    submodule's or a worktree's, and the global `~/.gitconfig` and `~/.config/git/config` (#473).
+    The words for the log: the path's last parts."""
+    clean = path.strip("\"'").replace("\\", "/")
+    if not clean:
+        return None
+    parts = PurePath(clean).parts
+    if (found := _global_git_config(clean, cwd)):
+        return found
+    for i in range(len(parts) - 1):
+        if not _is(parts[i], ".git"):
+            continue
+        rest = parts[i + 1:]  # a submodule's (`modules/libs/foo/`, nested ones too) or a worktree's
+        if any(_is(r, "hooks") for r in rest[:-1]) or _is(rest[-1], "hooks") \
+                or any(_is(rest[-1], n) for n in ("config", "config.worktree")):
+            return "/".join(parts[i:])
+    try:
+        full = Path(os.path.normpath(os.path.abspath(_full(clean, cwd))))
+        for d in _hook_dirs(cwd):
+            d = Path(os.path.normpath(os.path.abspath(d)))
+            if full == d or d in full.parents:
+                return "core.hooksPath/" + full.name
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
+    """A command that may write a file git runs: it names one and redirects output or runs anything
+    but a plain reader (`cp x .git/hooks/pre-commit`, `tee`, `git log --output=.git/hooks/x`), or
+    sets a `git config` key that names a program (`git config core.hooksPath ../h`)."""
+    command = _drop_heredoc_bodies(command)
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    for seg in _shell_segments(command):
+        for i, w in enumerate(seg):
+            if _name(w) != "git":
+                continue
+            sub, j = _git_sub(seg, i)
+            if sub == "config" and (found := _git_config_write(seg[j + 1:])):
+                return found
+            if sub in ("init", "clone") and any(x == "--template" or x.startswith("--template=") for x in seg[j + 1:]):
+                return f"git {sub} --template"
+    named = next((n for w in words for c in re.split(r"[=<>]", w) if c and (n := git_runs_file(c, cwd))), None)
+    gitdir = re.search(r"(?i)(?<![\w.])\.git(?=[/\s'\";|&)]|$)", command)
+    if named is None and gitdir \
+            and re.search(r"(?i)\b(hooks|config(\.worktree)?)\b", command[gitdir.end():]):
+        named = ".git (named in the command)"  # cd .git && cp x hooks/..., d=.git; ..., python -c "open(...)"
+    if named is None:
+        return None
+    return named if _writes(command) else None
+
+
+def _unquoted_lines(command: str) -> str:
+    """command with each backslash-newline outside single quotes dropped, each other newline
+    outside quotes turned into `;`, and each comment (a `#` that starts a word, outside quotes)
+    dropped to the end of its line, so the lexer sees every line as its own command and a comment
+    hides only its own line."""
+    out, quote, i = [], "", 0
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\" and quote != "'":
+            if command[i + 1:i + 2] != "\n":  # a backslash and a newline join two lines, as bash does
+                out.append(command[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "\n":
+            out.append(" ; ")
+            i += 1
+            continue
+        elif ch == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
+            while i < len(command) and command[i] != "\n":
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _shell_tokens(command: str) -> list[str]:
+    """The command's words and operators, heredoc bodies and comments out, each line its own
+    command: the one splitter both the config check and the write check read."""
+    text = _unquoted_lines(_drop_heredoc_bodies(command))
+    try:
+        lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+        lex.commenters = ""
+        lex.whitespace_split = True
+        return list(lex)
+    except ValueError:
+        return text.split()
+
+
+def _shell_segments(command: str) -> list[list[str]]:
+    """The command's simple commands as words, cut at each operator, newline and comment."""
+    segments, cur = [], []
+    for tok in _shell_tokens(command):
+        if tok in SEP or (tok and set(tok) <= set(";&|()")):
+            segments.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    segments.append(cur)
+    return [seg for seg in segments if seg]
+
+
+# git's own options that take the next word as their value (`git -C dir config ...`).
+GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env",
+                  "--super-prefix", "--list-cmds", "--attr-source"}
+
+
+def _git_sub(seg: list[str], i: int) -> tuple[str, int]:
+    """(git's subcommand, its index) for the `git` at seg[i], past its own options and their values."""
+    j = i + 1
+    while j < len(seg):
+        if seg[j] in GIT_VALUE_OPTS:
+            j += 2
+        elif seg[j].startswith("-"):
+            j += 1
+        else:
+            return seg[j], j
+    return "", j
+
+
+def _git_config_write(args: list[str]) -> str | None:
+    """`git config [options] [set] <key> <value>` that sets a program-naming key, or `--edit`, which
+    opens the whole file. Option values (`-f <file>`) aren't keys; `set`, `get`, `list` and `unset`
+    are subcommands only as the first word."""
+    words, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-e", "--edit") or (not words and a == "edit"):
+            return "git config --edit"
+        if a in GIT_CONFIG_READS or (not words and a in GIT_CONFIG_READ_SUBCOMMANDS):
+            return None
+        if a in GIT_CONFIG_VALUE_OPTS:
+            i += 2
+            continue
+        if not a.startswith("-") and not (not words and a == "set"):
+            words.append(a)
+        i += 1
+    if len(words) > 1 and GIT_RUNS_KEYS.match(words[0]) and not NOT_PROGRAM_KEYS.match(words[0]):
+        return "git config " + words[0].lower()
+    return None
+
+
+def _heredoc_word(line: str) -> str | None:
+    """The terminator of a heredoc this line opens: `<<` outside quotes, not `<<<`."""
+    quote, i = "", 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t;&|"):
+            return None
+        elif line.startswith("<<", i) and not line.startswith("<<<", i):
+            m = re.match(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1", line[i:])
+            return m.group(2) if m else None
+        i += 1
+    return None
+
+
+def _drop_heredoc_bodies(command: str) -> str:
+    """command with each heredoc's body cut out, keeping the line that opens it (`cat <<'EOF' > f`),
+    so the redirect after `<<` still counts and the body's text (an apostrophe) can't break the split.
+    A `<<` with no terminator line after it cuts nothing."""
+    lines, out, i = command.split("\n"), [], 0
+    while i < len(lines):
+        out.append(lines[i])
+        end = _heredoc_word(lines[i])
+        if end is not None:
+            close = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == end), None)
+            if close is not None:
+                i = close + 1
+                continue
+        i += 1
+    return "\n".join(out)
+
+
+def _name(word: str) -> str:
+    return PurePath(word.replace("\\", "/")).name
+
+
+def _writes(command: str) -> bool:
+    """The command redirects output, or some program in it isn't a plain reader."""
+    tokens = _shell_tokens(command)
+    for i, tok in enumerate(tokens):
+        if set(tok) & set(">"):
+            target = tokens[i + 1] if i + 1 < len(tokens) else ""
+            if target not in ("/dev/null", "NUL", "-") and not target.isdigit():
+                return True  # `2>/dev/null`, `2>&1` and `>&-` write no file; `>& file` does
+    starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in SEP]
+    for i in starts:
+        if i >= len(tokens) or tokens[i] in SEP:
+            continue
+        prog = _name(tokens[i])
+        if prog in READERS:
+            continue
+        seg = tokens[i:next((j for j in range(i + 1, len(tokens)) if tokens[j] in SEP), len(tokens))]
+        sub, _ = _git_sub(seg, 0)
+        if prog == "git" and sub in GIT_READS and not any(t == "-o" or t.startswith("--output") for t in seg):
+            continue
+        return True
+    return False
+
+
 def is_env_file(path: str) -> bool:
     name = PurePath(path).name
     return (name == ".env" or name.startswith(".env.")) and not name.endswith(ENV_OK_SUFFIXES)
@@ -622,7 +905,7 @@ def written_text(tool: str, tool_input: dict) -> str:
 def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, str, str, str] | None:
     """(decision, reason, rule id, the words matched) or None. The words are a file's tail or a
     pattern's name, never the content or the secret. cwd: the call's folder, for relative paths."""
-    path = str(tool_input.get("file_path", ""))
+    path = str(tool_input.get("file_path", "") or tool_input.get("notebook_path", ""))
     if tool in ("Read", "Write", "Edit", "MultiEdit") and (name := gate_file(path, cwd=cwd)):
         return "deny", GATE_REASON, "gate-file", name
     if tool == "Grep" and (name := grep_gate_file(tool_input, cwd)):
@@ -635,6 +918,10 @@ def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, st
         return "deny", CONFIG_REASON, "guard-config", name
     if tool == "Bash" and (name := bash_gate_unsure(str(tool_input.get("command", "")), cwd)):
         return "ask", UNSURE_REASON, "gate-file-unsure", name
+    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") and (name := git_runs_file(path, cwd)):
+        return "ask", GIT_RUNS_REASON, "git-runs-write", name
+    if tool == "Bash" and (name := bash_git_runs_write(str(tool_input.get("command", "")), cwd)):
+        return "ask", GIT_RUNS_REASON, "git-runs-write", name
     if tool == "Read":
         if is_secret_file(path):
             return "ask", "reading a secret file may expose credentials", "secret-file-read", secret_tail(path) or ""

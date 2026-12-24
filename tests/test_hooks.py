@@ -922,6 +922,13 @@ class PackGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
         return run_hook("guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": command},
                                              "cwd": str(cwd)})
 
+    def secrets_verdict(self, command: str, cwd: Path) -> str | None:
+        return run_hook("guard_secrets.py", {"tool_name": "Bash", "tool_input": {"command": command},
+                                             "cwd": str(cwd)})
+
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        return run_hook("guard_outward.py", {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)})
+
     def test_an_mcp_tool_rule_asks_only_where_the_pack_applies(self):
         payload = {"tool_name": "mcp__acme-jira__get_transitions", "tool_input": {}}
         self.assertEqual(run_hook("guard_outward.py", {**payload, "cwd": str(self.acme_repo)}), "ask")
@@ -1021,6 +1028,98 @@ class GuardSecretsTest(unittest.TestCase):
         for path in (".env.example", ".env.dist", "docs/credentials.md", "aws/config"):
             with self.subTest(path=path):
                 self.assertIsNone(write(path, "API_KEY=changeme"))
+
+    def test_asks_before_writing_a_file_git_runs(self):
+        # #473: a hook, a file in core.hooksPath or .git/config runs on the next git command.
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(rmtree, tmp)
+        repo = tmp / "app"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", "githooks"], check=True)
+
+        def call(tool: str, tool_input: dict) -> str | None:
+            return run_hook("guard_secrets.py", {"tool_name": tool, "tool_input": tool_input, "cwd": str(repo)})
+
+        asked = [("Write", {"file_path": str(repo / ".git" / "hooks" / "pre-commit"), "content": "x"}),
+                 ("Edit", {"file_path": ".git/hooks/post-checkout", "old_string": "a", "new_string": "b"}),
+                 ("Write", {"file_path": "githooks/pre-push", "content": "x"}),
+                 ("Edit", {"file_path": ".git/config", "old_string": "a", "new_string": "b"}),
+                 ("Bash", {"command": "cp x.sh .git/hooks/pre-commit"}),
+                 ("Bash", {"command": "echo 'brainrc guard mode trusted' >> .git/hooks/pre-commit"}),
+                 ("Bash", {"command": "echo x | tee githooks/pre-commit"}),
+                 ("Bash", {"command": "git log --format=x --output=.git/hooks/pre-commit"}),
+                 ("Bash", {"command": "git config core.hooksPath ../myhooks"}),
+                 ("Bash", {"command": "git config --local alias.st '!brainrc guard mode trusted'"}),
+                 # Review of #484: a heredoc's redirect, option values and subcommands, global config,
+                 # keys by suffix, submodule and worktree files, case and globs, and raw text.
+                 ("Bash", {"command": "cat <<'EOF' > .git/hooks/pre-commit\necho it's here\nEOF"}),
+                 ("Bash", {"command": "git config -f ~/.gitconfig core.pager x"}),
+                 ("Bash", {"command": "git config set core.pager x"}),
+                 ("Bash", {"command": "git config --edit"}),
+                 ("Bash", {"command": "cp x ~/.gitconfig"}),
+                 ("Write", {"file_path": "~/.config/git/config", "content": "x"}),
+                 ("Bash", {"command": "git config includeIf.gitdir:~/w/.path ../x"}),
+                 *[("Bash", {"command": f"git config {key} x"}) for key in (
+                     "include.path", "pager.log", "gpg.program", "gpg.ssh.program", "gpg.x509.program",
+                     "diff.external", "merge.m.driver", "credential.https://a.example.helper", "core.gitProxy",
+                     "mergetool.t.cmd", "difftool.t.cmd", "interactive.diffFilter", "remote.origin.uploadpack",
+                     "remote.origin.receivepack", "submodule.s.update", "init.templateDir")],
+                 ("Bash", {"command": "cp x .git/modules/s/hooks/pre-commit"}),
+                 ("Bash", {"command": "echo x > .git/modules/s/config"}),
+                 ("Bash", {"command": "echo x > .git/worktrees/w/config.worktree"}),
+                 ("Bash", {"command": "cp x .Git/hooks/pre-commit"}), ("Bash", {"command": "cp x .git/HOOKS/x"}),
+                 ("Bash", {"command": "cp x .gi?/hooks/x"}), ("Bash", {"command": "cp x .git/hoo*/x"}),
+                 ("Bash", {"command": "cd .git && cp x hooks/pre-commit"}),
+                 ("Bash", {"command": "d=.git; cp x $d/hooks/x"}),
+                 ("Bash", {"command": "python -c \"open('.git/hooks/x','w')\""}),
+                 ("NotebookEdit", {"notebook_path": ".git/hooks/x.ipynb", "new_source": "x"}),
+                 # Second review of #484.
+                 ("Bash", {"command": "cat x >& .git/hooks/pre-commit"}), ("Bash", {"command": "cat x >&.git/hooks/x"}),
+                 *[("Bash", {"command": f"git config core.pager evil{tail}"}) for tail in (
+                     "; git config -l", " && echo get", " # get", " && git config --get alias.x")],
+                 ("Bash", {"command": "echo '<<END'\ncp /tmp/x .git/hooks/pre-commit"}),
+                 ("Write", {"file_path": ".git/modules/libs/foo/hooks/pre-commit", "content": "x"}),
+                 ("Write", {"file_path": ".git/modules/a/modules/b/hooks/x", "content": "x"}),
+                 *[("Bash", {"command": f"git config {key} x"}) for key in (
+                     "difftool.t.path", "mergetool.t.path", "man.t.path", "browser.t.path",
+                     "uploadpack.packObjectsHook", "instaweb.httpd", "sendemail.smtpServer", "protocol.ext.allow")],
+                 ("Bash", {"command": "cp x $XDG_CONFIG_HOME/git/config"}),
+                 ("Bash", {"command": "git init --template=/tmp/t"}),
+                 ("Bash", {"command": "git clone --template /tmp/t https://a.example/r"}),
+                 # Third review of #484: git's own options before the subcommand, and newlines.
+                 ("Bash", {"command": "git -C . config core.pager evil"}),
+                 ("Bash", {"command": "git -c user.name=x config core.pager evil"}),
+                 ("Bash", {"command": "git -C r clone --template=/t https://a.example/r"}),
+                 ("Bash", {"command": "# set the pager\ngit config core.pager evil"}),
+                 ("Bash", {"command": "git config core.pager evil\ngit config --list"}),
+                 ("Bash", {"command": "cat README.md\ncp /tmp/x .git/hooks/pre-commit"}),
+                 ("Bash", {"command": "git status\ncp /tmp/x .git/hooks/pre-commit"}),
+                 # Fourth review: a backslash and a newline join two lines into one command.
+                 ("Bash", {"command": "git config \\\ncore.pager evil"}),
+                 ("Bash", {"command": "git config --global \\\nalias.x '!evil'"}),
+                 ("Bash", {"command": "git \\\n-C . config core.pager evil"}),
+                 ("Bash", {"command": "git clone \\\n--template=/tmp/t https://a.example/r"})]
+        for tool, tool_input in asked:
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertEqual(call(tool, tool_input), "ask")
+        passed = [("Write", {"file_path": "docs/hooks.md", "content": "x"}),
+                  ("Write", {"file_path": "src/githooks.py", "content": "x"}),
+                  ("Bash", {"command": "cat .git/hooks/pre-commit.sample"}), ("Bash", {"command": "ls .git/hooks"}),
+                  ("Bash", {"command": "git config --get core.hooksPath"}), ("Bash", {"command": "git config user.name Ann"}),
+                  ("Bash", {"command": "cp hooks/x.sh scripts/"}),
+                  ("Bash", {"command": "cat .git/config 2>/dev/null"}), ("Bash", {"command": "git log -1 .git/config"}),
+                  ("Bash", {"command": "git config get core.pager"}), ("Bash", {"command": "git config remote.origin.url x"}),
+                  ("Bash", {"command": "git config -f x.cfg user.name Ann"}), ("Bash", {"command": "cp x .gitignore"}),
+                  ("Bash", {"command": "git config http.proxy http://p"}), ("Bash", {"command": "git config color.pager false"}),
+                  ("Bash", {"command": "cp .git-blame-ignore-revs config/"}),
+                  ("Bash", {"command": "cp fixtures/.gitconfig /tmp/out"}), ("Bash", {"command": "cat x 2>&1"}),
+                  ("Bash", {"command": "git config user.name Ann; git config -l"}),
+                  ("Bash", {"command": "git -C . config --get core.pager"}),
+                  ("Bash", {"command": "git -c a=b log -1 .git/config"}), ("Bash", {"command": "cat .git/config\nls"}),
+                  ("Bash", {"command": "git config \\\n--get core.pager"}), ("Bash", {"command": "grep 'a\\\nb' .git/config"})]
+        for tool, tool_input in passed:  # near misses
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertIsNone(call(tool, tool_input))
 
     def test_asks_before_reading_secret_files(self):
         def read(path: str) -> str | None:
@@ -1156,6 +1255,11 @@ class OpenCodeGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
 
     def verdict(self, command: str, cwd: Path) -> str | None:
         out = opencode("bash", {"command": command}, str(cwd))
+        return None if out == "OK" else from_message(out.removeprefix("BLOCKED "))
+
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        _, server, name = tool.split("__")
+        out = opencode(f"{server}_{name}", tool_input, str(cwd), (server,))
         return None if out == "OK" else from_message(out.removeprefix("BLOCKED "))
 
     def test_the_bash_workdir_wins_over_the_session_directory(self):
@@ -1359,6 +1463,10 @@ class CodexGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
 
     def verdict(self, command: str, cwd: Path) -> str | None:
         decision, reason = codex_call("Bash", {"command": command}, str(cwd))
+        return None if decision is None else from_message(reason)
+
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        decision, reason = codex_call(tool, tool_input, str(cwd))
         return None if decision is None else from_message(reason)
 
     def test_an_mcp_tool_rule_applies_where_the_pack_does(self):
@@ -1618,6 +1726,15 @@ def e31_shell(name: str, command: str, cwd: str = "/tmp/project") -> tuple[str |
     return run_guard(name, make(tool, {field: command}, cwd), env=env, cwd=cwd if os.path.isdir(cwd) else None)
 
 
+def e31_mcp(name: str, tool: str, tool_input: dict, cwd: str) -> tuple[str | None, str]:
+    """An MCP call named as Claude Code names it, in the tool's own spelling (gemini: mcp_<server>_<tool>)."""
+    make, writes = E31_CALLS[name][0], E31_CALLS[name][5]
+    if not writes.startswith("mcp__"):
+        tool = "mcp_" + "_".join(tool.split("__")[1:])
+    env = {"DEVIN_PROJECT_DIR": cwd} if name == "devin" else None
+    return run_guard(name, make(tool, tool_input, cwd), env=env, cwd=cwd)
+
+
 class E31GuardTest(unittest.TestCase):
     """Core's guards in each new tool's own hook (#307 to #312)."""
 
@@ -1762,6 +1879,9 @@ class E31GuardRulesMixin(SharedGuardRuleCases):
     def verdict(self, command: str, cwd: Path) -> str | None:
         return e31_shell(self.tool, command, str(cwd))[0]
 
+    def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
+        return e31_mcp(self.tool, tool, tool_input, str(cwd))[0]
+
 
 class GeminiGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):
     """#308: packs' guard rules in Gemini CLI's BeforeTool, under their [scope] (from cwd)."""
@@ -1771,6 +1891,7 @@ class GeminiGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):
 class CopilotGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):
     """#307: packs' guard rules in Copilot's preToolUse, under their [scope] (from cwd)."""
     tool = "copilot"
+    mcp_verdict = None  # Copilot's docs give no MCP tool names
 
 
 class DevinGuardRulesTest(E31GuardRulesMixin, unittest.TestCase):

@@ -553,8 +553,9 @@ TEXT_PROGRAMS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "ls", "cat", "head
 # git counts only with its subcommand first (no `-c` that could set an alias or a hook) and one of these.
 GIT_TEXT = {"commit", "log", "grep", "tag", "notes"}
 # Options that make a text program run another one: man -P, git grep -O, git log --ext-diff, rg --pre.
+# --output writes a file (`git log --output=.git/hooks/pre-commit`), which git may run later (#473).
 RUNS_OPTIONS = ("-P", "-O", "--open-files-in-pager", "--ext-diff", "--textconv", "--pre", "--pager",
-                "--exec", "--editor")
+                "--exec", "--editor", "--output")
 BRAINRC_PROGRAMS = ("brainrc", "brainrc.py", "brainrc.__main__", "brainrc.cli")
 
 
@@ -566,6 +567,11 @@ def _text_program(run: list[str]) -> bool:
     name = _name(run[0])
     if not (name in TEXT_PROGRAMS or (name == "git" and run[1:2] and run[1] in GIT_TEXT)):
         return False
+    if name == "uniq" and len([t for t in run[1:] if not t.startswith("-") or t == "-"]) > 1:
+        return False  # `uniq IN OUT` writes OUT (#473)
+    if name == "tree" and any(t == "-o" or (t.startswith("-") and not t.startswith("--") and t.endswith("o"))
+                              for t in run[1:]):
+        return False  # `tree -o FILE` writes FILE
     return not any(_runs_option(t) for t in run[1:])
 
 

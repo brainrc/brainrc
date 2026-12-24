@@ -1093,7 +1093,12 @@ class GuardSecretsTest(unittest.TestCase):
                  ("Bash", {"command": "# set the pager\ngit config core.pager evil"}),
                  ("Bash", {"command": "git config core.pager evil\ngit config --list"}),
                  ("Bash", {"command": "cat README.md\ncp /tmp/x .git/hooks/pre-commit"}),
-                 ("Bash", {"command": "git status\ncp /tmp/x .git/hooks/pre-commit"})]
+                 ("Bash", {"command": "git status\ncp /tmp/x .git/hooks/pre-commit"}),
+                 # Fourth review: a backslash and a newline join two lines into one command.
+                 ("Bash", {"command": "git config \\\ncore.pager evil"}),
+                 ("Bash", {"command": "git config --global \\\nalias.x '!evil'"}),
+                 ("Bash", {"command": "git \\\n-C . config core.pager evil"}),
+                 ("Bash", {"command": "git clone \\\n--template=/tmp/t https://a.example/r"})]
         for tool, tool_input in asked:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(call(tool, tool_input), "ask")
@@ -1110,7 +1115,8 @@ class GuardSecretsTest(unittest.TestCase):
                   ("Bash", {"command": "cp fixtures/.gitconfig /tmp/out"}), ("Bash", {"command": "cat x 2>&1"}),
                   ("Bash", {"command": "git config user.name Ann; git config -l"}),
                   ("Bash", {"command": "git -C . config --get core.pager"}),
-                  ("Bash", {"command": "git -c a=b log -1 .git/config"}), ("Bash", {"command": "cat .git/config\nls"})]
+                  ("Bash", {"command": "git -c a=b log -1 .git/config"}), ("Bash", {"command": "cat .git/config\nls"}),
+                  ("Bash", {"command": "git config \\\n--get core.pager"}), ("Bash", {"command": "grep 'a\\\nb' .git/config"})]
         for tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(call(tool, tool_input))

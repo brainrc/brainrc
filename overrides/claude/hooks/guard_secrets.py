@@ -691,14 +691,16 @@ def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
 
 
 def _unquoted_lines(command: str) -> str:
-    """command with each newline outside quotes turned into `;` and each comment (a `#` that
-    starts a word, outside quotes) dropped to the end of its line, so the lexer sees every line as
-    its own command and a comment hides only its own line."""
+    """command with each backslash-newline outside single quotes dropped, each other newline
+    outside quotes turned into `;`, and each comment (a `#` that starts a word, outside quotes)
+    dropped to the end of its line, so the lexer sees every line as its own command and a comment
+    hides only its own line."""
     out, quote, i = [], "", 0
     while i < len(command):
         ch = command[i]
         if ch == "\\" and quote != "'":
-            out.append(command[i:i + 2])
+            if command[i + 1:i + 2] != "\n":  # a backslash and a newline join two lines, as bash does
+                out.append(command[i:i + 2])
             i += 2
             continue
         if quote:

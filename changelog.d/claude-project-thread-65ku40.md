@@ -27,4 +27,5 @@ bump: patch
 - `validate` runs the tests through `scripts/check_test_run.py`, which fails unless unittest
   reported the whole run passing, with at least the base commit's test count less the tests the
   diff takes out, so a test file that exits at import or empties the suite can't pass (#419).
-- `brainrc risk` grades a Markdown doc whose shell blocks changed as medium, so a new install command in the README or `docs/install.md` gets a person's review.
+- `brainrc risk` grades a Markdown doc whose shell blocks changed as medium, so a new install
+  command in the README or `docs/install.md` gets a person's review; prose edits stay low.

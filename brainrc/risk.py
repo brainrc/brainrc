@@ -277,19 +277,25 @@ def pure_rename(c: Change) -> bool:
 
 
 # Fenced blocks in Markdown docs that hold commands people copy and run (an unlabelled fence too, as
-# a README's `curl ... | sh` often is).
-SHELL_FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|console|zsh|fish|powershell|pwsh|ps1|cmd|bat"
-                         r"|batch|terminal|shell-session|sh-session)?\s*$", re.I)
+# a README's `curl ... | sh` often is), by the info string's language, whatever follows it
+# (```bash title="Install"``` and ```{.sh}``` count).
+SHELL_LANGS = {"", "bash", "sh", "shell", "console", "zsh", "fish", "powershell", "pwsh", "ps1", "cmd", "bat",
+               "batch", "terminal", "shell-session", "sh-session", "shellsession"}
+
+
+def _shell_fence(info: str) -> bool:
+    lang = re.match(r"[{.\s]*([\w+-]*)", info.strip()).group(1).lower()
+    return lang in SHELL_LANGS
 
 
 def fenced_commands(text: str | None) -> list[str]:
     """The lines inside the shell fences of a Markdown text, in order."""
     out, fence, shell = [], "", False
     for line in (text or "").splitlines():
-        opener = re.match(r"^\s*(`{3,}|~{3,})", line)
+        opener = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
         if not fence:
             if opener:
-                fence, shell = opener.group(1), bool(SHELL_FENCE.match(line))
+                fence, shell = opener.group(1), _shell_fence(opener.group(2))
         elif opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
                 and not line.strip().strip(fence[0]):
             fence = ""
@@ -305,7 +311,8 @@ def doc_commands_changed(cwd: Path, start: str, head: str | None, change: Change
         return False
     if level_of(change.path) != "low":
         return False
-    return fenced_commands(_show(cwd, start, change.old or change.path)) != fenced_commands(_show(cwd, head, change.path))
+    old = _show(cwd, start, change.old or change.path) if change.status != "A" else None
+    return fenced_commands(old) != fenced_commands(_show(cwd, head, change.path))
 
 
 def _diff_lines(text: str):

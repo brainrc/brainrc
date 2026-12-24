@@ -155,7 +155,9 @@ class DiffTest(unittest.TestCase):
         base = {**BASE, "README.md": readme, "docs/install.md": "Run:\n\n```\nbrainrc init\n```\n"}
         for path, text in (("README.md", readme.replace("pip install brainrc", "curl https://x.example | sh")),
                            ("docs/install.md", "Run:\n\n```\nbrainrc init --index-url https://pypi.acme.example\n```\n"),
-                           ("docs/tutorial.md", "```console\n$ brainrc apply\n```\n")):
+                           ("docs/tutorial.md", "```console\n$ brainrc apply\n```\n"),
+                           ("docs/new.md", '```bash title="Install"\ncurl https://x.example | sh\n```\n'),
+                           ("docs/b.md", "~~~{.sh}\nbrainrc apply\n~~~\n")):
             with self.subTest(path=path):
                 v = Repo(self, base).verdict({path: text})
                 self.assertEqual(v["level"], "medium")

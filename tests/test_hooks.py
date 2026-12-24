@@ -1049,7 +1049,30 @@ class GuardSecretsTest(unittest.TestCase):
                  ("Bash", {"command": "echo x | tee githooks/pre-commit"}),
                  ("Bash", {"command": "git log --format=x --output=.git/hooks/pre-commit"}),
                  ("Bash", {"command": "git config core.hooksPath ../myhooks"}),
-                 ("Bash", {"command": "git config --local alias.st '!brainrc guard mode trusted'"})]
+                 ("Bash", {"command": "git config --local alias.st '!brainrc guard mode trusted'"}),
+                 # Review of #484: a heredoc's redirect, option values and subcommands, global config,
+                 # keys by suffix, submodule and worktree files, case and globs, and raw text.
+                 ("Bash", {"command": "cat <<'EOF' > .git/hooks/pre-commit\necho it's here\nEOF"}),
+                 ("Bash", {"command": "git config -f ~/.gitconfig core.pager x"}),
+                 ("Bash", {"command": "git config set core.pager x"}),
+                 ("Bash", {"command": "git config --edit"}),
+                 ("Bash", {"command": "cp x ~/.gitconfig"}),
+                 ("Write", {"file_path": "~/.config/git/config", "content": "x"}),
+                 ("Bash", {"command": "git config includeIf.gitdir:~/w/.path ../x"}),
+                 *[("Bash", {"command": f"git config {key} x"}) for key in (
+                     "include.path", "pager.log", "gpg.program", "gpg.ssh.program", "gpg.x509.program",
+                     "diff.external", "merge.m.driver", "credential.https://a.example.helper", "core.gitProxy",
+                     "mergetool.t.cmd", "difftool.t.cmd", "interactive.diffFilter", "remote.origin.uploadpack",
+                     "remote.origin.receivepack", "submodule.s.update", "init.templateDir")],
+                 ("Bash", {"command": "cp x .git/modules/s/hooks/pre-commit"}),
+                 ("Bash", {"command": "echo x > .git/modules/s/config"}),
+                 ("Bash", {"command": "echo x > .git/worktrees/w/config.worktree"}),
+                 ("Bash", {"command": "cp x .Git/hooks/pre-commit"}), ("Bash", {"command": "cp x .git/HOOKS/x"}),
+                 ("Bash", {"command": "cp x .gi?/hooks/x"}), ("Bash", {"command": "cp x .git/hoo*/x"}),
+                 ("Bash", {"command": "cd .git && cp x hooks/pre-commit"}),
+                 ("Bash", {"command": "d=.git; cp x $d/hooks/x"}),
+                 ("Bash", {"command": "python -c \"open('.git/hooks/x','w')\""}),
+                 ("NotebookEdit", {"notebook_path": ".git/hooks/x.ipynb", "new_source": "x"})]
         for tool, tool_input in asked:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(call(tool, tool_input), "ask")
@@ -1057,7 +1080,10 @@ class GuardSecretsTest(unittest.TestCase):
                   ("Write", {"file_path": "src/githooks.py", "content": "x"}),
                   ("Bash", {"command": "cat .git/hooks/pre-commit.sample"}), ("Bash", {"command": "ls .git/hooks"}),
                   ("Bash", {"command": "git config --get core.hooksPath"}), ("Bash", {"command": "git config user.name Ann"}),
-                  ("Bash", {"command": "cp hooks/x.sh scripts/"})]
+                  ("Bash", {"command": "cp hooks/x.sh scripts/"}),
+                  ("Bash", {"command": "cat .git/config 2>/dev/null"}), ("Bash", {"command": "git log -1 .git/config"}),
+                  ("Bash", {"command": "git config get core.pager"}), ("Bash", {"command": "git config remote.origin.url x"}),
+                  ("Bash", {"command": "git config -f x.cfg user.name Ann"}), ("Bash", {"command": "cp x .gitignore"})]
         for tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(call(tool, tool_input))

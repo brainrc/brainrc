@@ -572,10 +572,24 @@ def bash_config_write(command: str, cwd: str | None = None) -> str | None:
 
 GIT_RUNS_REASON = ("git runs this file (a hook, or config that names a program), so writing it can run "
                    "commands later; check what it does")
-# `git config` keys that name a program or folder git runs from (#473).
-GIT_RUNS_KEYS = re.compile(r"^(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass)"
-                           r"|alias\..+|diff\..+\.(textconv|command)|filter\..+\.(clean|smudge|process)"
-                           r"|credential\.helper|sequence\.editor)$", re.I)
+# `git config` keys that name a program, or a file or folder git runs from (#473): by how the last
+# part of the key ends (`core.gitProxy`, `core.sshCommand`), so new keys of the same kind count too (`gpg.ssh.program`, `merge.<d>.driver`,
+# `credential.<url>.helper`, `mergetool.<t>.cmd`), every key in `alias.` and `pager.`, and the
+# paths that pull in more config or hooks.
+GIT_RUNS_KEYS = re.compile(r"^(alias|pager)\..+$"
+                           r"|^.+\.[^.]*(command|cmd|program|helper|driver|pager|proxy|editor|textconv|clean|smudge"
+                           r"|process|fsmonitor|askpass|uploadpack|receivepack|difffilter|external|templatedir"
+                           r"|hookspath)$"
+                           r"|^(include|includeif\..+)\.path$|^submodule\..+\.update$", re.I)
+# git config options that take the next word as their value, and subcommands (git 2.46+).
+GIT_CONFIG_VALUE_OPTS = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--fixed-value"}
+GIT_CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--unset",
+                    "--unset-all", "--remove-section", "--show-origin", "--show-scope", "--name-only",
+                    "get", "list", "unset", "remove-section", "rename-section"}
+# git's own config files outside a repository: a program named there runs in every repository.
+GLOBAL_GIT_CONFIG = (".gitconfig", ".config/git/config", "etc/gitconfig")
+# git subcommands that only read, unless told to write a file (`--output`, `-o`).
+GIT_READS = {"log", "show", "diff", "status", "blame", "cat-file", "ls-files", "rev-parse", "grep"}
 
 
 def _hook_dirs(cwd: str | None) -> list[Path]:
@@ -594,17 +608,32 @@ def _hook_dirs(cwd: str | None) -> list[Path]:
     return dirs
 
 
+def _is(part: str, name: str) -> bool:
+    """A path part that is, or could be, name: compared case-insensitively, since macOS and
+    Windows open `.Git/HOOKS` as `.git/hooks`, and as a glob (`.gi?`, `hoo*`)."""
+    return part.lower() == name or (bool(set(part) & set("*?[")) and fnmatch.fnmatch(name, part.lower()))
+
+
 def git_runs_file(path: str, cwd: str | None = None) -> str | None:
-    """`.git/hooks/<name>`, a file in core.hooksPath, or a repository's .git/config, which git
-    reads programs from (#473). The words for the log: the path's last two parts."""
+    """A hook (`.git/hooks/<name>`, a submodule's under `.git/modules/`, a file in core.hooksPath), or
+    a config file git reads programs from: a repository's `.git/config` and `config.worktree`, a
+    submodule's or a worktree's, and the global `~/.gitconfig` and `~/.config/git/config` (#473).
+    The words for the log: the path's last parts."""
     clean = path.strip("\"'").replace("\\", "/")
     if not clean:
         return None
     parts = PurePath(clean).parts
+    low = "/".join(parts).lower()
+    if any(low == g or low.endswith("/" + g) for g in GLOBAL_GIT_CONFIG):
+        return "/".join(parts[-2:])
     for i in range(len(parts) - 1):
-        if parts[i] == ".git" and (parts[i + 1] == "hooks" or (parts[i + 1] in ("config", "config.worktree")
-                                                               and i + 2 == len(parts))):
-            return "/".join(parts[i:i + 3])
+        if not _is(parts[i], ".git"):
+            continue
+        rest = parts[i + 1:]
+        if rest[0].lower() in ("modules", "worktrees") and len(rest) >= 3:  # .git/modules/<s>/..., .git/worktrees/<w>/...
+            rest = rest[2:]
+        if _is(rest[0], "hooks") or (len(rest) == 1 and any(_is(rest[0], n) for n in ("config", "config.worktree"))):
+            return "/".join(parts[i:])
     try:
         full = Path(os.path.normpath(os.path.abspath(_full(clean, cwd))))
         for d in _hook_dirs(cwd):
@@ -620,21 +649,59 @@ def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
     """A command that may write a file git runs: it names one and redirects output or runs anything
     but a plain reader (`cp x .git/hooks/pre-commit`, `tee`, `git log --output=.git/hooks/x`), or
     sets a `git config` key that names a program (`git config core.hooksPath ../h`)."""
+    command = _drop_heredoc_bodies(command)
     try:
-        words = shlex.split(command.split("<<", 1)[0])
+        words = shlex.split(command)
     except ValueError:
         words = command.split()
     for i, w in enumerate(words):
         if _name(w) == "git" and "config" in words[i + 1:i + 6]:
-            rest = words[words.index("config", i + 1) + 1:]
-            keys = [r for r in rest if not r.startswith("-")]
-            if keys and GIT_RUNS_KEYS.match(keys[0]) and len(keys) > 1 \
-                    and not any(r in ("--get", "--get-all", "--list", "-l", "--unset", "--unset-all") for r in rest):
-                return "git config " + keys[0].lower()
+            if (found := _git_config_write(words[words.index("config", i + 1) + 1:])):
+                return found
     named = next((n for w in words for c in re.split(r"[=<>]", w) if c and (n := git_runs_file(c, cwd))), None)
+    if named is None and re.search(r"(?i)(?<![\w.])\.git\b", command) \
+            and re.search(r"(?i)\b(hooks|config(\.worktree)?)\b", command.split(".git", 1)[-1]):
+        named = ".git (named in the command)"  # cd .git && cp x hooks/..., d=.git; ..., python -c "open(...)"
     if named is None:
         return None
     return named if _writes(command) else None
+
+
+def _git_config_write(args: list[str]) -> str | None:
+    """`git config [options] [set] <key> <value>` that sets a program-naming key, or `--edit`, which
+    opens the whole file. Option values (`-f <file>`) and subcommands (`set`) aren't keys."""
+    words, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-e", "--edit", "edit"):
+            return "git config --edit"
+        if a in GIT_CONFIG_READS:
+            return None
+        if a in GIT_CONFIG_VALUE_OPTS:
+            i += 2
+            continue
+        if not a.startswith("-") and not (not words and a in ("set", "--replace-all", "--add")):
+            words.append(a)
+        i += 1
+    if len(words) > 1 and GIT_RUNS_KEYS.match(words[0]):
+        return "git config " + words[0].lower()
+    return None
+
+
+def _drop_heredoc_bodies(command: str) -> str:
+    """command with each heredoc's body cut out, keeping the line that opens it (`cat <<'EOF' > f`),
+    so the redirect after `<<` still counts and the body's text (an apostrophe) can't break the split."""
+    lines, out, end = command.split("\n"), [], None
+    for line in lines:
+        if end is not None:
+            if line.strip() == end:
+                end = None
+            continue
+        out.append(line)
+        m = re.search(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1", line)
+        if m and "<<<" not in line:
+            end = m.group(2)
+    return "\n".join(out)
 
 
 def _name(word: str) -> str:
@@ -649,11 +716,24 @@ def _writes(command: str) -> bool:
         tokens = list(lex)
     except ValueError:
         tokens = command.split()
-    if any(set(tok) & set(">") for tok in tokens):
-        return True
+    for i, tok in enumerate(tokens):
+        if set(tok) & set(">"):
+            target = tokens[i + 1] if i + 1 < len(tokens) else ""
+            if target not in ("/dev/null", "NUL") and not target.startswith("&") and not tok.endswith("&"):
+                return True  # `2>/dev/null` and `2>&1` write no file
     starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in SEP]
-    progs = [_name(tokens[i]) for i in starts if i < len(tokens) and tokens[i] not in SEP]
-    return not (progs and all(prog in READERS for prog in progs))
+    for i in starts:
+        if i >= len(tokens) or tokens[i] in SEP:
+            continue
+        prog = _name(tokens[i])
+        if prog in READERS:
+            continue
+        seg = tokens[i + 1:next((j for j in range(i + 1, len(tokens)) if tokens[j] in SEP), len(tokens))]
+        sub = next((t for t in seg if not t.startswith("-")), "")
+        if prog == "git" and sub in GIT_READS and not any(t == "-o" or t.startswith("--output") for t in seg):
+            continue
+        return True
+    return False
 
 
 def is_env_file(path: str) -> bool:
@@ -710,7 +790,7 @@ def written_text(tool: str, tool_input: dict) -> str:
 def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, str, str, str] | None:
     """(decision, reason, rule id, the words matched) or None. The words are a file's tail or a
     pattern's name, never the content or the secret. cwd: the call's folder, for relative paths."""
-    path = str(tool_input.get("file_path", ""))
+    path = str(tool_input.get("file_path", "") or tool_input.get("notebook_path", ""))
     if tool in ("Read", "Write", "Edit", "MultiEdit") and (name := gate_file(path, cwd=cwd)):
         return "deny", GATE_REASON, "gate-file", name
     if tool == "Grep" and (name := grep_gate_file(tool_input, cwd)):

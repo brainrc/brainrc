@@ -12,6 +12,10 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.69 (2026-12-24)
+
+- Core's guard hooks compile each regular expression the first time a call uses it, and load the gate approval code only for a command with a risky step, so a Cursor shell command spends about a quarter less time in the guards (#430).
+
 ## 0.8.68 (2026-12-24)
 
 - The secrets guard asks before an edit tool or Bash command writes a file git runs (`.git/hooks/*` and a submodule's, core.hooksPath, `.git/config` and a worktree's or submodule's, `~/.gitconfig`, `~/.config/git/config`; heredocs, any case and globs included) and before `git config` sets a key that names a program (also after git's own `-C`, `-c` or `--git-dir`; each line of a command is checked on its own, with a backslash line break joining two lines as bash does, and a comment hides only its own line) (by how the key ends, `alias.*`, `pager.*`, `include.path`, `--edit`; option values and subcommands are read past), and before `git init` or `git clone --template`; `git log --output`, `uniq IN OUT` and `tree -o` no longer count as only reading text (#473).

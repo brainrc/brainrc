@@ -1072,7 +1072,20 @@ class GuardSecretsTest(unittest.TestCase):
                  ("Bash", {"command": "cd .git && cp x hooks/pre-commit"}),
                  ("Bash", {"command": "d=.git; cp x $d/hooks/x"}),
                  ("Bash", {"command": "python -c \"open('.git/hooks/x','w')\""}),
-                 ("NotebookEdit", {"notebook_path": ".git/hooks/x.ipynb", "new_source": "x"})]
+                 ("NotebookEdit", {"notebook_path": ".git/hooks/x.ipynb", "new_source": "x"}),
+                 # Second review of #484.
+                 ("Bash", {"command": "cat x >& .git/hooks/pre-commit"}), ("Bash", {"command": "cat x >&.git/hooks/x"}),
+                 *[("Bash", {"command": f"git config core.pager evil{tail}"}) for tail in (
+                     "; git config -l", " && echo get", " # get", " && git config --get alias.x")],
+                 ("Bash", {"command": "echo '<<END'\ncp /tmp/x .git/hooks/pre-commit"}),
+                 ("Write", {"file_path": ".git/modules/libs/foo/hooks/pre-commit", "content": "x"}),
+                 ("Write", {"file_path": ".git/modules/a/modules/b/hooks/x", "content": "x"}),
+                 *[("Bash", {"command": f"git config {key} x"}) for key in (
+                     "difftool.t.path", "mergetool.t.path", "man.t.path", "browser.t.path",
+                     "uploadpack.packObjectsHook", "instaweb.httpd", "sendemail.smtpServer", "protocol.ext.allow")],
+                 ("Bash", {"command": "cp x $XDG_CONFIG_HOME/git/config"}),
+                 ("Bash", {"command": "git init --template=/tmp/t"}),
+                 ("Bash", {"command": "git clone --template /tmp/t https://a.example/r"})]
         for tool, tool_input in asked:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(call(tool, tool_input), "ask")
@@ -1083,7 +1096,11 @@ class GuardSecretsTest(unittest.TestCase):
                   ("Bash", {"command": "cp hooks/x.sh scripts/"}),
                   ("Bash", {"command": "cat .git/config 2>/dev/null"}), ("Bash", {"command": "git log -1 .git/config"}),
                   ("Bash", {"command": "git config get core.pager"}), ("Bash", {"command": "git config remote.origin.url x"}),
-                  ("Bash", {"command": "git config -f x.cfg user.name Ann"}), ("Bash", {"command": "cp x .gitignore"})]
+                  ("Bash", {"command": "git config -f x.cfg user.name Ann"}), ("Bash", {"command": "cp x .gitignore"}),
+                  ("Bash", {"command": "git config http.proxy http://p"}), ("Bash", {"command": "git config color.pager false"}),
+                  ("Bash", {"command": "cp .git-blame-ignore-revs config/"}),
+                  ("Bash", {"command": "cp fixtures/.gitconfig /tmp/out"}), ("Bash", {"command": "cat x 2>&1"}),
+                  ("Bash", {"command": "git config user.name Ann; git config -l"})]
         for tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(call(tool, tool_input))

@@ -580,14 +580,16 @@ GIT_RUNS_KEYS = re.compile(r"^(alias|pager)\..+$"
                            r"|^.+\.[^.]*(command|cmd|program|helper|driver|pager|proxy|editor|textconv|clean|smudge"
                            r"|process|fsmonitor|askpass|uploadpack|receivepack|difffilter|external|templatedir"
                            r"|hookspath)$"
-                           r"|^(include|includeif\..+)\.path$|^submodule\..+\.update$", re.I)
+                           r"|^(include|includeif\..+)\.path$|^submodule\..+\.update$"
+                           r"|^(difftool|mergetool|man|browser)\..+\.path$|^uploadpack\.packobjectshook$"
+                           r"|^instaweb\.httpd$|^sendemail\.smtpserver$|^protocol\.ext\.allow$", re.I)
+# Keys the endings above match that name no program: a proxy URL, a color setting.
+NOT_PROGRAM_KEYS = re.compile(r"^(https?(\..+)?\.proxy|color\.pager)$", re.I)
 # git config options that take the next word as their value, and subcommands (git 2.46+).
 GIT_CONFIG_VALUE_OPTS = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--fixed-value"}
 GIT_CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--unset",
-                    "--unset-all", "--remove-section", "--show-origin", "--show-scope", "--name-only",
-                    "get", "list", "unset", "remove-section", "rename-section"}
-# git's own config files outside a repository: a program named there runs in every repository.
-GLOBAL_GIT_CONFIG = (".gitconfig", ".config/git/config", "etc/gitconfig")
+                    "--unset-all", "--remove-section", "--show-origin", "--show-scope", "--name-only"}
+GIT_CONFIG_READ_SUBCOMMANDS = {"get", "list", "unset", "remove-section", "rename-section"}
 # git subcommands that only read, unless told to write a file (`--output`, `-o`).
 GIT_READS = {"log", "show", "diff", "status", "blame", "cat-file", "ls-files", "rev-parse", "grep"}
 
@@ -614,6 +616,23 @@ def _is(part: str, name: str) -> bool:
     return part.lower() == name or (bool(set(part) & set("*?[")) and fnmatch.fnmatch(name, part.lower()))
 
 
+def _global_git_config(path: str, cwd: str | None) -> str | None:
+    """git's own config outside a repository, where a program named runs in every repository:
+    `~/.gitconfig`, `$XDG_CONFIG_HOME/git/config` (else `~/.config/git/config`) and `/etc/gitconfig`.
+    A `.gitconfig` anywhere else (a fixture) isn't one."""
+    if re.search(r"\$\{?XDG_CONFIG_HOME\}?/git/config$", path):
+        return "$XDG_CONFIG_HOME/git/config"
+    home = Path.home()
+    xdg = os.environ.get("XDG_CONFIG_HOME") or str(home / ".config")
+    try:
+        full = Path(os.path.normpath(_full(os.path.expanduser(os.path.expandvars(path)), cwd)))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    wanted = {home / ".gitconfig": "~/.gitconfig", Path(xdg) / "git" / "config": "~/.config/git/config",
+              Path("/etc/gitconfig"): "/etc/gitconfig"}
+    return next((name for p, name in wanted.items() if os.path.normcase(str(full)) == os.path.normcase(str(p))), None)
+
+
 def git_runs_file(path: str, cwd: str | None = None) -> str | None:
     """A hook (`.git/hooks/<name>`, a submodule's under `.git/modules/`, a file in core.hooksPath), or
     a config file git reads programs from: a repository's `.git/config` and `config.worktree`, a
@@ -623,16 +642,14 @@ def git_runs_file(path: str, cwd: str | None = None) -> str | None:
     if not clean:
         return None
     parts = PurePath(clean).parts
-    low = "/".join(parts).lower()
-    if any(low == g or low.endswith("/" + g) for g in GLOBAL_GIT_CONFIG):
-        return "/".join(parts[-2:])
+    if (found := _global_git_config(clean, cwd)):
+        return found
     for i in range(len(parts) - 1):
         if not _is(parts[i], ".git"):
             continue
-        rest = parts[i + 1:]
-        if rest[0].lower() in ("modules", "worktrees") and len(rest) >= 3:  # .git/modules/<s>/..., .git/worktrees/<w>/...
-            rest = rest[2:]
-        if _is(rest[0], "hooks") or (len(rest) == 1 and any(_is(rest[0], n) for n in ("config", "config.worktree"))):
+        rest = parts[i + 1:]  # a submodule's (`modules/libs/foo/`, nested ones too) or a worktree's
+        if any(_is(r, "hooks") for r in rest[:-1]) or _is(rest[-1], "hooks") \
+                or any(_is(rest[-1], n) for n in ("config", "config.worktree")):
             return "/".join(parts[i:])
     try:
         full = Path(os.path.normpath(os.path.abspath(_full(clean, cwd))))
@@ -654,53 +671,104 @@ def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    for i, w in enumerate(words):
-        if _name(w) == "git" and "config" in words[i + 1:i + 6]:
-            if (found := _git_config_write(words[words.index("config", i + 1) + 1:])):
+    for seg in _shell_segments(command):
+        for i, w in enumerate(seg):
+            if _name(w) != "git":
+                continue
+            sub = next((x for x in seg[i + 1:] if not x.startswith("-")), "")
+            if sub == "config" and (found := _git_config_write(seg[seg.index("config", i + 1) + 1:])):
                 return found
+            if sub in ("init", "clone") and any(x == "--template" or x.startswith("--template=") for x in seg[i + 1:]):
+                return f"git {sub} --template"
     named = next((n for w in words for c in re.split(r"[=<>]", w) if c and (n := git_runs_file(c, cwd))), None)
-    if named is None and re.search(r"(?i)(?<![\w.])\.git\b", command) \
-            and re.search(r"(?i)\b(hooks|config(\.worktree)?)\b", command.split(".git", 1)[-1]):
+    gitdir = re.search(r"(?i)(?<![\w.])\.git(?=[/\s'\";|&)]|$)", command)
+    if named is None and gitdir \
+            and re.search(r"(?i)\b(hooks|config(\.worktree)?)\b", command[gitdir.end():]):
         named = ".git (named in the command)"  # cd .git && cp x hooks/..., d=.git; ..., python -c "open(...)"
     if named is None:
         return None
     return named if _writes(command) else None
 
 
+def _shell_segments(command: str) -> list[list[str]]:
+    """The command's simple commands as words, cut at each operator and at a comment."""
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.commenters = ""
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        tokens = command.split()
+    segments, cur = [], []
+    for tok in tokens:
+        if tok in SEP or (set(tok) <= set(";&|()") and tok):
+            segments.append(cur)
+            cur = []
+        elif tok.startswith("#") and not cur:
+            cur = ["#"]  # a comment: words up to the next line don't run
+        elif cur != ["#"]:
+            cur.append(tok)
+    segments.append(cur)
+    return [seg for seg in segments if seg and seg != ["#"]]
+
+
 def _git_config_write(args: list[str]) -> str | None:
     """`git config [options] [set] <key> <value>` that sets a program-naming key, or `--edit`, which
-    opens the whole file. Option values (`-f <file>`) and subcommands (`set`) aren't keys."""
+    opens the whole file. Option values (`-f <file>`) aren't keys; `set`, `get`, `list` and `unset`
+    are subcommands only as the first word."""
     words, i = [], 0
     while i < len(args):
         a = args[i]
-        if a in ("-e", "--edit", "edit"):
+        if a in ("-e", "--edit") or (not words and a == "edit"):
             return "git config --edit"
-        if a in GIT_CONFIG_READS:
+        if a in GIT_CONFIG_READS or (not words and a in GIT_CONFIG_READ_SUBCOMMANDS):
             return None
         if a in GIT_CONFIG_VALUE_OPTS:
             i += 2
             continue
-        if not a.startswith("-") and not (not words and a in ("set", "--replace-all", "--add")):
+        if not a.startswith("-") and not (not words and a == "set"):
             words.append(a)
         i += 1
-    if len(words) > 1 and GIT_RUNS_KEYS.match(words[0]):
+    if len(words) > 1 and GIT_RUNS_KEYS.match(words[0]) and not NOT_PROGRAM_KEYS.match(words[0]):
         return "git config " + words[0].lower()
+    return None
+
+
+def _heredoc_word(line: str) -> str | None:
+    """The terminator of a heredoc this line opens: `<<` outside quotes, not `<<<`."""
+    quote, i = "", 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t;&|"):
+            return None
+        elif line.startswith("<<", i) and not line.startswith("<<<", i):
+            m = re.match(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1", line[i:])
+            return m.group(2) if m else None
+        i += 1
     return None
 
 
 def _drop_heredoc_bodies(command: str) -> str:
     """command with each heredoc's body cut out, keeping the line that opens it (`cat <<'EOF' > f`),
-    so the redirect after `<<` still counts and the body's text (an apostrophe) can't break the split."""
-    lines, out, end = command.split("\n"), [], None
-    for line in lines:
+    so the redirect after `<<` still counts and the body's text (an apostrophe) can't break the split.
+    A `<<` with no terminator line after it cuts nothing."""
+    lines, out, i = command.split("\n"), [], 0
+    while i < len(lines):
+        out.append(lines[i])
+        end = _heredoc_word(lines[i])
         if end is not None:
-            if line.strip() == end:
-                end = None
-            continue
-        out.append(line)
-        m = re.search(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1", line)
-        if m and "<<<" not in line:
-            end = m.group(2)
+            close = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == end), None)
+            if close is not None:
+                i = close + 1
+                continue
+        i += 1
     return "\n".join(out)
 
 
@@ -719,8 +787,8 @@ def _writes(command: str) -> bool:
     for i, tok in enumerate(tokens):
         if set(tok) & set(">"):
             target = tokens[i + 1] if i + 1 < len(tokens) else ""
-            if target not in ("/dev/null", "NUL") and not target.startswith("&") and not tok.endswith("&"):
-                return True  # `2>/dev/null` and `2>&1` write no file
+            if target not in ("/dev/null", "NUL", "-") and not target.isdigit():
+                return True  # `2>/dev/null`, `2>&1` and `>&-` write no file; `>& file` does
     starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in SEP]
     for i in starts:
         if i >= len(tokens) or tokens[i] in SEP:

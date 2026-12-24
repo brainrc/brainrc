@@ -9,7 +9,8 @@ Usage: python3 scripts/check_pr.py --base REF [--head REF] [--no-changelog]
 - Changelog: a PR adds exactly one changelog.d/<branch>.md fragment. `--no-changelog` (the
   `no-changelog` label, for a docs-only fix) allows none, never two.
 - Silenced checks: every added line that skips a test (`unittest.skip*`, `skipTest`, `SkipTest`)
-  or silences a linter (`# noqa`, `# type: ignore`, `# pragma: no cover`) says why on that line.
+  or silences a linter (`# noqa`, `# type: ignore`, `# pyright: ignore`, `# pragma: no cover`)
+  says why on that line.
   Only added lines count, so the ones already on main are grandfathered without a baseline file.
   `# noqa: E402` alone needs none: it marks an import after `sys.path.insert`, the repo's idiom.
 
@@ -38,6 +39,7 @@ COMMENT_MARKERS = (
     ("# noqa", re.compile(r"#\s*noqa\b(?::\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*)?", re.I)),
     ("# type: ignore", re.compile(r"#\s*type:\s*ignore\b(?:\[[^\]]*\])?")),
     ("# pragma: no cover", re.compile(r"#\s*pragma:\s*no\s*cover\b")),
+    ("# pyright: ignore", re.compile(r"#\s*pyright:\s*ignore\b(?:\[[^\]]*\])?")),
 )
 # A skip says why in a non-empty string on the same line: skip("why"), skipTest("why"),
 # SkipTest("why"), and skipIf/skipUnless(cond, "why") with the string after the condition.

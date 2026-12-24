@@ -66,6 +66,9 @@ ignore = ["E501"]  # long lines wait for the reformat, the second part of #427
 
 [tool.ruff.lint.per-file-ignores]
 "brainrc/__init__.py" = ["F401"]  # re-exports: the names scripts/brainrc.py and older callers import from brainrc
+# Hooks run on whatever python3 is first on PATH (3.9 on macOS, 3.10 on Ubuntu 22.04), not
+# brainrc's 3.11+, and a hook that crashes lets the call through: no zip(strict=) or datetime.UTC.
+"overrides/**" = ["B905", "UP017"]
 
 [tool.pyright]
 include = ["brainrc", "scripts", "overrides"]

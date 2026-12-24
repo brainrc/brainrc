@@ -48,11 +48,12 @@ class ReleaseFilesTest(unittest.TestCase):
 class SilencedChecksTest(unittest.TestCase):
     def test_bare_markers_fail_and_ones_with_a_reason_pass(self):
         bare = silence("x = f()  # noqa", "y = g  # noqa: E731", "z = h()  # type: ignore[attr-defined]",
-                       "if win:  # pragma: no cover")
-        self.assertEqual(len(bare), 4)
+                       "if win:  # pragma: no cover", "v = w.x  # pyright: ignore[reportOptionalMemberAccess]")
+        self.assertEqual(len(bare), 5)
         self.assertEqual(silence("x = f()  # noqa: E731  (a table of one-line handlers)",
                                  "z = h()  # type: ignore[attr-defined]  (set by the loader at runtime)",
                                  "if win:  # pragma: no cover - Windows only",
+                                 "v = w.x  # pyright: ignore[reportOptionalMemberAccess] - typed in #486",
                                  "except Exception:  # noqa: BLE001: a hook that fails must fail open"), [])
 
     def test_an_import_after_a_path_insert_needs_no_reason(self):

@@ -997,7 +997,7 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
         return False
     if not fnmatch.fnmatchcase(_name(seg[0]), _name(words[0])):
         return False
-    if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:], strict=False)):
+    if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
         return False
     prog = _name(seg[0])
     if hole(seg, {i for i in range(len(seg)) if i >= len(words) or _glob(words[i])}):
@@ -1006,7 +1006,7 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
         # Words the allow spells out are its own choice; a glob word and every word after the
         # allow's must be a safe option (`npm run test --node-options=...` runs other code).
         # A glob word never covers an option or a variable (`make test-*` and `test---eval=x`).
-        globbed = [t for t, w in zip(seg[1:], words[1:], strict=False) if set(w) & set("*?[") and (t.startswith("-") or "=" in t)]
+        globbed = [t for t, w in zip(seg[1:], words[1:]) if set(w) & set("*?[") and (t.startswith("-") or "=" in t)]
         return all(t.startswith("-") and runner_option_safe(prog, t) for t in seg[len(words):]) \
             and all(t.startswith("-") and runner_option_safe(prog, t) for t in globbed)
     return True
@@ -1034,7 +1034,7 @@ def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
     if tool_name == "Bash":
         found_places = []
         for segments, wheres in _placed_segments(command, where):
-            found_places += list(zip(segments, wheres, strict=False))
+            found_places += list(zip(segments, wheres))
         hits = [(r, [w for seg, w in found_places if rule_matches([str(x) for x in r["match"]], seg)])
                 for r in rules if isinstance(r.get("match"), list) and r["match"]]
         hits = [(r, places) for r, places in hits if places]
@@ -1128,14 +1128,14 @@ def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
     wheres = _wheres(command, segments, cwd)
     for rule_id, pattern, reason in RULES:
         seen = 0
-        for seg, where in zip(segments, wheres, strict=False):
+        for seg, where in zip(segments, wheres):
             for m in re.finditer(pattern, " ".join(seg)):
                 seen += 1
                 found.append(_classify(rule_id, reason, m.group(0), seg, where))
         hits = list(re.finditer(pattern, command))
         if len(hits) > seen:
             found.append(Finding(rule_id, reason, hits[0].group(0), HARD, None))
-    for seg, where in zip(segments, wheres, strict=False):
+    for seg, where in zip(segments, wheres):
         if (hit := _segment_reason(seg, " ".join(seg))):
             found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg, where))
     for rule_id, reason, words in _step_fallback(command, segments):
@@ -1232,7 +1232,7 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         return None
     risky = [f.seg for f in items]
     segments = _segments(_tokens(plain))
-    for seg, where in zip(segments, _wheres(plain, segments, Path(os.path.abspath(str(cwd)))), strict=False):
+    for seg, where in zip(segments, _wheres(plain, segments, Path(os.path.abspath(str(cwd))))):
         rule = None if seg in risky or _inert(seg) else _allowed_by(seg, allows, where, cache)
         if not (rule or seg in risky or _inert(seg)):
             return None

@@ -2053,7 +2053,7 @@
 - AWS CLI writes (create/delete/put/update/terminate/invoke/…, <code>s3 cp|mv|rm|sync</code>) and secret reads
   (<code>secretsmanager get-secret-value</code>, <code>ssm get-parameter --with-decryption</code>)
 - migration tools and <code>psql</code> writes against <strong>non-local</strong> databases
-- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.66/examples/pack-homelab/README.md">homelab example pack</a>.
+- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.67/examples/pack-homelab/README.md">homelab example pack</a>.
 - <code>rm -rf</code> in any flag spelling</p>
 <p>A pack adds its own deny and ask rules in <code>pack.toml</code>, under its <code>[scope]</code>, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask (<a href="../packs/#guard-rules">guard rules</a>).</p>
@@ -2251,7 +2251,7 @@ a hard stop (never covered), a record that is missing, older than 24 hours or ca
 whose signature doesn't verify, such as an approval the agent wrote into <code>state.json</code> itself. The
 secrets guard refuses any tool call that reads or writes <code>gate.key</code> or <code>gate-used.json</code>, or names
 the settings home in <code>Bash</code> or <code>Grep</code>, or searches, copies or globs a folder above it (<code>grep -r . ~/.config</code>,
-<code>cat ~/.config/*/gat*</code>), reading a relative path such as <code>.</code> from the call's folder. That stops an agent's file tools, not a program it writes:
+<code>cat ~/.config/*/gat*</code>), reading a relative path such as <code>.</code> from the call's folder. A search with no path (<code>rg x</code>, <code>grep -r x</code>, <code>find -name k</code>, <code>Grep</code> with no path) walks that folder, and <code>cd</code>, <code>pushd</code>, <code>$PWD</code>, variables the command sets and wrappers such as <code>nice</code>, <code>timeout</code>, <code>env</code> and <code>xargs</code> are followed from segment to segment. <code>rg</code>, <code>fd</code> and <code>ag</code> skip hidden folders, so they're refused above the settings home only when the way down has no hidden folder or they're told to walk them (<code>--hidden</code>, <code>-u</code>, <code>fd -H</code>, or a <code>RIPGREP_CONFIG_PATH</code>). After a <code>cd</code> the guard can't follow (<code>cd "$(x)"</code>), a search with no path or a relative one asks (<code>gate-file-unsure</code>). That stops an agent's file tools, not a program it writes:
 like every hook, this is a check on the agent's tool calls, not a sandbox.</p>
 <h3 id="decision-log">Decision log<a class="headerlink" href="#decision-log" title="Permanent link">&para;</a></h3>
 <p>Every deny, ask and allow the two guards make, in any tool, goes to <code>$BRAINRC_HOME/guard-log.jsonl</code>, one

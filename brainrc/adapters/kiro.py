@@ -16,7 +16,7 @@ KEPT = "_kiro"  # the original entry, inside a viewed group
 
 
 def _group(entry: dict) -> dict:
-    action = entry.get("action") if isinstance(entry.get("action"), dict) else {}
+    action = got if isinstance(got := entry.get("action"), dict) else {}
     hook = {"type": "command", "command": str(action.get("command", ""))}
     if isinstance(entry.get("timeout"), (int, float)):
         hook["timeout"] = entry["timeout"]

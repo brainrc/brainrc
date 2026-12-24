@@ -26,8 +26,8 @@ def read_manifest() -> dict:
         data = None
     if not isinstance(data, dict):
         return {"version": VERSION, "roots": [], "harnesses": {}}
-    roots = data.get("roots") if isinstance(data.get("roots"), list) else []
-    harnesses = data.get("harnesses") if isinstance(data.get("harnesses"), dict) else {}
+    roots = got if isinstance(got := data.get("roots"), list) else []
+    harnesses = got if isinstance(got := data.get("harnesses"), dict) else {}
     return {"version": VERSION, "roots": [r for r in roots if isinstance(r, str)],
             "harnesses": {n: h for n, h in harnesses.items() if isinstance(h, dict)}}
 

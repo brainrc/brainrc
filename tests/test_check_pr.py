@@ -87,7 +87,7 @@ class WorkflowTest(unittest.TestCase):
     def test_validate_runs_it_on_prs_and_the_gate_needs_it(self):
         text = (REPO / ".github/workflows/validate.yml").read_text()
         self.assertIn('python3 scripts/check_pr.py --base "$BASE" --head "$HEAD" $flag', text)
-        self.assertIn("needs: [validate, tripwires, pr-files]", text)
+        self.assertIn("needs: [validate, tripwires, lint, pr-files]", text)
         self.assertIn('if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi', text)
 
     def test_the_gate_step_fails_unless_every_job_passed(self):
@@ -100,9 +100,9 @@ class WorkflowTest(unittest.TestCase):
         bash = shutil.which("bash")
         if bash is None:
             self.skipTest("no bash on this machine to run the gate's script")
-        ok = {"RESULT": "success", "TRIPWIRES": "success", "PR_FILES": "success", "IS_PR": "true"}
+        ok = {"RESULT": "success", "TRIPWIRES": "success", "LINT": "success", "PR_FILES": "success", "IS_PR": "true"}
         cases = [(ok, 0), ({**ok, "IS_PR": "false", "PR_FILES": "skipped"}, 0)]
-        for key in ("RESULT", "TRIPWIRES", "PR_FILES"):
+        for key in ("RESULT", "TRIPWIRES", "LINT", "PR_FILES"):
             cases += [({**ok, key: "failure"}, 1), ({**ok, "IS_PR": "false", "PR_FILES": "skipped", key: "failure"}, 1)
                       if key != "PR_FILES" else ({**ok, "IS_PR": "false"}, 1)]
         for env, want in cases:

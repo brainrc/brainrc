@@ -91,7 +91,7 @@ def cmd_release(dry_run: bool = False) -> int:
         return 1
     bump = max((b for b, _ in parsed), key=BUMPS.index)
     version = ".".join(map(str, next_version(core, bump)))
-    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    today = datetime.datetime.now(datetime.UTC).date().isoformat()
     section = f"## {version} ({today})\n\n" + "\n".join(entry for _, entry in parsed) + "\n\n"
     print(f"{'Would release' if dry_run else 'Releasing'} {version} ({bump}) from {len(paths)} fragment(s)")
     if dry_run:

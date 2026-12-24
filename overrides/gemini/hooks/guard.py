@@ -28,14 +28,14 @@ def text(value) -> str:
 def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
     """Gemini CLI BeforeTool payload -> (guard, Claude tool name, tool input) calls."""
     tool = text(payload.get("tool_name"))
-    args = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    args = got if isinstance(got := payload.get("tool_input"), dict) else {}
     path = text(args.get("file_path")) or text(args.get("absolute_path"))
     if tool == "run_shell_command":
         return guard_bridge.shell_calls(text(args.get("command")))
     if tool == "read_file":
         return guard_bridge.read_call(path)
     if tool == "read_many_files":
-        paths = args.get("paths") if isinstance(args.get("paths"), list) else []
+        paths = got if isinstance(got := args.get("paths"), list) else []
         return [c for p in paths for c in guard_bridge.read_call(text(p))]
     if tool == "write_file":
         return guard_bridge.write_call(path, text(args.get("content")))

@@ -33,12 +33,12 @@ def text(value) -> str:
 def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
     """Kiro PreToolUse payload -> (guard, Claude tool name, tool input) calls."""
     tool = text(payload.get("tool_name"))
-    args = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    args = got if isinstance(got := payload.get("tool_input"), dict) else {}
     path = text(args.get("path"))
     if tool in SHELLS:
         return guard_bridge.shell_calls(text(args.get("command")))
     if tool in READS:
-        ops = args.get("operations") if isinstance(args.get("operations"), list) else []
+        ops = got if isinstance(got := args.get("operations"), list) else []
         paths = [path] + [text(op.get("path")) for op in ops if isinstance(op, dict)]
         return [c for p in paths for c in guard_bridge.read_call(p)]
     if tool in WRITES:
@@ -70,6 +70,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         code = main()
-    except Exception:  # noqa: BLE001: a hook that fails blocks the call here, so fail open instead
+    except Exception:  # noqa: BLE001  # a hook that fails blocks the call here, so fail open instead
         code = 0
     sys.exit(code)

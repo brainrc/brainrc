@@ -383,7 +383,7 @@ def sync(root: Path, apply: bool, moved: frozenset[str] = frozenset(), yes: bool
     files, blocks = outputs(project, srcs)
     try:
         locked = {p.key: lock.pack_entry(p.cfg, p.root, project_pack_files(project, src),
-                                         project_permissions(project, src)) for p, src in zip(packs, srcs)}
+                                         project_permissions(project, src)) for p, src in zip(packs, srcs, strict=False)}
     except ConfigError as e:
         print(f"ERROR {e}\n\nNothing written in the project.")
         return 1
@@ -414,7 +414,7 @@ def _write(project: Project, old: dict, files: dict[str, bytes], blocks: dict[st
             continue
         state = "create" if now is None and not os.path.lexists(project.root / rel) else \
             "update" if rel in owned and now is not None else "conflict"
-        states[_unit(rel, tops)] = max(states.get(_unit(rel, tops), state), state, key=RANK.get)
+        states[_unit(rel, tops)] = max(states.get(_unit(rel, tops), state), state, key=RANK.get)  # pyright: ignore[reportArgumentType, reportCallIssue] - typed in #486
         if state != "conflict":
             actions.append((state, rel, data))
             written[rel] = lock.digest(data)
@@ -425,7 +425,7 @@ def _write(project: Project, old: dict, files: dict[str, bytes], blocks: dict[st
         if now is None:
             continue
         state = "prune" if lock.digest(now) == was else "conflict"
-        states[_unit(rel, tops)] = max(states.get(_unit(rel, tops), state), state, key=RANK.get)
+        states[_unit(rel, tops)] = max(states.get(_unit(rel, tops), state), state, key=RANK.get)  # pyright: ignore[reportArgumentType, reportCallIssue] - typed in #486
         if state == "prune":
             actions.append(("prune", rel, None))
         else:
@@ -450,7 +450,7 @@ def _write(project: Project, old: dict, files: dict[str, bytes], blocks: dict[st
     current_lock = project.lock_path.read_bytes() if project.lock_path.is_file() else None
     lock_changes = lock.dumps(new_lock).encode("utf-8") != current_lock
     if apply:
-        for state, rel, data in actions:
+        for _state, rel, data in actions:
             path = project.root / rel
             if data is None:
                 path.unlink()

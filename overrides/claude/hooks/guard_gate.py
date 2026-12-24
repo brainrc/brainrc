@@ -15,7 +15,7 @@ import hmac
 import json
 import os
 import shlex
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import guard_common
@@ -102,7 +102,7 @@ def load(now: datetime | None = None) -> Approval | None:
         return None
     if not hmac.compare_digest(sign(key, str(run), steps, at), sig):
         return None
-    when, now = _parse_at(at), now or datetime.now(timezone.utc)
+    when, now = _parse_at(at), now or datetime.now(UTC)
     if when is None or not (now - MAX_AGE <= when <= now + CLOCK_SKEW):
         return None
     try:

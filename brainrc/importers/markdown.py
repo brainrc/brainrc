@@ -39,7 +39,7 @@ def fenced(lines: list[str]) -> list[bool]:
 def headings(lines: list[str]) -> list[tuple[int, int, str]]:
     """(index, level, title) of every ATX heading outside a fenced code block."""
     found = []
-    for i, (line, in_fence) in enumerate(zip(lines, fenced(lines))):
+    for i, (line, in_fence) in enumerate(zip(lines, fenced(lines), strict=False)):
         if not in_fence and (h := HEADING.match(line)):
             found.append((i, len(h[1]), h[2]))
     return found

@@ -80,7 +80,7 @@ def check(dist: Path, version: str, core: dict[str, str] | None = None) -> list[
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
-        print(__doc__.strip().splitlines()[2])
+        print((__doc__ or "").strip().splitlines()[2])
         return 2
     dist = Path(args[0])
     version = (REPO / "VERSION").read_text().strip()

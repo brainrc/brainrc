@@ -49,6 +49,7 @@ def load(src: Source) -> ModuleType | None:
     if key not in _LOADED:
         module_name = "brainrc_validator_" + hashlib.sha256(str(path).encode()).hexdigest()[:12]
         spec = importlib.util.spec_from_file_location(module_name, path)
+        assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
         module = importlib.util.module_from_spec(spec)
         dont_write, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # never write into a pack
         try:

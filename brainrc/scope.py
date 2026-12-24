@@ -107,8 +107,8 @@ def ticket_refs(text: str) -> list[str]:
 def kube_context(env: dict | None = None) -> str:
     """kubectl's current context: the first file in $KUBECONFIG (default ~/.kube/config) that sets
     `current-context`, read as a plain line so no YAML parser is needed."""
-    env = os.environ if env is None else env
-    files = [f for f in env.get("KUBECONFIG", "").split(os.pathsep) if f] or [str(Path.home() / ".kube" / "config")]
+    env = os.environ if env is None else env  # pyright: ignore[reportAssignmentType] - typed in #486
+    files = [f for f in env.get("KUBECONFIG", "").split(os.pathsep) if f] or [str(Path.home() / ".kube" / "config")]  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     for f in files:
         try:
             lines = Path(os.path.expanduser(f)).read_text(encoding="utf-8", errors="replace").splitlines()
@@ -123,8 +123,8 @@ def kube_context(env: dict | None = None) -> str:
 
 
 def aws_profile(env: dict | None = None) -> str:
-    env = os.environ if env is None else env
-    return env.get("AWS_PROFILE") or env.get("AWS_DEFAULT_PROFILE") or "default"
+    env = os.environ if env is None else env  # pyright: ignore[reportAssignmentType] - typed in #486
+    return env.get("AWS_PROFILE") or env.get("AWS_DEFAULT_PROFILE") or "default"  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
 
 
 class Context:
@@ -149,9 +149,9 @@ class Context:
         if key == "paths":
             return [os.path.normcase(str(p)) for p in (self.cwd, *self.cwd.parents)]
         if key == "kube_contexts":
-            return [c] if (c := kube_context(self.env)) else []
+            return [c] if (c := kube_context(self.env)) else []  # pyright: ignore[reportArgumentType] - typed in #486
         if key == "aws_profiles":
-            return [aws_profile(self.env)]
+            return [aws_profile(self.env)]  # pyright: ignore[reportArgumentType] - typed in #486
         if key == "tickets":
             return list(dict.fromkeys(self._extra_tickets + ticket_refs(git_branch(self.cwd))))
         raise KeyError(key)

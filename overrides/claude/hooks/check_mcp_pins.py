@@ -68,7 +68,7 @@ def _stop(proc: subprocess.Popen) -> None:
     except OSError:
         pass
     try:  # stdout is the reader thread's to close: closing it here can block on a helper's pipe
-        proc.stdin.close()
+        proc.stdin.close()  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     except OSError:
         pass
     try:
@@ -87,16 +87,16 @@ def list_tools(command: str, args: list[str], timeout: float) -> list[dict]:
     lines: queue.Queue = queue.Queue()
 
     def read() -> None:
-        with proc.stdout:
-            for line in proc.stdout:
+        with proc.stdout:  # pyright: ignore[reportOptionalContextManager] - typed in #486
+            for line in proc.stdout:  # pyright: ignore[reportOptionalIterable] - typed in #486
                 lines.put(line)
         lines.put(None)
 
     threading.Thread(target=read, daemon=True).start()
 
     def send(message: dict) -> None:
-        proc.stdin.write((json.dumps({"jsonrpc": "2.0", **message}) + "\n").encode())
-        proc.stdin.flush()
+        proc.stdin.write((json.dumps({"jsonrpc": "2.0", **message}) + "\n").encode())  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
+        proc.stdin.flush()  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
 
     def answer(id_: int) -> dict:
         while True:

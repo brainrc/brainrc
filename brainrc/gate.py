@@ -85,7 +85,7 @@ def cmd_approve(steps: list[str]) -> int:
         for error in errors:
             print(f"ERROR {error}", file=sys.stderr)
         return 2
-    state_file = run / "state.json"
+    state_file = run / "state.json"  # pyright: ignore[reportOptionalOperand] - typed in #486
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:

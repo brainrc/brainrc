@@ -12,6 +12,7 @@ hook and token counts before it writes anything. It never runs apply itself.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 import contextlib
 import io
 import os
@@ -19,12 +20,12 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from . import config, copies, importers
 from .config import (
-    PROFILE_FILE, PROFILES, ConfigError, TABLE_HEADER, _layered, check_config, expand, harness_home,
+    PROFILE_FILE, PROFILES, ConfigError, _layered, check_config, expand, harness_home,
     config_path, install_profile, load_harnesses, table_span, tilde, write_text_atomic,
 )
 from .plan import _managed_target, link_target
@@ -140,7 +141,7 @@ def _adopted_body(text: str) -> str:
 def plan_adoptions(names: list[str], roots: list[Path],
                    files: list[tuple[str, Path]] | None = None) -> list[Adoption]:
     rules = config.local_dir() / "rules"
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     seen: set[str] = set()
     adoptions = []
     for harness, path in files if files is not None else _instruction_files(names, roots):
@@ -173,7 +174,7 @@ def _is_checkout(path: Path) -> bool:
     return path == config.REPO or ((path / "harnesses.toml").is_file() and (path / "brainrc" / "init.py").is_file())
 
 
-def project_sources(cwd: Path, skip: set[Path], roots: list[Path] = ()) -> list[tuple[str, Path]]:
+def project_sources(cwd: Path, skip: set[Path], roots: Sequence[Path] = ()) -> list[tuple[str, Path]]:
     """Instruction files in the folder init runs from that `brainrc import` reads: CLAUDE.md,
     AGENTS.md, Cursor rules, Copilot instructions, Windsurf rules, a Claude Code plugin. None in
     HOME or a brainrc checkout, none that init adopts as a harness instructions file, and none that
@@ -182,7 +183,7 @@ def project_sources(cwd: Path, skip: set[Path], roots: list[Path] = ()) -> list[
     if cwd == Path.home().resolve() or _is_checkout(cwd):
         return []
     return [(fmt, p) for fmt, p in importers.discover(cwd) if p.resolve() not in skip
-            and not (p.is_symlink() and _managed_target(link_target(p), roots))
+            and not (p.is_symlink() and _managed_target(link_target(p), roots))  # pyright: ignore[reportArgumentType] - typed in #486
             and not (not p.is_symlink() and copies.recorded(p) is not None)]  # apply's copy (#177)
 
 
@@ -269,7 +270,7 @@ def cmd_init(yes: bool = False, harnesses: list[str] | None = None, adopt: bool 
     print("Harnesses:")
     for name, h in enabled.items():
         home = harness_home(h)
-        state = "installed" if name in managed else f"not installed ({tilde(home)} not found)"
+        state = "installed" if name in managed else f"not installed ({tilde(home)} not found)"  # pyright: ignore[reportArgumentType] - typed in #486
         print(f"  {name:12} {state}")
     if harnesses is not None:
         chosen = list(dict.fromkeys(harnesses))

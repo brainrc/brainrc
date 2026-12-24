@@ -302,7 +302,7 @@ SQL_INVISIBLE = "\ufeff\u200b\u200c\u200d\u2060"
 def _sql_next(text: str, i: int, hash_comment: bool) -> str:
     """The first character from i on that isn't blank or inside a comment."""
     pattern = r"(\s|--[^\n]*(\n|$)|/\*.*?(\*/|$)" + (r"|#[^\n]*(\n|$)" if hash_comment else "") + ")*"
-    return text[re.match(pattern, text[i:], re.S).end() + i:][:1]
+    return text[re.match(pattern, text[i:], re.S).end() + i:][:1]  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
 
 
 def _sql_strip(text: str, hash_comment: bool = True, backslash: bool = True) -> str | None:
@@ -352,7 +352,7 @@ def sql_read(text: str, funcs: set[str] | None = None) -> bool:
     funcs, every function it calls must also be in that set."""
     text = text.strip(SQL_INVISIBLE + " \t\r\n")
     readings = {_sql_strip(text, h, b) for h in (True, False) for b in (True, False)}
-    return bool(text) and None not in readings and all(_sql_read_one(r, funcs) for r in readings)
+    return bool(text) and None not in readings and all(_sql_read_one(r, funcs) for r in readings)  # pyright: ignore[reportArgumentType] - typed in #486
 
 
 def _sql_read_one(stripped: str, funcs: set[str] | None) -> bool:
@@ -629,7 +629,7 @@ def _brainrc_module(seg: list[str]) -> tuple[str, str, str] | None:
         return None
     for tok in run:
         if (m := BRAINRC_MODULE.search(tok)):
-            return (*(GUARD_MODE if "guard" in (m.group(1), m.group(2)) else GATE_APPROVE), m.group(0))
+            return (*(GUARD_MODE if "guard" in (m.group(1), m.group(2)) else GATE_APPROVE), m.group(0))  # pyright: ignore[reportReturnType] - typed in #486
     return None
 
 
@@ -661,7 +661,7 @@ def _segment_reason(seg: list[str], raw: str) -> tuple[str, str, str] | None:
             return "db-migration", "runs database migrations against a non-local database", " ".join([prog, *verbs])
         if prog == "psql" and SQL_WRITE.search(raw) and not LOCAL_DB.search(raw):
             return "sql-write", "SQL that changes data or schema on a non-local database", \
-                "psql " + SQL_WRITE.search(raw).group(0).upper()
+                "psql " + SQL_WRITE.search(raw).group(0).upper()  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     return None
 
 
@@ -997,7 +997,7 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
         return False
     if not fnmatch.fnmatchcase(_name(seg[0]), _name(words[0])):
         return False
-    if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:])):
+    if not all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(seg[1:], words[1:], strict=False)):
         return False
     prog = _name(seg[0])
     if hole(seg, {i for i in range(len(seg)) if i >= len(words) or _glob(words[i])}):
@@ -1006,7 +1006,7 @@ def allow_matches(words: list[str], seg: list[str]) -> bool:
         # Words the allow spells out are its own choice; a glob word and every word after the
         # allow's must be a safe option (`npm run test --node-options=...` runs other code).
         # A glob word never covers an option or a variable (`make test-*` and `test---eval=x`).
-        globbed = [t for t, w in zip(seg[1:], words[1:]) if set(w) & set("*?[") and (t.startswith("-") or "=" in t)]
+        globbed = [t for t, w in zip(seg[1:], words[1:], strict=False) if set(w) & set("*?[") and (t.startswith("-") or "=" in t)]
         return all(t.startswith("-") and runner_option_safe(prog, t) for t in seg[len(words):]) \
             and all(t.startswith("-") and runner_option_safe(prog, t) for t in globbed)
     return True
@@ -1034,7 +1034,7 @@ def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
     if tool_name == "Bash":
         found_places = []
         for segments, wheres in _placed_segments(command, where):
-            found_places += list(zip(segments, wheres))
+            found_places += list(zip(segments, wheres, strict=False))
         hits = [(r, [w for seg, w in found_places if rule_matches([str(x) for x in r["match"]], seg)])
                 for r in rules if isinstance(r.get("match"), list) and r["match"]]
         hits = [(r, places) for r, places in hits if places]
@@ -1128,14 +1128,14 @@ def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
     wheres = _wheres(command, segments, cwd)
     for rule_id, pattern, reason in RULES:
         seen = 0
-        for seg, where in zip(segments, wheres):
+        for seg, where in zip(segments, wheres, strict=False):
             for m in re.finditer(pattern, " ".join(seg)):
                 seen += 1
                 found.append(_classify(rule_id, reason, m.group(0), seg, where))
         hits = list(re.finditer(pattern, command))
         if len(hits) > seen:
             found.append(Finding(rule_id, reason, hits[0].group(0), HARD, None))
-    for seg, where in zip(segments, wheres):
+    for seg, where in zip(segments, wheres, strict=False):
         if (hit := _segment_reason(seg, " ".join(seg))):
             found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg, where))
     for rule_id, reason, words in _step_fallback(command, segments):
@@ -1232,18 +1232,18 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
         return None
     risky = [f.seg for f in items]
     segments = _segments(_tokens(plain))
-    for seg, where in zip(segments, _wheres(plain, segments, Path(os.path.abspath(str(cwd))))):
+    for seg, where in zip(segments, _wheres(plain, segments, Path(os.path.abspath(str(cwd)))), strict=False):
         rule = None if seg in risky or _inert(seg) else _allowed_by(seg, allows, where, cache)
         if not (rule or seg in risky or _inert(seg)):
             return None
         credit = credit or rule
     if taken:
-        if not gate.use(taken):  # unrecorded, a step could run twice
+        if not gate.use(taken):  # unrecorded, a step could run twice  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
             return ask(items[0])
         f = items[0]
         steps = ", ".join(str(i + 1) for i in sorted(taken))
         return "allow", "gate-approved", f.words, \
-            f"brainrc guard: {f.reason}, approved at the gate (step {steps} of {len(gate.steps)}, once)."
+            f"brainrc guard: {f.reason}, approved at the gate (step {steps} of {len(gate.steps)}, once)."  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     if trusted:
         f = trusted[0]
         return "allow", "trusted-run", f.words, \
@@ -1558,7 +1558,7 @@ def assess_mcp(tool_name: str, conf: dict, cwd: Path, tool_input: dict | None = 
         pack, reason, words = allowed
         return "allow", f"allow:{pack}", words, f"brainrc guard: allowed by the {pack} rules ({reason})."
     if why:
-        return "ask", rule, tool_name, f"brainrc guard: {why}. Confirm this is approved.{ALLOW_HINT}"
+        return "ask", rule, tool_name, f"brainrc guard: {why}. Confirm this is approved.{ALLOW_HINT}"  # pyright: ignore[reportReturnType] - typed in #486
     if read_only and not strict:
         return "allow", "mcp-read-only", tool_name, \
             f"brainrc guard: MCP tool {tool_name.split('__')[-1]} is read-only by its pinned annotations, allowed."
@@ -1571,7 +1571,7 @@ def evaluate(payload: object) -> tuple[str, str] | None:
     if not isinstance(payload, dict):
         return None
     tool_name = str(payload.get("tool_name", ""))
-    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    tool_input = got if isinstance(got := payload.get("tool_input"), dict) else {}
     if tool_name != "Bash" and not tool_name.startswith("mcp__"):
         return None
     conf = guard_common.settings()

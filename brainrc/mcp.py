@@ -52,7 +52,7 @@ def check_servers(srcs: list[Source]) -> list[str]:
             continue
         where = src.rel(src.root / REGISTRY)
         for name, s in servers.items():
-            bad = lambda why: errors.append(f"{where}: server `{name}`: {why}")  # noqa: E731
+            bad = lambda why: errors.append(f"{where}: server `{name}`: {why}")  # noqa: E731, B023 - used only in this iteration
             if not NAME.match(name):
                 bad("names may use letters, digits, `-` and `_` only")
             if not src.is_core and not name.startswith(src.prefix):
@@ -173,7 +173,7 @@ def _json_change(m: McpSync, text: str) -> tuple[str, list[str], list[str]]:
     if not isinstance(data, dict):
         raise ValueError("not a JSON object")
     key = adapters.get(m.harness).mcp_key
-    current = data.get(key) if isinstance(data.get(key), dict) else {}
+    current = got if isinstance(got := data.get(key), dict) else {}
     was_owned = set(_owned().get(str(m.dest), []))
     servers = {n: e for n, e in current.items() if n not in was_owned or n in m.servers}
     conflicts, owned = [], []
@@ -192,7 +192,7 @@ def _json_change(m: McpSync, text: str) -> tuple[str, list[str], list[str]]:
     else:
         new.pop(key, None)
     if commented and text.strip():  # edit in place, so the user's comments stay
-        out = _jsonc_edit(text, key, data.get(key), servers)
+        out = _jsonc_edit(text, key, data.get(key), servers)  # pyright: ignore[reportArgumentType] - typed in #486
         if jsonc.loads(out) not in (new, {**new, key: {}}):
             raise ValueError("the in-place edit didn't round-trip")
         return out, conflicts, owned

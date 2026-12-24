@@ -149,7 +149,7 @@ def head_sources(head: str, lines: list[tuple[str, int, str]]) -> dict[str, str]
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--base", required=True, help="the branch or commit the PR merges into")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--no-changelog", action="store_true", help="the PR has the no-changelog label")

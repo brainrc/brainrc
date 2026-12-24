@@ -25,7 +25,7 @@ OBSOLETE = (f"{PLUGIN_DIR}/plugin.json",)
 
 
 HOOK_FILE = re.compile(r'\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([\w.-]+\.py)')
-SIBLING = re.compile(r"^import (guard_\w+)", re.MULTILINE)  # a hook's helper module beside it
+SIBLING = re.compile(r"^[ \t]*import (guard_\w+)", re.MULTILINE)  # a hook's helper module beside it, also one imported inside a function (#430)
 ROOT_REF = re.compile(r'\$\{CLAUDE_PLUGIN_ROOT\}/([^\s"\'\\;|&)<>]+)')
 
 

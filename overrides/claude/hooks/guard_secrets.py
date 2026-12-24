@@ -30,19 +30,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # guard_common sits be
 import guard_common  # noqa: E402
 
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("AWS access key id", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("AWS access key id", guard_common.lazy_compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("AWS secret access key",
-     re.compile(r"(?i)aws_?secret_?access_?key[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])")),
-    ("GitLab token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
-    ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
-    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
-    ("GitHub fine-grained token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{50,}\b")),
-    ("Anthropic API key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
-    ("OpenAI-style API key", re.compile(r"\bsk-(proj-)?[A-Za-z0-9_-]{32,}")),
-    ("Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
-    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("Stripe live key", re.compile(r"\b[rs]k_live_[0-9A-Za-z]{24,}\b")),
-    ("private key", re.compile("-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----")),
+     guard_common.lazy_compile(r"(?i)aws_?secret_?access_?key[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])")),
+    ("GitLab token", guard_common.lazy_compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    ("JWT", guard_common.lazy_compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
+    ("GitHub token", guard_common.lazy_compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
+    ("GitHub fine-grained token", guard_common.lazy_compile(r"\bgithub_pat_[A-Za-z0-9_]{50,}\b")),
+    ("Anthropic API key", guard_common.lazy_compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
+    ("OpenAI-style API key", guard_common.lazy_compile(r"\bsk-(proj-)?[A-Za-z0-9_-]{32,}")),
+    ("Slack token", guard_common.lazy_compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("Google API key", guard_common.lazy_compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("Stripe live key", guard_common.lazy_compile(r"\b[rs]k_live_[0-9A-Za-z]{24,}\b")),
+    ("private key", guard_common.lazy_compile("-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----")),
 ]
 
 ENV_OK_SUFFIXES = (".example", ".sample", ".template", ".dist")
@@ -57,7 +57,7 @@ UNSURE_REASON = ("a search runs after a cd the guard can't follow, so it may wal
                  "and its gate key; check the folder")
 
 
-CWD_VARS = re.compile(r"\$(?:\{(PWD|OLDPWD)\}|(PWD|OLDPWD)(?![A-Za-z0-9_]))")
+CWD_VARS = guard_common.lazy_compile(r"\$(?:\{(PWD|OLDPWD)\}|(PWD|OLDPWD)(?![A-Za-z0-9_]))")
 
 
 def _call_vars(path: str, cwd: str | None, oldpwd: str | None = None) -> str:
@@ -286,7 +286,7 @@ def _segments(command: str) -> list[list[str]] | None:
 
 
 SUBSTITUTED = "`...`"  # stands for a $(...) whose output the guard can't know
-VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+VAR = guard_common.lazy_compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 # xargs's short options that take a value, and long ones that take one as the next word.
 XARGS_VALUE, XARGS_LONG = "aEdILnPs", {"--arg-file", "--delimiter", "--max-args", "--max-procs",
                                        "--max-chars", "--process-slot-var"}
@@ -539,7 +539,7 @@ def config_glob(word: str, cwd: str | None = None) -> str | None:
 
 
 # A path to a config file anywhere in a command, quoted inside code too (python3 -c 'open(".../x")').
-CONFIG_PATH = re.compile(r"[/\\~](guard-rules\.json|guard\.local\.toml)(?![\w.-])")
+CONFIG_PATH = guard_common.lazy_compile(r"[/\\~](guard-rules\.json|guard\.local\.toml)(?![\w.-])")
 
 
 def bash_config_write(command: str, cwd: str | None = None) -> str | None:
@@ -576,7 +576,7 @@ GIT_RUNS_REASON = ("git runs this file (a hook, or config that names a program),
 # part of the key ends (`core.gitProxy`, `core.sshCommand`), so new keys of the same kind count too (`gpg.ssh.program`, `merge.<d>.driver`,
 # `credential.<url>.helper`, `mergetool.<t>.cmd`), every key in `alias.` and `pager.`, and the
 # paths that pull in more config or hooks.
-GIT_RUNS_KEYS = re.compile(r"^(alias|pager)\..+$"
+GIT_RUNS_KEYS = guard_common.lazy_compile(r"^(alias|pager)\..+$"
                            r"|^.+\.[^.]*(command|cmd|program|helper|driver|pager|proxy|editor|textconv|clean|smudge"
                            r"|process|fsmonitor|askpass|uploadpack|receivepack|difffilter|external|templatedir"
                            r"|hookspath)$"
@@ -584,7 +584,7 @@ GIT_RUNS_KEYS = re.compile(r"^(alias|pager)\..+$"
                            r"|^(difftool|mergetool|man|browser)\..+\.path$|^uploadpack\.packobjectshook$"
                            r"|^instaweb\.httpd$|^sendemail\.smtpserver$|^protocol\.ext\.allow$", re.I)
 # Keys the endings above match that name no program: a proxy URL, a color setting.
-NOT_PROGRAM_KEYS = re.compile(r"^(https?(\..+)?\.proxy|color\.pager)$", re.I)
+NOT_PROGRAM_KEYS = guard_common.lazy_compile(r"^(https?(\..+)?\.proxy|color\.pager)$", re.I)
 # git config options that take the next word as their value, and subcommands (git 2.46+).
 GIT_CONFIG_VALUE_OPTS = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--fixed-value"}
 GIT_CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--unset",

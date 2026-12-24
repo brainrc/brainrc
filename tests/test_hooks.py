@@ -1169,6 +1169,39 @@ class GuardSecretsTest(unittest.TestCase):
         self.assertNotIn(FAKE_AWS, out)
 
 
+class LazyPatternTest(unittest.TestCase):
+    def test_every_pattern_the_guards_hold_compiles(self):
+        # A pattern compiles on its first use (#430), so a typo would surface only on a call that
+        # uses it, and Cursor reads a hook that crashes as no objection. Compile them all here.
+        import importlib
+        sys.path.insert(0, str(HOOKS))
+        self.addCleanup(sys.path.remove, str(HOOKS))
+        common = importlib.import_module("guard_common")
+
+        def patterns(value, seen):
+            if id(value) in seen:
+                return
+            seen.add(id(value))
+            if isinstance(value, common.LazyPattern):
+                yield value
+            elif isinstance(value, (tuple, list, set, frozenset)):
+                for v in value:
+                    yield from patterns(v, seen)
+            elif isinstance(value, dict):
+                for v in (*value.keys(), *value.values()):
+                    yield from patterns(v, seen)
+
+        found = 0
+        for name in ("guard_common", "guard_outward", "guard_secrets"):
+            module = importlib.import_module(name)
+            for attr, value in vars(module).items():
+                for p in patterns(value, set()):
+                    with self.subTest(module=name, name=attr):
+                        self.assertIsInstance(p.pattern, str)  # reading it compiles it
+                    found += 1
+        self.assertGreaterEqual(found, 40)
+
+
 if __name__ == "__main__":
     unittest.main()
 

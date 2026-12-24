@@ -15,16 +15,39 @@ import shlex
 import time
 from pathlib import Path
 
+class LazyPattern:
+    """A regular expression compiled the first time it's used (#430). A hook is a new Python for
+    every tool call, and compiling every pattern the guards hold was most of a call's time, though a
+    call uses only a few of them. Reads like the re.Pattern it stands for, attribute by attribute
+    (P.search(s), P.pattern), but isn't one: re.search(P, s) and isinstance(P, re.Pattern) don't
+    work with it."""
+
+    __slots__ = ("_args", "_compiled")
+
+    def __init__(self, pattern: str, flags: int = 0):
+        self._args, self._compiled = (pattern, flags), None
+
+    def __getattr__(self, name: str):
+        if self._compiled is None:
+            self._compiled = re.compile(*self._args)
+        return getattr(self._compiled, name)
+
+
+def lazy_compile(pattern: str, flags: int = 0) -> re.Pattern[str]:
+    """A LazyPattern, typed as the re.Pattern it stands in for (see LazyPattern for the limits)."""
+    return LazyPattern(pattern, flags)  # type: ignore[return-value]  # a LazyPattern answers every Pattern attribute
+
+
 LOG_FILE = "guard-log.jsonl"
 LOG_MAX_BYTES = 1_000_000  # then it moves to guard-log.jsonl.1, replacing the one before
 MODES = ("strict", "balanced", "trusted")
 DEFAULT_MODE = "balanced"
 FRAGMENT_WORDS = 6
-WORD = re.compile(r"^[A-Za-z0-9_.:+@*-]{1,40}$")
+WORD = lazy_compile(r"^[A-Za-z0-9_.:+@*-]{1,40}$")
 # Prefixes of credentials the secrets guard knows, so a fragment never carries one even when short.
-SECRET_PREFIX = re.compile(r"^(gh[pousr]_|github_pat_|glpat-|sk-|xox[abposr]-|AKIA|ASIA|AIza|[rs]k_live_|eyJ)")
-SECTION = re.compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
-KEY_VALUE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9-]*)\s*(?:=(.*)|[;#].*)?$")
+SECRET_PREFIX = lazy_compile(r"^(gh[pousr]_|github_pat_|glpat-|sk-|xox[abposr]-|AKIA|ASIA|AIza|[rs]k_live_|eyJ)")
+SECTION = lazy_compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
+KEY_VALUE = lazy_compile(r"^\s*([A-Za-z][A-Za-z0-9-]*)\s*(?:=(.*)|[;#].*)?$")
 
 
 # Commands that run another one, with their options that take a value (short letters, long names);
@@ -41,7 +64,7 @@ WRAPPERS: dict[str, tuple[str, set[str]]] = {
     "command": ("", set()),
     "nohup": ("", set()),
 }
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGNMENT = lazy_compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
 def command_run(seg: list[str]) -> list[str]:

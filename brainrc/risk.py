@@ -276,6 +276,38 @@ def pure_rename(c: Change) -> bool:
             and PurePosixPath(c.old).suffix.lower() == PurePosixPath(c.path).suffix.lower())
 
 
+# Fenced blocks in Markdown docs that hold commands people copy and run (an unlabelled fence too, as
+# a README's `curl ... | sh` often is).
+SHELL_FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|console|zsh|fish|powershell|pwsh|ps1|cmd|bat"
+                         r"|batch|terminal|shell-session|sh-session)?\s*$", re.I)
+
+
+def fenced_commands(text: str | None) -> list[str]:
+    """The lines inside the shell fences of a Markdown text, in order."""
+    out, fence, shell = [], "", False
+    for line in (text or "").splitlines():
+        opener = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if not fence:
+            if opener:
+                fence, shell = opener.group(1), bool(SHELL_FENCE.match(line))
+        elif opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
+                and not line.strip().strip(fence[0]):
+            fence = ""
+        elif shell:
+            out.append(line.rstrip())
+    return out
+
+
+def doc_commands_changed(cwd: Path, start: str, head: str | None, change: Change) -> bool:
+    """A Markdown doc in a low class whose shell fences changed: an install command in the README
+    (`curl ... | sh`) or a package index added to docs/install.md is what people run next."""
+    if change.status == "D" or not change.path.lower().endswith((".md", ".mdx", ".markdown")):
+        return False
+    if level_of(change.path) != "low":
+        return False
+    return fenced_commands(_show(cwd, start, change.old or change.path)) != fenced_commands(_show(cwd, head, change.path))
+
+
 def _diff_lines(text: str):
     """(path, sign, line, new line number or None) for each line a `-U0` diff adds (+) or removes (-)."""
     old = new = None
@@ -458,7 +490,8 @@ def guard_rules_changed(cwd: Path, start: str, head: str | None, change: Change)
 
 
 def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int = 0, skipped: int = 0,
-           bumps: dict[str, str] | None = None, returns: set[str] = frozenset(), sized: bool = True) -> dict:
+           bumps: dict[str, str] | None = None, returns: set[str] = frozenset(), sized: bool = True,
+           doc_commands: list[str] = ()) -> dict:
     """The verdict for these changes: {level, reasons: [{level, class, why, paths}], size}."""
     reasons: dict[str, dict] = {}
 
@@ -485,6 +518,8 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
                 c.path)
     for path in guard_files:
         add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
+    for path in doc_commands:
+        add("medium", "doc-commands", "changes a command the docs tell people to run (a shell block)", path)
     for path, bump in (bumps or {}).items():
         add("medium", "release-bump", "a changelog fragment asks for more than a patch release", f"{path} ({bump})")
     if skipped:
@@ -515,9 +550,10 @@ def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
     found = added_returns(text)
     returns = {c.path for c in changes if c.status in ("M", "R") and c.path in found
                and returns_in_old_tests(cwd, start, head, c, found[c.path])}
+    doc_commands = [c.path for c in changes if doc_commands_changed(cwd, start, head, c)]
     verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text),
                      skipped=skipped_tests(text) + switched_off(cwd, start, head, changes), bumps=bumps,
-                     returns=returns)
+                     returns=returns, doc_commands=doc_commands)
     return {**verdict, "base": base, "head": head}
 
 

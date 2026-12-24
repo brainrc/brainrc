@@ -10,7 +10,8 @@ looks; medium is like tier 2, the usual review; low is like tier 1, routine work
 green checks. A path gets the highest level of every class it matches, and a path no class matches
 is code, medium. Besides paths, a diff is high when it changes a pack's [guard] rules or adds a
 credential file the secrets guard knows, and at least medium when it is large, changes dependencies,
-adds or changes test code (any file under a test path but the data files in TEST_DATA),
+adds or changes test code (any file under a test path but the data files in TEST_DATA), changes
+docs beyond plain prose (DOC_TEXT, is_prose),
 changes, removes, skips or switches off existing tests, or asks for more than a patch release. A
 test of a high path is in that path's class. A renamed file counts under its old and its new path.
 """
@@ -276,43 +277,42 @@ def pure_rename(c: Change) -> bool:
             and PurePosixPath(c.old).suffix.lower() == PurePosixPath(c.path).suffix.lower())
 
 
-# Fenced blocks in Markdown docs that hold commands people copy and run (an unlabelled fence too, as
-# a README's `curl ... | sh` often is), by the info string's language, whatever follows it
-# (```bash title="Install"``` and ```{.sh}``` count).
-SHELL_LANGS = {"", "bash", "sh", "shell", "console", "zsh", "fish", "powershell", "pwsh", "ps1", "cmd", "bat",
-               "batch", "terminal", "shell-session", "sh-session", "shellsession"}
+# Docs stay low only while a diff changes plain prose in them: code, commands, config, links and
+# HTML are what people copy and run, in any form a list of fence labels would miss (an indented
+# block, a blockquote, inline code, <pre>, a URL). So it's an allowlist: a docs file that isn't
+# Markdown or an image is medium, and so is any Markdown line a diff adds or takes out that isn't
+# plain prose. Changelog fragments and run records may name things in `inline code`.
+DOC_TEXT = (".md", ".mdx", ".markdown")
+DOC_IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico")
+DOC_INLINE_CODE_OK = ("changelog.d/", "dev/specs/")
 
 
-def _shell_fence(info: str) -> bool:
-    lang = re.match(r"[{.\s]*([\w+-]*)", info.strip()).group(1).lower()
-    return lang in SHELL_LANGS
+def is_doc(path: str) -> bool:
+    """A path whose only class is docs (a README in a high folder takes that folder's class)."""
+    return {cls.name for cls in classes_of(path)} == {"docs"}
 
 
-def fenced_commands(text: str | None) -> list[str]:
-    """The lines inside the shell fences of a Markdown text, in order."""
-    out, fence, shell = [], "", False
-    for line in (text or "").splitlines():
-        opener = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
-        if not fence:
-            if opener:
-                fence, shell = opener.group(1), _shell_fence(opener.group(2))
-        elif opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
-                and not line.strip().strip(fence[0]):
-            fence = ""
-        elif shell:
-            out.append(line.rstrip())
-    return out
-
-
-def doc_commands_changed(cwd: Path, start: str, head: str | None, change: Change) -> bool:
-    """A Markdown doc in a low class whose shell fences changed: an install command in the README
-    (`curl ... | sh`) or a package index added to docs/install.md is what people run next."""
-    if change.status == "D" or not change.path.lower().endswith((".md", ".mdx", ".markdown")):
+def is_prose(line: str, inline_code: bool = False) -> bool:
+    """A Markdown line with nothing to copy and run: no code (a fence, an indented block or, unless
+    inline_code, a backtick), no HTML tag and no URL."""
+    if not line.strip():
+        return True
+    expanded = line.expandtabs(4)
+    if len(expanded) - len(expanded.lstrip(" ")) >= 4:
         return False
-    if level_of(change.path) != "low":
+    if "```" in line or "~~~" in line or ("`" in line and not inline_code):
         return False
-    old = _show(cwd, start, change.old or change.path) if change.status != "A" else None
-    return fenced_commands(old) != fenced_commands(_show(cwd, head, change.path))
+    return not (re.search(r"<[A-Za-z/!?]", line) or "://" in line)
+
+
+def doc_code(text: str) -> list[str]:
+    """The Markdown docs in which a diff adds or takes out a line that isn't plain prose."""
+    found: list[str] = []
+    for path, _, line, _ in _diff_lines(text):
+        if (path and path not in found and is_doc(path) and path.lower().endswith(DOC_TEXT)
+                and not is_prose(line, path.startswith(DOC_INLINE_CODE_OK))):
+            found.append(path)
+    return found
 
 
 def _diff_lines(text: str):
@@ -498,7 +498,7 @@ def guard_rules_changed(cwd: Path, start: str, head: str | None, change: Change)
 
 def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int = 0, skipped: int = 0,
            bumps: dict[str, str] | None = None, returns: set[str] = frozenset(), sized: bool = True,
-           doc_commands: list[str] = ()) -> dict:
+           doc_code: list[str] = ()) -> dict:
     """The verdict for these changes: {level, reasons: [{level, class, why, paths}], size}."""
     reasons: dict[str, dict] = {}
 
@@ -523,10 +523,14 @@ def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int =
         if c.status != "D" and is_test(c.path) and not is_test_data(c.path) and not pure_rename(c):
             add("medium", "test-code", "adds or changes test code, which a person reads (low is test data)",
                 c.path)
+        if (c.status != "D" and is_doc(c.path) and not c.path.lower().endswith(DOC_TEXT + DOC_IMAGES)
+                and not pure_rename(c)):
+            add("medium", "doc-files", "adds or changes a docs file that isn't Markdown or an image", c.path)
     for path in guard_files:
         add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
-    for path in doc_commands:
-        add("medium", "doc-commands", "changes a command the docs tell people to run (a shell block)", path)
+    for path in doc_code:
+        add("medium", "doc-code", "changes docs beyond plain prose: code, commands, config, links or HTML "
+            "that people copy", path)
     for path, bump in (bumps or {}).items():
         add("medium", "release-bump", "a changelog fragment asks for more than a patch release", f"{path} ({bump})")
     if skipped:
@@ -557,10 +561,10 @@ def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
     found = added_returns(text)
     returns = {c.path for c in changes if c.status in ("M", "R") and c.path in found
                and returns_in_old_tests(cwd, start, head, c, found[c.path])}
-    doc_commands = [c.path for c in changes if doc_commands_changed(cwd, start, head, c)]
+
     verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text),
                      skipped=skipped_tests(text) + switched_off(cwd, start, head, changes), bumps=bumps,
-                     returns=returns, doc_commands=doc_commands)
+                     returns=returns, doc_code=doc_code(text))
     return {**verdict, "base": base, "head": head}
 
 

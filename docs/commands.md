@@ -303,8 +303,8 @@ Grade a change `low`, `medium` or `high` and say why. It reads the diff from the
 `--base` to `--head` (to the working tree and untracked files without `--head`) and looks each path
 up in one table of path classes: a diff gets its highest class, and a path in no class is code,
 medium. A change to a pack's `[guard]` rules or a new credential file is high; a large diff, a
-changed shell block in a Markdown doc (an install command people copy), a dependency change, a
-release bump above patch, any new or changed test code, or one that takes out or skips existing
+docs change beyond plain prose (code, commands, config, a URL or HTML) or to a docs file that
+isn't Markdown, a dependency change, a release bump above patch, any new or changed test code, or one that takes out or skips existing
 tests is at least medium. CODEOWNERS, the risk workflow and
 Gatework read the same table ([guardrails](guardrails.md#review-by-risk)). Reads only; it exits 1
 when git can't read the refs.

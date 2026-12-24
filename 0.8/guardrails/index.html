@@ -2053,7 +2053,7 @@
 - AWS CLI writes (create/delete/put/update/terminate/invoke/…, <code>s3 cp|mv|rm|sync</code>) and secret reads
   (<code>secretsmanager get-secret-value</code>, <code>ssm get-parameter --with-decryption</code>)
 - migration tools and <code>psql</code> writes against <strong>non-local</strong> databases
-- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.67/examples/pack-homelab/README.md">homelab example pack</a>.
+- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.68/examples/pack-homelab/README.md">homelab example pack</a>.
 - <code>rm -rf</code> in any flag spelling</p>
 <p>A pack adds its own deny and ask rules in <code>pack.toml</code>, under its <code>[scope]</code>, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask (<a href="../packs/#guard-rules">guard rules</a>).</p>
@@ -2067,7 +2067,16 @@ as a real run.</p>
 - deny writing secret files: <code>.env*</code> (except <code>.example</code>/<code>.sample</code>/<code>.template</code>/<code>.dist</code>), <code>.envrc</code>,
   <code>.netrc</code>, <code>.aws/credentials</code>, <code>.docker/config.json</code>, <code>.kube/config</code>, <code>.pgpass</code>, <code>.npmrc</code>, <code>.pypirc</code>
 - ask before reading or grepping them, including Bash commands that name one (<code>cat .env</code>,
-  <code>--env-file=.env</code>)</p>
+  <code>--env-file=.env</code>)
+- ask before writing a file git runs: a hook in <code>.git/hooks/</code> (a submodule's too) or <code>core.hooksPath</code>,
+  or a config file (<code>.git/config</code>, a worktree's or submodule's, <code>~/.gitconfig</code>,
+  <code>$XDG_CONFIG_HOME/git/config</code> or <code>~/.config/git/config</code>, <code>/etc/gitconfig</code>),
+  with an edit tool or a Bash command that names one and isn't a plain read (<code>cp x .git/hooks/pre-commit</code>,
+  <code>git log --output=.git/hooks/pre-commit</code>, a heredoc into one), case and globs included, each line of
+  the command on its own; and before <code>git config</code> (also <code>git -C dir config</code>, <code>git -c k=v config</code>) sets a key that names a program or pulls in more config: by how the key ends
+  (<code>…command</code>, <code>…program</code>, <code>…helper</code>, <code>…driver</code>, <code>…pager</code>, <code>…proxy</code>, <code>…editor</code>, …), every <code>alias.*</code>
+  and <code>pager.*</code>, <code>include.path</code>, or <code>--edit</code> (<code>http.proxy</code> and <code>color.pager</code> don't count); and before
+  <code>git init</code> or <code>git clone</code> with <code>--template</code></p>
 <p><strong><code>check_mcp_pins.py</code></strong> (SessionStart, on startup and resume) → warns when an MCP server's tools changed
 after you approved them, the "rug pull" case. <code>brainrc pin-mcp</code> starts each stdio server brainrc
 installs for Claude Code, lists its tools, shows what changed, and on your yes records a hash of

@@ -1985,7 +1985,7 @@ is <code>scripts/check_pr.py</code>, run on every pull request by <code>.github/
 </tr>
 <tr>
 <td>Keep the <code>brainrc/</code> package and hooks stdlib-only</td>
-<td><code>tests/test_import_boundary.py</code>; <code>scripts/check_dist.py</code> (the wheel declares no dependencies); <code>tests/test_guard_samples.py</code> fails on a command rule with no samples, and every harness runs them; <code>validate</code> checks a pack rule's <code>samples</code> and <code>near_misses</code></td>
+<td><code>tests/test_import_boundary.py</code>; <code>scripts/check_dist.py</code> (the wheel declares no dependencies); <code>tests/test_guard_samples.py</code> fails on a command rule, an MCP decision or a secrets guard shell check with no samples, and every harness runs them; <code>validate</code> checks a pack rule's <code>samples</code> and <code>near_misses</code></td>
 <td>A pack's own guard hook is tested only by the pack.</td>
 </tr>
 <tr>

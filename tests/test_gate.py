@@ -293,6 +293,90 @@ class GateKeyTest(unittest.TestCase):
             with self.subTest(tool=tool, input=tool_input, cwd="the project, hook started at the root"):
                 self.assertIsNone(call(tool, tool_input, project, Path(Path.cwd().anchor)))
 
+    def test_a_search_with_no_path_and_stacked_cds_are_judged_from_their_folder(self):
+        # #470: a search with no path walks the call's folder; #471: `cd` and `pushd` move it, and
+        # $PWD is the call's folder, not the hook's.
+        user = self.home / "user"
+        home = user / ".config" / "brainrc"
+        project = user / "src" / "app"
+        for folder in (home, project):
+            folder.mkdir(parents=True)
+        for name, value in (("BRAINRC_HOME", str(home)), ("HOME", str(user)), ("USERPROFILE", str(user)),
+                            ("RIPGREP_CONFIG_PATH", None), ("NOPE_UNSET", None)):
+            old = os.environ.get(name)
+            os.environ.pop(name, None) if value is None else os.environ.update({name: value})
+            self.addCleanup(lambda n=name, o=old: os.environ.pop(n, None) if o is None else os.environ.update({n: o}))
+
+        def call(tool: str, tool_input: dict, cwd: Path) -> str | None:
+            return testing.run_hook(HOOKS / "guard_secrets.py",
+                                    {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)})
+
+        denied = [(home, "Grep", {"pattern": "."}), (home, "Bash", {"command": "grep -r x"}),
+                  (home, "Bash", {"command": "rg x"}), (home, "Bash", {"command": "find -name 'gat*'"}),
+                  (home, "Bash", {"command": "fd -e key"}), (user, "Bash", {"command": "rg --hidden -e x"}),
+                  (home, "Bash", {"command": "grep -r x $PWD"}), (home, "Bash", {"command": "cd ../../src; cd -; rg x"}),
+                  (project, "Bash", {"command": "cd .. && cd .. && grep -r x ."}),
+                  (project, "Bash", {"command": "cd .. && cd .. && rg -uu x"}),
+                  (user / ".config", "Bash", {"command": "rg x"}), (user, "Bash", {"command": "fd -H key"}),
+                  (home, "Bash", {"command": "command grep -r x"}), (home, "Bash", {"command": "nice -n 5 grep -r x"}),
+                  (home, "Bash", {"command": "timeout 5 grep -r x"}), (home, "Bash", {"command": "env grep -r x"}),
+                  (home, "Bash", {"command": "xargs -n 1 grep -r x"}),
+                  (project, "Bash", {"command": "cd $NOPE_UNSET; grep -r x"}),
+                  (project, "Bash", {"command": "popd; cd ../..; grep -r x ."}),
+                  (project, "Bash", {"command": "D=../..; cd $D; grep -r x ."}),
+                  (project, "Bash", {"command": "cd $HOME/.config && grep -r x"}),
+                  (project, "Bash", {"command": "pushd .. && pushd .. && grep -rl x"}),
+                  (project, "Bash", {"command": "cd ~ && find . -name '*.key'"}),
+                  (project, "Bash", {"command": "cd ../.. && cd .config/brainrc && cat *"})]
+        for cwd, tool, tool_input in denied:
+            with self.subTest(tool=tool, input=tool_input, cwd=cwd.name):
+                self.assertEqual(call(tool, tool_input, cwd), "deny")
+        passed = [(project, "Grep", {"pattern": "."}), (project, "Bash", {"command": "grep -r x"}),
+                  (project, "Bash", {"command": "rg -n foo"}), (home, "Bash", {"command": "cd ~/src/app && rg x"}),
+                  (project, "Bash", {"command": "(cd ~); rg x"}), (project, "Bash", {"command": "cd .. && ls"}),
+                  (project, "Bash", {"command": "pushd .. && popd && rg x"}),
+                  (project, "Bash", {"command": "git commit -m 'cd .. && cd .. && rg x'"}),
+                  (user, "Bash", {"command": "rg x src"}), (user, "Bash", {"command": "find src -name '*.py'"}),
+                  (user, "Bash", {"command": "rg -e x"}), (user, "Bash", {"command": "fd foo"}),
+                  (project, "Bash", {"command": "cd .. && cd .. && rg x"}),  # rg and fd skip ~/.config
+                  (project, "Bash", {"command": "nice -n 5 grep -r x"}), (project, "Bash", {"command": "cd -; grep -r x"}),
+                  (project, "Bash", {"command": "find . | xargs grep -n x"}),
+                  (project, "Bash", {"command": "cd \"$(git rev-parse --show-toplevel)\"; ls"})]
+        for cwd, tool, tool_input in passed:  # near misses
+            with self.subTest(tool=tool, input=tool_input, cwd=cwd.name):
+                self.assertIsNone(call(tool, tool_input, cwd))
+        os.environ["RIPGREP_CONFIG_PATH"] = str(user / "rg.conf")  # could hold --hidden
+        self.assertEqual(call("Bash", {"command": "rg -e x"}, user), "deny")
+        os.environ.pop("RIPGREP_CONFIG_PATH")
+        for command in ("RIPGREP_CONFIG_PATH=rg.conf rg x", "env RIPGREP_CONFIG_PATH=rg.conf rg x",
+                        "export RIPGREP_CONFIG_PATH=rg.conf; rg x", "nice env RIPGREP_CONFIG_PATH=rg.conf rg x"):
+            with self.subTest(command=command):  # the config, set in the command, could hold --hidden
+                self.assertEqual(call("Bash", {"command": command}, user), "deny")
+        for command in ("RIPGREP_CONFIG_PATH= rg x", "FOO=rg.conf rg x"):  # near misses
+            with self.subTest(command=command):
+                self.assertIsNone(call("Bash", {"command": command}, user))
+        for command in ('cd "$(git rev-parse --show-toplevel)/../.."; grep -r x .', "cd `pwd`/x && rg x",
+                        "D=$(echo .config); cd $D; rg x"):
+            with self.subTest(command=command):  # a cd the guard can't follow, then a search: asked
+                self.assertEqual(call("Bash", {"command": command}, project), "ask")
+        # a variable set to what can't be told is not an unset one: from ~ it could name .config
+        for command in ("D=$(echo .config); cd $D; rg x", "D=`echo .config`; cd $D; rg x"):
+            with self.subTest(command=command):
+                self.assertEqual(call("Bash", {"command": command}, user), "ask")
+        # a # inside a word is text, not a comment, and a comment line hides nothing after it
+        for command in ("echo a#b; cd ../..; grep -r x .", "echo a#b; cd ~/.config/brainrc; cat *",
+                        "# note\ncd ../..; grep -r x ."):
+            with self.subTest(command=command):
+                self.assertEqual(call("Bash", {"command": command}, project), "deny")
+        self.assertIsNone(call("Bash", {"command": "git log --format='%h # %s' -1; rg x"}, project))  # near miss
+        # a substitution that doesn't close, or a ( inside quotes, still gets judged
+        for command in ("cd ../..; grep -r x . # $(", "x=\"$(echo '(')\"; cd ../..; grep -r x ."):
+            with self.subTest(command=command):
+                self.assertEqual(call("Bash", {"command": command}, project), "deny")
+        # a command substitution runs its commands first, in a subshell
+        self.assertEqual(call("Bash", {"command": "x=$(cd ../..; grep -r k .)"}, project), "deny")
+        self.assertIsNone(call("Bash", {"command": "x=$(cd ../..); grep -r k"}, project))  # near miss
+
     def test_bare_windows_paths_keep_their_backslashes(self):
         for command in [r"cat C:\Users\a\gate.key", r"type C:\b\gate-used.json", r"copy C:\b\gate.* D:\k"]:
             with self.subTest(command=command):

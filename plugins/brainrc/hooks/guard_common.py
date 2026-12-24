@@ -1,4 +1,4 @@
-"""What core's guard hooks share (E34, #407): the settings home, the settings `brainrc apply` renders
+"""What core's guard hooks share (E34, #407): the settings home, the wrappers a command runs through, the settings `brainrc apply` renders
 into guard-rules.json, git config reads, and the decision log.
 
 The hooks run without brainrc installed, so this module is stdlib only and never imports brainrc.
@@ -25,6 +25,70 @@ WORD = re.compile(r"^[A-Za-z0-9_.:+@*-]{1,40}$")
 SECRET_PREFIX = re.compile(r"^(gh[pousr]_|github_pat_|glpat-|sk-|xox[abposr]-|AKIA|ASIA|AIza|[rs]k_live_|eyJ)")
 SECTION = re.compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
 KEY_VALUE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9-]*)\s*(?:=(.*)|[;#].*)?$")
+
+
+# Commands that run another one, with their options that take a value (short letters, long names);
+# timeout also takes a duration before the command.
+WRAPPERS: dict[str, tuple[str, set[str]]] = {
+    "sudo": ("ugChpUDRTrt", {"--user", "--group", "--chdir", "--host", "--prompt", "--other-user",
+                             "--role", "--type", "--close-from", "--command-timeout"}),
+    "doas": ("uC", set()),
+    "env": ("uCS", {"--unset", "--chdir", "--split-string"}),
+    "nice": ("n", {"--adjustment"}),
+    "timeout": ("sk", {"--signal", "--kill-after"}),
+    "time": ("fo", {"--format", "--output"}),
+    "exec": ("a", set()),
+    "command": ("", set()),
+    "nohup": ("", set()),
+}
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def command_run(seg: list[str]) -> list[str]:
+    """The command a simple command runs, from its program on: past VAR=value prefixes and
+    wrappers such as sudo, env or timeout, with their options and values (`sudo -u deploy x`,
+    `timeout 60 x`). `env -S 'x y'` runs the split string."""
+    i = 0
+    while i < len(seg):
+        tok = seg[i]
+        if ASSIGNMENT.match(tok):
+            i += 1
+            continue
+        wrapper = WRAPPERS.get(tok.rsplit("/", 1)[-1])
+        if wrapper is None:
+            return seg[i:]
+        letters, long_opts = wrapper
+        i += 1
+        while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
+            opt = seg[i]
+            i += 1
+            if opt == "--":
+                break
+            if opt.startswith("--"):
+                name, inline = opt.split("=", 1)[0], "=" in opt
+                value = opt.split("=", 1)[1] if inline else (seg[i] if i < len(seg) else "")
+                if name in long_opts and not inline:
+                    i += 1
+                if name == "--split-string" and tok.rsplit("/", 1)[-1] == "env":
+                    return split_words(value) + seg[i:]
+                continue
+            k = next((n for n, c in enumerate(opt[1:], 1) if c in letters), None)
+            if k is not None:  # e.g. -u deploy, -udeploy, -Eu deploy
+                value = opt[k + 1:] or (seg[i] if i < len(seg) else "")
+                if not opt[k + 1:]:
+                    i += 1
+                if opt[k] == "S" and tok.rsplit("/", 1)[-1] == "env":
+                    return split_words(value) + seg[i:]
+        if tok.rsplit("/", 1)[-1] == "timeout" and i < len(seg):
+            i += 1  # the duration
+    return []
+
+
+def split_words(text: str) -> list[str]:
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
 
 
 def settings_home() -> Path:

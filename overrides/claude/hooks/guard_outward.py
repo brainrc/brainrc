@@ -706,21 +706,7 @@ SCOPE_KEYS = ("remotes", "paths", "kube_contexts", "aws_profiles", "tickets")
 TICKET = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![0-9])")
 REMOTE_URL = re.compile(r"^\s*url\s*=\s*(.+?)\s*$", re.I)
 SECTION = re.compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
-# Commands that run another one, with their options that take a value (short letters, long names);
-# timeout also takes a duration before the command.
-WRAPPERS: dict[str, tuple[str, set[str]]] = {
-    "sudo": ("ugChpUDRTrt", {"--user", "--group", "--chdir", "--host", "--prompt", "--other-user",
-                             "--role", "--type", "--close-from", "--command-timeout"}),
-    "doas": ("uC", set()),
-    "env": ("uCS", {"--unset", "--chdir", "--split-string"}),
-    "nice": ("n", {"--adjustment"}),
-    "timeout": ("sk", {"--signal", "--kill-after"}),
-    "time": ("fo", {"--format", "--output"}),
-    "exec": ("a", set()),
-    "command": ("", set()),
-    "nohup": ("", set()),
-}
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+WRAPPERS, ASSIGNMENT = guard_common.WRAPPERS, guard_common.ASSIGNMENT  # shared with guard_secrets
 
 
 settings_home = guard_common.settings_home
@@ -786,51 +772,7 @@ def scope_applies(scope, cwd: Path, cache: dict) -> bool:
     return False
 
 
-def _command_run(seg: list[str]) -> list[str]:
-    """The command a simple command runs, from its program on: past VAR=value prefixes and
-    wrappers such as sudo, env or timeout, with their options and values (`sudo -u deploy x`,
-    `timeout 60 x`). `env -S 'x y'` runs the split string."""
-    i = 0
-    while i < len(seg):
-        tok = seg[i]
-        if ASSIGNMENT.match(tok):
-            i += 1
-            continue
-        wrapper = WRAPPERS.get(_prog(tok))
-        if wrapper is None:
-            return seg[i:]
-        letters, long_opts = wrapper
-        i += 1
-        while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
-            opt = seg[i]
-            i += 1
-            if opt == "--":
-                break
-            if opt.startswith("--"):
-                name, inline = opt.split("=", 1)[0], "=" in opt
-                value = opt.split("=", 1)[1] if inline else (seg[i] if i < len(seg) else "")
-                if name in long_opts and not inline:
-                    i += 1
-                if name == "--split-string" and _prog(tok) == "env":
-                    return _split(value) + seg[i:]
-                continue
-            k = next((n for n, c in enumerate(opt[1:], 1) if c in letters), None)
-            if k is not None:  # e.g. -u deploy, -udeploy, -Eu deploy
-                value = opt[k + 1:] or (seg[i] if i < len(seg) else "")
-                if not opt[k + 1:]:
-                    i += 1
-                if opt[k] == "S" and _prog(tok) == "env":
-                    return _split(value) + seg[i:]
-        if _prog(tok) == "timeout" and i < len(seg):
-            i += 1  # the duration
-    return []
-
-
-def _split(text: str) -> list[str]:
-    try:
-        return shlex.split(text)
-    except ValueError:
-        return text.split()
+_command_run, _split = guard_common.command_run, guard_common.split_words
 
 
 def rule_matches(words: list[str], seg: list[str]) -> bool:

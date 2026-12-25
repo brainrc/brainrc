@@ -300,7 +300,19 @@ DOC_COMMAND = re.compile(
     r"\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|iex|sudo)\b"
     r"|\|\s*(?:sudo\s+)?(?:ba|z|da|k|fi)?sh\b|\b(?:ba|z)?sh\s+-c\b"
     r"|\b(?:pip3?|pipx|uv|uvx|npx|npm|pnpm|yarn|bun|brew|go|cargo|gem|apt|apt-get|dnf|yum|choco|winget|scoop)"
-    r"\s+(?:tool\s+)?(?:install|add|run|exec|get|x)\b|\bbrainrc\s+(?:add|apply|init|update)\b", re.I)
+    r"\s+(?:tool\s+)?(?:install|add|run|exec|get|x)\b|\bbrainrc\s+(?:add|apply|init|update)\b"
+    r"|\b(?:uvx|npx|bunx|pnpx)\s+[\w@.-]|\bnpm\s+(?:i|ci)\b|\byarn\s+global\s+add\b"
+    r"|\b(?:ba|z|da|k)?sh\s+\S+\.sh\b|\bpython3?\s+(?:-m\s+\w|\S+\.py\b)", re.I)
+# Blockquote markers and one list marker (with its space): what CommonMark strips before it measures
+# a line's indent, so `>     cmd` and `-     cmd` are indented code too.
+_PREFIX = re.compile(r"^(?:[ ]{0,3}>[ ]?)*(?:[ ]{0,3}(?:[-*+]|\d+[.)])[ ])?")
+
+
+def _indent(line: str) -> int:
+    """The indent of a Markdown line's content, after its blockquote and list markers."""
+    expanded = line.expandtabs(4)
+    rest = expanded[_PREFIX.match(expanded).end():]
+    return len(rest) - len(rest.lstrip(" ")) if rest.strip() else 0
 
 
 def is_prose(line: str, inline_code: bool = False) -> bool:
@@ -308,8 +320,7 @@ def is_prose(line: str, inline_code: bool = False) -> bool:
     inline_code, a backtick), no HTML tag, no URL and no command."""
     if not line.strip():
         return True
-    expanded = line.expandtabs(4)
-    if len(expanded) - len(expanded.lstrip(" ")) >= 4:
+    if _indent(line) >= 4:
         return False
     if "```" in line or "~~~" in line or ("`" in line and not inline_code):
         return False
@@ -324,7 +335,7 @@ def code_lines(text: str | None) -> set[int]:
     blockquote or a list item too), its fence lines, or an indented block."""
     lines, found, fence = (text or "").splitlines(), set(), ""
     for i, line in enumerate(lines):
-        m = _FENCE.match(line)
+        m = _FENCE.match(line) if _indent(line) <= 3 else None  # indented 4+, a fence line is code
         if fence:
             found.add(i)
             if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
@@ -332,7 +343,7 @@ def code_lines(text: str | None) -> set[int]:
         elif m:
             fence = m.group(1)
             found.add(i)
-        elif line.expandtabs(4).startswith("    ") and line.strip():
+        elif _indent(line) >= 4:
             found.add(i)
     return found
 

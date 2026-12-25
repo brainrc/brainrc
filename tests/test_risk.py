@@ -224,6 +224,30 @@ class DiffTest(unittest.TestCase):
         v = Repo(self, base).verdict({"README.md": readme.replace("Install it:", "Install it, then read on:")})
         self.assertEqual(v["level"], "low")
 
+    def test_indented_code_in_quotes_and_lists_and_more_commands_are_medium(self):
+        """Fourth review of #447: CommonMark measures the indent after blockquote and list markers, a
+        fence line indented 4+ spaces doesn't close a fence, and more install commands count."""
+        base = {**BASE, "README.md": "# App\n\nIt keeps config in one place.\n", "docs/install.md": "Install it.\n"}
+        for path, add in (("README.md", ">     uvx brainrc-cli status\n"), ("docs/install.md", ">     uvx brainrc-cli status\n"),
+                          ("README.md", "-     uvx brainrc-cli status\n"), ("README.md", "1.     uvx brainrc-cli status\n")):
+            with self.subTest(path=path, add=add):
+                v = Repo(self, base).verdict({path: base[path] + "\n" + add})
+                self.assertIn("doc-code", classes(v))
+        for line in ("uvx brainrc-cli status", "npx brainrc-cli apply", "npm i -g brainrc-cli",
+                     "yarn global add brainrc-cli", "bash install.sh", "sh ./get.sh", "bunx brainrc-cli",
+                     "pipx run brainrc-cli", "python3 install.py"):
+            with self.subTest(prose=line):
+                v = Repo(self, base).verdict({"README.md": base["README.md"] + "\nThen " + line + ".\n"})
+                self.assertIn("doc-code", classes(v))
+        # an indented ``` doesn't close the fence, so the line after it is still in the block
+        fenced = "```\nbrainrc init\n    ```\nbrainrc status\n```\n"
+        v = Repo(self, {**base, "docs/install.md": fenced}).verdict(
+            {"docs/install.md": fenced.replace("brainrc status", "rm brainrc")})
+        self.assertIn("doc-code", classes(v))
+        for low in ("> A quoted note.\n", "- A list item.\n  - nested one\n", "1. First step: read the guide.\n"):
+            with self.subTest(low=low):
+                self.assertEqual(Repo(self, base).verdict({"README.md": base["README.md"] + "\n" + low})["level"], "low")
+
     def test_a_one_line_hook_change_is_high(self):
         v = Repo(self, BASE).verdict({"overrides/claude/hooks/guard.py": "a = 2\n"})
         self.assertEqual(v["level"], "high")

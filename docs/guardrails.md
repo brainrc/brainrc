@@ -259,9 +259,11 @@ copy), and the tests of all of these, which take their subject's class. Shipped 
 
 A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
 or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
-when it changes docs beyond plain prose (`doc-code`: any Markdown line it adds or takes out that
-holds code in any form, a fence, an indented block or inline code, or an HTML tag or a URL, since
-people copy those; changelog fragments and `dev/specs/` may use inline code), adds or changes a
+when it changes a low Markdown file beyond plain prose (`doc-code`: a line it adds or takes out
+that holds code in any form, a fence, an indented block or inline code, an HTML tag, a URL with or
+without a scheme, or a command such as `curl`, a pipe into a shell or a package install, or any
+line inside a code block, since people copy those; changelog fragments and `dev/specs/` may use
+inline code), adds or changes a
 docs file that isn't Markdown or an image (`doc-files`), when it adds or changes test code (`test-code`: any file under a test path that isn't a known data
 file, so a compiled module, a binary or a script in any language counts; a person reads every test
 change, so a test-only PR never auto-merges), deletes test files (`deleted-tests`), takes out more test definitions than it adds

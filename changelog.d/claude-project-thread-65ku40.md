@@ -27,6 +27,7 @@ bump: patch
 - `validate` runs the tests through `scripts/check_test_run.py`, which fails unless unittest
   reported the whole run passing, with at least the base commit's test count less the tests the
   diff takes out, so a test file that exits at import or empties the suite can't pass (#419).
-- `brainrc risk` keeps docs low only for plain prose and images: a docs line with code in any form
-  (a fence, an indented block, inline code), an HTML tag or a URL, or a docs file that isn't
-  Markdown, is medium, so a new install command in the README gets a person's review.
+- `brainrc risk` keeps docs low only for plain prose and images: a line of any low Markdown file
+  with code in any form (a fence, an indented block, inline code), an HTML tag, a URL or a
+  command, any edit inside a code block, or a docs file that isn't Markdown, is medium, so a new
+  install command in the README gets a person's review.

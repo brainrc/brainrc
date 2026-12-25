@@ -18,6 +18,7 @@ test of a high path is in that path's class. A renamed file counts under its old
 from __future__ import annotations
 
 import ast
+import difflib
 import functools
 import importlib.util
 import json
@@ -292,9 +293,19 @@ def is_doc(path: str) -> bool:
     return {cls.name for cls in classes_of(path)} == {"docs"}
 
 
+# A URL with or without a scheme (`www.`, a leading `//`, or host.tld/path), and the commands people
+# paste from docs: fetching or piping into a shell, sudo, and package installs.
+DOC_URL = re.compile(r"://|\bwww\.|(?:^|[\s(<\[:'\"=])//\w|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S", re.I)
+DOC_COMMAND = re.compile(
+    r"\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|iex|sudo)\b"
+    r"|\|\s*(?:sudo\s+)?(?:ba|z|da|k|fi)?sh\b|\b(?:ba|z)?sh\s+-c\b"
+    r"|\b(?:pip3?|pipx|uv|uvx|npx|npm|pnpm|yarn|bun|brew|go|cargo|gem|apt|apt-get|dnf|yum|choco|winget|scoop)"
+    r"\s+(?:tool\s+)?(?:install|add|run|exec|get|x)\b|\bbrainrc\s+(?:add|apply|init|update)\b", re.I)
+
+
 def is_prose(line: str, inline_code: bool = False) -> bool:
     """A Markdown line with nothing to copy and run: no code (a fence, an indented block or, unless
-    inline_code, a backtick), no HTML tag and no URL."""
+    inline_code, a backtick), no HTML tag, no URL and no command."""
     if not line.strip():
         return True
     expanded = line.expandtabs(4)
@@ -302,16 +313,50 @@ def is_prose(line: str, inline_code: bool = False) -> bool:
         return False
     if "```" in line or "~~~" in line or ("`" in line and not inline_code):
         return False
-    return not (re.search(r"<[A-Za-z/!?]", line) or "://" in line)
+    return not (re.search(r"<[A-Za-z/!?]", line) or DOC_URL.search(line) or DOC_COMMAND.search(line))
 
 
-def doc_code(text: str) -> list[str]:
-    """The Markdown docs in which a diff adds or takes out a line that isn't plain prose."""
+_FENCE = re.compile(r"^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$")
+
+
+def code_lines(text: str | None) -> set[int]:
+    """The 0-based numbers of a Markdown text's lines inside a code block: a fence of any label (in a
+    blockquote or a list item too), its fence lines, or an indented block."""
+    lines, found, fence = (text or "").splitlines(), set(), ""
+    for i, line in enumerate(lines):
+        m = _FENCE.match(line)
+        if fence:
+            found.add(i)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
+                fence = ""
+        elif m:
+            fence = m.group(1)
+            found.add(i)
+        elif line.expandtabs(4).startswith("    ") and line.strip():
+            found.add(i)
+    return found
+
+
+def doc_code(cwd: Path, start: str, head: str | None, changes: list[Change]) -> list[str]:
+    """The low Markdown files in which a diff adds or takes out a line that isn't plain prose, or
+    any line inside a code block of the old or the new text. Each file is compared whole (difflib),
+    so a path git would quote and an edit inside an existing block both count."""
     found: list[str] = []
-    for path, _, line, _ in _diff_lines(text):
-        if (path and path not in found and is_doc(path) and path.lower().endswith(DOC_TEXT)
-                and not is_prose(line, path.startswith(DOC_INLINE_CODE_OK))):
-            found.append(path)
+    for c in changes:
+        if level_of(c.path) != "low" or not c.path.lower().endswith(DOC_TEXT):
+            continue
+        old = (_show(cwd, start, c.old or c.path) if c.status != "A" else None) or ""
+        new = (_show(cwd, head, c.path) if c.status != "D" else None) or ""
+        a, b = old.splitlines(), new.splitlines()
+        code_a, code_b = code_lines(old), code_lines(new)
+        inline = c.path.startswith(DOC_INLINE_CODE_OK)
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            if op == "equal":
+                continue
+            if (any(i in code_a or not is_prose(a[i], inline) for i in range(i1, i2))
+                    or any(j in code_b or not is_prose(b[j], inline) for j in range(j1, j2))):
+                found.append(c.path)
+                break
     return found
 
 
@@ -564,7 +609,7 @@ def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
 
     verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text),
                      skipped=skipped_tests(text) + switched_off(cwd, start, head, changes), bumps=bumps,
-                     returns=returns, doc_code=doc_code(text))
+                     returns=returns, doc_code=doc_code(cwd, start, head, changes))
     return {**verdict, "base": base, "head": head}
 
 

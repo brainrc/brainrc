@@ -2,8 +2,9 @@
 not brainrc's 3.11+, and a hook that crashes lets the call through (#488 review). Run the Claude
 hooks under each older Python found and check they decide as this one does.
 
-CI's `lint and types` job installs 3.9 and 3.10; elsewhere set BRAINRC_OLD_PYTHONS to their paths
-(os.pathsep between them), or the test is skipped.
+CI's `lint and types` job installs 3.9 and 3.10 with uv and requires them
+(BRAINRC_REQUIRE_OLD_PYTHONS); elsewhere set BRAINRC_OLD_PYTHONS to their paths (os.pathsep between
+them), or the test is skipped.
 """
 from __future__ import annotations
 
@@ -47,6 +48,8 @@ class OlderPythonTest(unittest.TestCase):
     def test_the_hooks_decide_the_same_on_older_pythons(self):
         pythons = old_pythons()
         if not pythons:
+            if os.environ.get("BRAINRC_REQUIRE_OLD_PYTHONS"):
+                self.fail("BRAINRC_REQUIRE_OLD_PYTHONS is set but no python3.9 or python3.10 was found")
             self.skipTest("no python3.9 or python3.10 here; CI's lint and types job has both")
         home = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, home, ignore_errors=True)

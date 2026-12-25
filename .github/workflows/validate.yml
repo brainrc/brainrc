@@ -150,19 +150,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 3.9 and 3.10 too: the guard hooks run on the python3 first on PATH (3.9 on macOS, 3.10 on
-      # Ubuntu 22.04), so tests/test_hook_pythons.py runs them there. The last version is the default.
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: |
-            3.9
-            3.10
-            3.12
-      - run: python3 -m pip install ruff==0.16.9 pyright==1.1.414
+          python-version: "3.12"
+      - run: python3 -m pip install ruff==0.16.9 pyright==1.1.414 uv==0.11.32
       - run: ruff check
       - run: pyright
+      # The guard hooks run on the python3 first on PATH (3.9 on macOS, 3.10 on Ubuntu 22.04), not
+      # brainrc's 3.11+. setup-python has no 3.9 for this runner's Ubuntu, so uv fetches both.
       - name: The guard hooks decide the same on Python 3.9 and 3.10
-        run: python3 -m unittest tests.test_hook_pythons -v
+        env:
+          BRAINRC_REQUIRE_OLD_PYTHONS: "1"
+        run: |
+          uv python install 3.9 3.10
+          BRAINRC_OLD_PYTHONS="$(uv python find 3.9):$(uv python find 3.10)" python3 -m unittest tests.test_hook_pythons -v
 
   # What AGENTS.md asks of every PR (#424, #428): no hand edits to VERSION, CHANGELOG.md or dist/,
   # exactly one changelog.d fragment (none with the `no-changelog` label), and a reason on every

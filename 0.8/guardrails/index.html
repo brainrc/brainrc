@@ -1060,6 +1060,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#review-by-risk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review by risk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#auditing-what-agents-load" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1922,6 +1933,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#review-by-risk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review by risk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#auditing-what-agents-load" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2053,7 +2075,7 @@
 - AWS CLI writes (create/delete/put/update/terminate/invoke/…, <code>s3 cp|mv|rm|sync</code>) and secret reads
   (<code>secretsmanager get-secret-value</code>, <code>ssm get-parameter --with-decryption</code>)
 - migration tools and <code>psql</code> writes against <strong>non-local</strong> databases
-- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.69/examples/pack-homelab/README.md">homelab example pack</a>.
+- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.70/examples/pack-homelab/README.md">homelab example pack</a>.
 - <code>rm -rf</code> in any flag spelling</p>
 <p>A pack adds its own deny and ask rules in <code>pack.toml</code>, under its <code>[scope]</code>, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask (<a href="../packs/#guard-rules">guard rules</a>).</p>
@@ -2271,6 +2293,83 @@ a token. Past about 1 MB it moves to <code>guard-log.jsonl.1</code>, replacing t
 <a href="../commands/#brainrc-guard-stats"><code>brainrc guard stats</code></a> counts it by rule and tool, which shows the
 asks worth turning into allows. <code>BRAINRC_GUARD_LOG=0</code> turns it off for a process; a log that can't be
 written is skipped and never changes a decision. <code>brainrc uninstall --purge</code> deletes it.</p>
+<h2 id="review-by-risk">Review by risk<a class="headerlink" href="#review-by-risk" title="Permanent link">&para;</a></h2>
+<p>People review what is high-stakes and let routine changes merge on green checks (E35). One table,
+<code>CLASSES</code> in <code>brainrc/risk.py</code>, sorts paths into classes, and nothing else defines one:
+<code>brainrc risk --table</code> prints it with its patterns.</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Classes</th>
+<th>Review</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>high</td>
+<td><code>hooks</code>, <code>guard-rules</code>, <code>install</code>, <code>sources</code>, <code>ci-release</code>, <code>review-rules</code>, <code>secrets</code>, <code>pack-schema</code></td>
+<td>a person, always: CODEOWNERS names the maintainer for exactly these paths</td>
+</tr>
+<tr>
+<td>medium</td>
+<td><code>dependencies</code>, <code>templates</code>, and <code>code</code> for any path in no class</td>
+<td>the usual review</td>
+</tr>
+<tr>
+<td>low</td>
+<td><code>docs</code> (plain prose and images only), <code>tests</code>, <code>examples</code> (under a test path only data files stay low, such as JSON, YAML, TOML, Markdown or text fixtures; any other file a diff adds or changes is test code, medium)</td>
+<td>may merge on green checks</td>
+</tr>
+</tbody>
+</table>
+<p>The levels follow the guard's tiers above: high is a hard stop, medium tier 2, low tier 1. A diff
+gets the highest level of any path it touches, a renamed file counting under both names, so a
+one-line hook change is high. High covers what runs or installs code on someone's machine: the
+hooks and the shipped copies of them, the adapters that write hook entries, what installs and
+updates packs and from where, CI and release (and the workflow and pre-commit templates people
+copy), and the tests of all of these, which take their subject's class. Shipped templates and
+<code>mkdocs.yml</code> (which can name Python hooks) are medium.</p>
+<p>A diff is also high when it changes a pack's <code>[guard]</code> tables in <code>pack.toml</code> (<code>pack-guard-rules</code>)
+or adds a file the secrets guard treats as a credential (<code>credential-file</code>), and at least medium
+when it changes a low Markdown file beyond plain prose (<code>doc-code</code>: a line it adds or takes out
+that holds code in any form, a fence, an indented block or inline code, an HTML tag, a URL with or
+without a scheme, or a command such as <code>curl</code>, a pipe into a shell or a package install, or any
+line inside a code block, since people copy those; changelog fragments and <code>dev/specs/</code> may use
+inline code), adds or changes a
+docs file that isn't Markdown or an image (<code>doc-files</code>), when it adds or changes test code (<code>test-code</code>: any file under a test path that isn't a known data
+file, so a compiled module, a binary or a script in any language counts; a person reads every test
+change, so a test-only PR never auto-merges), deletes test files (<code>deleted-tests</code>), takes out more test definitions than it adds
+(<code>removed-tests</code>), adds to a test file lines that skip or narrow tests, patch out the runner, its
+asserts, a test or a result, reach into the runner's frames or memory, or end the run (<code>os._exit</code>,
+<code>os.exec*</code>, <code>atexit</code>, an exit at import, a test defined again under a name already used, an empty
+<code>load_tests</code>: <code>skipped-tests</code>), changes, moves out of discovery
+or takes out any line of an existing test file or adds a <code>return</code> inside a test it already had
+(<code>edits-tests</code>),
+has a changelog fragment that asks for more than a patch release, read as the release reads it
+(<code>release-bump</code>), or is <code>large</code> (over 400 changed lines or 25 files). <code>review-rules</code>
+holds the table, CODEOWNERS and their tests, so no change can lower its own level and merge
+unreviewed.</p>
+<p><a href="../commands/#brainrc-risk"><code>brainrc risk</code></a> prints the verdict with its reasons, and <code>--json</code> is
+what CI and Gatework read.</p>
+<p>On pull requests, <code>.github/workflows/risk.yml</code> labels each one <code>risk:low</code>, <code>risk:medium</code> or
+<code>risk:high</code>. It runs on <code>pull_request_target</code>, so only main's copy of the workflow runs, and it
+grades with main's <code>brainrc risk</code> and never runs the PR's code. It turns on squash auto-merge only
+for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or
+an agent working as one), aimed at the default branch, and without the <code>needs-human</code> label, and
+only when that branch requires the <code>validate</code> check from GitHub Actions, so GitHub waits for green.
+Anyone, an agent included, may add <code>needs-human</code> to keep a PR for a person. Each run turns
+auto-merge off before it grades, and again whenever the outcome isn't to turn it on, failing if it
+can't, so a new push, a higher grade, the label or an API error stops a pending merge. If GitHub's
+API refuses both of those calls, auto-merge from an earlier grade stays on and the failed run is
+the only sign, so a red <code>risk</code> run on an open PR wants a look. A separate
+job, in an <code>auto-merge</code> environment only main may use, holds the fine-grained <code>AUTO_MERGE_TOKEN</code>;
+without it the workflow only labels. Every merge to main cuts a release, an auto-merged one too,
+which is why a fragment asking for more than a patch is medium.</p>
+<p>The <code>validate</code> check runs the tests through <code>scripts/check_test_run.py</code>, which fails unless
+unittest itself reported the run complete and passing, with at least as many tests as the base
+commit less the test definitions the diff takes out. A test file that exits early or empties the
+suite can't turn it green, so neither the grading nor the check alone has to catch every trick.</p>
 <h2 id="auditing-what-agents-load">Auditing what agents load<a class="headerlink" href="#auditing-what-agents-load" title="Permanent link">&para;</a></h2>
 <p><code>brainrc audit</code> lists, per harness, every skill, agent, command, rule, hook and MCP server brainrc
 puts there: the pack it came from, that pack's commit, the item's sha256 (a directory's is the hash

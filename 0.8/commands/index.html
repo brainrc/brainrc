@@ -1617,6 +1617,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-risk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc risk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-guard-stats" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2267,6 +2278,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-risk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc risk
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-guard-stats" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2374,7 +2396,7 @@ there is.</p>
 <a href="#brainrc-new-skill">new skill</a> · <a href="#brainrc-new-agent">new agent</a> · <a href="#brainrc-new-rule">new rule</a> ·
 <a href="#brainrc-new-command">new command</a> ·
 <strong>Install</strong>: <a href="#brainrc-status">status</a> · <a href="#brainrc-apply">apply</a> · <a href="#brainrc-update">update</a> · <a href="#brainrc-search">search</a> · <a href="#brainrc-add">add</a> · <a href="#brainrc-install">install</a> · <a href="#brainrc-uninstall">uninstall</a> ·
-<strong>Check</strong>: <a href="#brainrc-check">check</a> · <a href="#brainrc-audit">audit</a> · <a href="#brainrc-audit-facts">audit-facts</a> · <a href="#brainrc-scope">scope</a> · <a href="#brainrc-doctor">doctor</a> · <a href="#brainrc-validate">validate</a> · <a href="#brainrc-tokens">tokens</a> ·
+<strong>Check</strong>: <a href="#brainrc-check">check</a> · <a href="#brainrc-audit">audit</a> · <a href="#brainrc-audit-facts">audit-facts</a> · <a href="#brainrc-scope">scope</a> · <a href="#brainrc-doctor">doctor</a> · <a href="#brainrc-validate">validate</a> · <a href="#brainrc-risk">risk</a> · <a href="#brainrc-tokens">tokens</a> ·
 <strong>Other</strong>: <a href="#brainrc-pin-mcp">pin-mcp</a> · <a href="#brainrc-migrate">migrate</a></p>
 <h2 id="brainrc-init">brainrc init<a class="headerlink" href="#brainrc-init" title="Permanent link">&para;</a></h2>
 <p>First run: pick the tools to manage, adopt your existing instruction files, and choose how much
@@ -3002,6 +3024,46 @@ token budgets and tripwires. CI runs it on brainrc itself; pack authors run it w
 <tr>
 <td><code>--local-tripwires FILE</code></td>
 <td>read local tripwire terms from FILE instead of <code>tripwires.local.toml</code>; FILE must exist and list a term (CI writes it from a secret)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="brainrc-risk">brainrc risk<a class="headerlink" href="#brainrc-risk" title="Permanent link">&para;</a></h2>
+<p>Grade a change <code>low</code>, <code>medium</code> or <code>high</code> and say why. It reads the diff from the merge base of
+<code>--base</code> to <code>--head</code> (to the working tree and untracked files without <code>--head</code>) and looks each path
+up in one table of path classes: a diff gets its highest class, and a path in no class is code,
+medium. A change to a pack's <code>[guard]</code> rules or a new credential file is high; a large diff, a
+Markdown change beyond plain prose (code, a command, config, a URL or HTML) or to a docs file that
+isn't Markdown, a dependency change, a release bump above patch, any new or changed test code, or one that takes out or skips existing
+tests is at least medium. CODEOWNERS, the risk workflow and
+Gatework read the same table (<a href="../guardrails/#review-by-risk">guardrails</a>). Reads only; it exits 1
+when git can't read the refs.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PATH ...</code></td>
+<td>grade these paths instead of a diff, as a planned change would touch them</td>
+</tr>
+<tr>
+<td><code>--base REF</code></td>
+<td>compare with this ref (default: <code>origin/HEAD</code>, else <code>origin/main</code>, else <code>main</code>)</td>
+</tr>
+<tr>
+<td><code>--head REF</code></td>
+<td>the change's last commit (default: the working tree)</td>
+</tr>
+<tr>
+<td><code>--json</code></td>
+<td>print the verdict (<code>level</code>, <code>reasons</code>, <code>size</code>), or the table, as JSON</td>
+</tr>
+<tr>
+<td><code>--table</code></td>
+<td>print the table of path classes instead</td>
 </tr>
 </tbody>
 </table>

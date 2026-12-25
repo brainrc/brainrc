@@ -13,7 +13,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import adapters, capabilities, config, copies, gate, guard, guardlog
+from . import adapters, capabilities, config, copies, gate, guard, guardlog, risk
 from .config import (
     ConfigError,
     check_config,
@@ -878,6 +878,20 @@ def _parser() -> argparse.ArgumentParser:
                            description="Approve each step once: one command per argument, quoted, exactly "
                            "as the run will execute it. Replaces the run's last approval.")
     p.add_argument("steps", nargs="+", metavar="step", help="a command, quoted, e.g. 'git push -u origin feat'")
+    p = add("risk", "grade a diff low, medium or high, and say why", "Read the diff from the merge "
+            "base of --base to --head (the working tree and untracked files without --head) and grade "
+            "it from one table of path classes: hooks, guard rules, install, CI and release, secrets "
+            "and the pack schema are high; dependencies, code and any test code are medium; docs, "
+            "examples and test data are low. A diff gets its highest class. Changing a pack's [guard] "
+            "rules or adding a credential file makes it high; a large diff or one that removes or skips "
+            "tests is at least medium. CODEOWNERS, the risk workflow and Gatework read the same table. "
+            "Reads only.")
+    p.add_argument("paths", nargs="*", metavar="PATH",
+                   help="grade these paths instead of a diff, as a planned change would touch them")
+    p.add_argument("--base", metavar="REF", help="compare with this ref (default: origin/HEAD, else main)")
+    p.add_argument("--head", metavar="REF", help="the change's last commit (default: the working tree)")
+    p.add_argument("--json", action="store_true", help="print the verdict, or the table, as JSON")
+    p.add_argument("--table", action="store_true", help="print the table of path classes instead")
     add("tokens", "estimate the context cost of every skill, agent and command")
     add("plugin", "write the plugin manifests and plugins/brainrc/", hidden=True)
     p = add("capabilities", "print the capability matrix from harnesses.toml", hidden=True)
@@ -956,6 +970,8 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_doctor()
     if cmd == "guard" and args.action == "mode":
         return guard.cmd_mode(args.mode)
+    if cmd == "risk":
+        return risk.cmd_risk(args.paths, args.base, args.head, args.json, args.table)
     if cmd == "guard":
         return guardlog.cmd_stats(args.days, args.json)
     if cmd == "gate":

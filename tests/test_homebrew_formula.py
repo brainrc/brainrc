@@ -134,7 +134,7 @@ class HomebrewJobTest(unittest.TestCase):
 
     def test_skips_with_a_notice_without_the_token(self):
         self.assertIn("secrets.HOMEBREW_TAP_TOKEN", self.brew)
-        self.assertNotIn("DEPLOY_KEY", self.text)
+        self.assertNotIn("DEPLOY_KEY", self.brew)  # the tap takes a token; the deploy key is main's
         self.assertIn("::notice title=Homebrew tap not updated::", self.brew)
         self.assertNotRegex(self.brew, r"if: .*secrets\.")  # secrets can't gate `if:`; the step output does
         steps = self.brew.split("      - ")[2:]

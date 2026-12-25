@@ -1,7 +1,10 @@
-"""CODEOWNERS, PR template, and issue forms exist with the expected content (AC1, AC5 to AC7, AC11)."""
+"""CODEOWNERS, PR template, and issue forms exist with the expected content (AC1, AC5 to AC7, AC11).
+CODEOWNERS names the maintainer for the high-risk paths only (E35, #418)."""
 import re
 import unittest
 from pathlib import Path
+
+from brainrc import risk
 
 ROOT = Path(__file__).resolve().parent.parent
 ADVISORIES = "https://github.com/brainrc/brainrc/security/advisories/new"
@@ -19,10 +22,18 @@ class GithubTemplatesTest(unittest.TestCase):
                     *(f".github/ISSUE_TEMPLATE/{f}" for f in FORMS)):
             self.assertTrue((ROOT / rel).is_file(), rel)
 
-    def test_codeowners_owns_everything(self):
-        lines = [ln.strip() for ln in text(".github/CODEOWNERS").splitlines()]
-        rules = [ln for ln in lines if ln and not ln.startswith("#")]
-        self.assertEqual(rules, ["* @bxker"])
+    def test_codeowners_lists_exactly_the_high_risk_classes(self):
+        """#418: an owner line for each high pattern in brainrc risk's table, in order, and no other
+        line, so neither the file nor the table can change alone."""
+        lines = [ln.split() for ln in text(".github/CODEOWNERS").splitlines()
+                 if ln.strip() and not ln.lstrip().startswith("#")]
+        self.assertTrue(lines)
+        owners = lines[0][1:]
+        self.assertIn("@bxker", owners)
+        for ln in lines:
+            self.assertEqual(ln[1:], owners, f"every high path has the same maintainers: {ln}")
+        self.assertEqual([ln[0] for ln in lines], [risk.codeowners_pattern(p) for p in risk.high_patterns()])
+        self.assertNotIn("*", [ln[0] for ln in lines])
 
     def test_config_disables_blank_issues_and_links_private_channel(self):
         config = text(".github/ISSUE_TEMPLATE/config.yml")

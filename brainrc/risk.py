@@ -296,16 +296,38 @@ def is_doc(path: str) -> bool:
 # A URL with or without a scheme (`www.`, a leading `//`, or host.tld/path), and the commands people
 # paste from docs: fetching or piping into a shell, sudo, and package installs.
 DOC_URL = re.compile(r"://|\bwww\.|(?:^|[\s(<\[:'\"=])//\w|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S", re.I)
+# Commands in prose, as a class rather than a list of examples (case-sensitive, as shells are):
+# - a program that is only ever a command (fetchers, sudo, package managers, containers) followed by
+#   any argument that isn't an English word like "is", "or" or "to";
+# - a program that is also an English word (go, make, git, ...) followed by one of its subcommands;
+# - an interpreter or shell followed by an option or a script, or a script file of a shell;
+# - a path to run (./x), sourcing a file, a pipe into a shell, an option (-x, --flag), a `$ ` prompt
+#   or an environment assignment.
+_ONLY_COMMANDS = (r"curl|wget|iwr|irm|iex|sudo|doas|pip[\d.]*|pipx|uv|uvx|poetry|pdm|conda|mamba|micromamba|"
+                  r"pixi|npm|npx|pnpm|pnpx|yarn|corepack|bunx|brew|apt|apt-get|dpkg|dnf|yum|zypper|pacman|apk|"
+                  r"flatpak|nix-env|choco|winget|scoop|rustup|docker|podman|nerdctl|kubectl|terraform|cmake|"
+                  r"pwsh|powershell|deno|gh")
+_ENGLISH = (r"(?:is|are|was|were|be|or|and|nor|but|the|a|an|to|in|on|of|for|with|as|at|by|from|if|when|not|"
+            r"has|have|had|will|can|may|might|must|should|would|could|does|do|did|also|then|itself|it|its|"
+            r"that|this|which|who|you|your|users?|so|than|too|alone|only|first|here|there|now)\b")
+_SUBCOMMANDS = (r"go\s+(?:get|install|run|build|mod|generate)|make\s+(?:install|all|build|test|setup|deps)|"
+                r"git\s+(?:clone|pull|fetch|checkout|switch|apply|am|submodule|config|remote|reset|push|"
+                r"cherry-pick)|cargo\s+(?:install|run|add|build)|gem\s+install|bundle\s+(?:install|exec)|"
+                r"helm\s+(?:install|upgrade|repo)|snap\s+install|nix\s+(?:run|shell|profile|develop)|"
+                r"composer\s+(?:require|install|global)|dotnet\s+(?:tool|add|run)|claude\s+(?:mcp|plugin|config)|"
+                r"codex\s+(?:mcp|exec)|brainrc\s+(?:add|apply|init|update|uninstall|install|status|doctor|"
+                r"validate|check|gate|guard|risk|search|audit|migrate|scope|tokens)\b|just\s+[a-z][\w-]*\s*$|chmod\s+\+?\w|eval\s+[\"'$`(]|exec\s+[\"'$`(]")
 DOC_COMMAND = re.compile(
-    r"\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|iex|sudo)\b"
-    r"|\|\s*(?:sudo\s+)?(?:ba|z|da|k|fi)?sh\b|\b(?:ba|z)?sh\s+-c\b"
-    r"|\b(?:pip3?|pipx|uv|uvx|npx|npm|pnpm|yarn|bun|brew|go|cargo|gem|apt|apt-get|dnf|yum|choco|winget|scoop)"
-    r"\s+(?:tool\s+)?(?:install|add|run|exec|get|x)\b|\bbrainrc\s+(?:add|apply|init|update)\b"
-    r"|\b(?:uvx|npx|bunx|pnpx)\s+[\w@.-]|\bnpm\s+(?:i|ci)\b|\byarn\s+global\s+add\b"
-    r"|\b(?:ba|z|da|k)?sh\s+\S+\.sh\b|\bpython3?\s+(?:-m\s+\w|\S+\.py\b)", re.I)
-# Blockquote markers and one list marker (with its space): what CommonMark strips before it measures
-# a line's indent, so `>     cmd` and `-     cmd` are indented code too.
-_PREFIX = re.compile(r"^(?:[ ]{0,3}>[ ]?)*(?:[ ]{0,3}(?:[-*+]|\d+[.)])[ ])?")
+    rf"(?:^|[\s(\[:;|&]|\$\()(?:(?:{_ONLY_COMMANDS})\s+(?!{_ENGLISH})[-\w@./~$\"'=:+]|{_SUBCOMMANDS})"
+    r"|(?:^|[\s(\[:;|&])(?:(?:ba|z|da|k|fi|c|tc)?sh|python[\d.]*|py|node|ruby|perl|php|bun)\s+"
+    r"(?:-\w|\S+\.\w+\b|\S*/)"
+    r"|\S+\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|command)\b|\|\s*(?:sudo\s+)?\w*sh\b"
+    r"|(?:^|\s)\.{1,2}/\w|(?:^|\s)(?:source|\.)\s+(?:~|\.|\S+\.(?:sh|bash|zsh|env|rc|ps1)\b)"
+    r"|(?:^|\s)-{1,2}[a-z][\w-]*(?:=\S*)?(?=[\s,.;)]|$)|(?:^|\s)\$\s+\w|\b[A-Z][A-Z0-9_]+=\S"
+    r"|\bInvoke-(?:WebRequest|RestMethod|Expression)\b")
+# Any mix of blockquote markers and list markers (each with its space), in any order: what CommonMark
+# strips before it measures a line's indent, so `- >     cmd` and `1. -     cmd` are indented code too.
+_PREFIX = re.compile(r"^(?:[ ]{0,3}(?:>[ ]?|(?:[-*+]|\d{1,9}[.)])[ ]))*")
 
 
 def _indent(line: str) -> int:
@@ -327,7 +349,7 @@ def is_prose(line: str, inline_code: bool = False) -> bool:
     return not (re.search(r"<[A-Za-z/!?]", line) or DOC_URL.search(line) or DOC_COMMAND.search(line))
 
 
-_FENCE = re.compile(r"^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$")
+_FENCE = re.compile(_PREFIX.pattern + r"[ ]{0,3}(`{3,}|~{3,})(.*)$")
 
 
 def code_lines(text: str | None) -> set[int]:

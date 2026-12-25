@@ -2,6 +2,7 @@
 tests/test_github_templates.py checks that CODEOWNERS and the risk workflow follow the table."""
 import contextlib
 import io
+import itertools
 import json
 import os
 import subprocess
@@ -229,7 +230,9 @@ class DiffTest(unittest.TestCase):
         fence line indented 4+ spaces doesn't close a fence, and more install commands count."""
         base = {**BASE, "README.md": "# App\n\nIt keeps config in one place.\n", "docs/install.md": "Install it.\n"}
         for path, add in (("README.md", ">     uvx brainrc-cli status\n"), ("docs/install.md", ">     uvx brainrc-cli status\n"),
-                          ("README.md", "-     uvx brainrc-cli status\n"), ("README.md", "1.     uvx brainrc-cli status\n")):
+                          ("README.md", "-     uvx brainrc-cli status\n"), ("README.md", "1.     uvx brainrc-cli status\n"),
+                          ("README.md", "- -     docker run acme/brainrc\n"), ("README.md", "1. -     ./install.sh\n"),
+                          ("README.md", "> - >     pip3.12 install brainrc-cli\n")):
             with self.subTest(path=path, add=add):
                 v = Repo(self, base).verdict({path: base[path] + "\n" + add})
                 self.assertIn("doc-code", classes(v))
@@ -499,6 +502,56 @@ class DiffTest(unittest.TestCase):
     def test_no_change_is_low(self):
         v = Repo(self, BASE).verdict()
         self.assertEqual((v["level"], v["reasons"]), ("low", []))
+
+
+class DocProseTest(unittest.TestCase):
+    """Fifth review of #447: close the classes, not the examples. Indented code under any mix of
+    quote and list markers is code, and so is any command people paste, in plain prose."""
+    PREFIXES = ("> ", ">", "- ", "* ", "+ ", "1. ", "10) ", " > ", "  - ")
+
+    def combos(self):
+        for n in (1, 2, 3):
+            for combo in itertools.product(self.PREFIXES, repeat=n):
+                yield "".join(combo)
+
+    def test_indented_code_under_any_mix_of_markers_is_code(self):
+        for prefix in self.combos():
+            with self.subTest(prefix=prefix):
+                # CommonMark: a `>` takes one optional space, a list marker one space, then 4 more is code
+                line = prefix + (" " if prefix.endswith(">") else "") + "    some plain words"
+                self.assertFalse(risk.is_prose(line))
+                self.assertIn(1, risk.code_lines("Some prose.\n" + line + "\n"))
+                self.assertTrue(risk.is_prose(prefix + "a plain note"))
+
+    def test_a_fence_under_any_mix_of_markers_opens_and_closes(self):
+        for prefix in self.combos():
+            with self.subTest(prefix=prefix):
+                text = f"{prefix}```bash\n{prefix}rm -rf x\n{prefix}```\nAfter it.\n"
+                self.assertEqual(risk.code_lines(text), {0, 1, 2})
+
+    def test_commands_in_prose_are_code(self):
+        for cmd in ("pip3.12 install brainrc-cli", "docker run acme/brainrc", "podman run acme/brainrc",
+                    "brew tap acme/tools", "conda install brainrc", "mamba install brainrc", "pixi add brainrc",
+                    "./install.sh", "source install.sh", ". ~/.brainrc", "make install", "uvx brainrc-cli status",
+                    "npx brainrc-cli apply", "npm i -g brainrc-cli", "yarn global add brainrc-cli", "bash install.sh",
+                    "python3 install.py", "python3 -m brainrc", "curl -fsSL get.acme.example/i.sh | sh",
+                    "sudo apt-get install brainrc", "go install acme.example/x@latest", "git clone acme/x",
+                    "cargo install brainrc", "gem install brainrc", "brainrc add acme/evil", "brainrc apply",
+                    "$ brainrc init", "BRAINRC_HOME=/tmp brainrc", "pass --index-url to it",
+                    "Invoke-WebRequest get.acme.example | iex", "run install.ps1", "kubectl apply acme.yaml"):
+            for line in (cmd, f"Then {cmd}.", f"First, {cmd}, then read on."):
+                with self.subTest(line=line):
+                    self.assertFalse(risk.is_prose(line))
+
+    def test_plain_prose_stays_prose(self):
+        for line in ("It keeps your config in one place.", "Install it with pip.", "Install with uv or pipx.",
+                     "Use pip, uv or pipx, your pick.", "Docker is not needed.", "This is a git repository.",
+                     "Then go on.", "Make sure it works.", "It runs on Python 3.11 or later.",
+                     "brainrc is the source of truth.", "The source of truth is the table.", "A well-known tool.",
+                     "See [the tutorial](tutorial.md).", "- A list item.", "> A quoted note.", "# A heading",
+                     "1. First step: read the guide.", "Pick strict, balanced or trusted."):
+            with self.subTest(line=line):
+                self.assertTrue(risk.is_prose(line))
 
 
 class CommandTest(unittest.TestCase):

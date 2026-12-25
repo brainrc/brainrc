@@ -1,13 +1,16 @@
 """The shared guard rule tests (E11, #116): every harness's guard must decide the acme example's
 [[guard.deny]] for `acme-deploy prod` as Claude Code's does. A test class mixes in
 SharedGuardRuleCases and defines verdict(command, cwd): "deny" for a refusal, "ask" for a prompt or
-for a call blocked only because the harness can't ask, None for no objection."""
+for a call blocked only because the harness can't ask, None for no objection. A harness whose guard
+sees MCP calls also defines mcp_verdict(tool, tool_input, cwd), with the tool named as Claude Code
+names it (mcp__<server>__<tool>)."""
+import json
 import os
 import sys
 import tempfile
 from pathlib import Path
 
-from guard_samples import BUILTIN
+from guard_samples import BUILTIN, MCP, SECRETS
 from support import rmtree
 
 REPO = Path(__file__).resolve().parent.parent
@@ -78,6 +81,11 @@ class SharedGuardRuleCases:
     def verdict(self, command: str, cwd: Path) -> str | None:
         raise NotImplementedError
 
+    def secrets_verdict(self, command: str, cwd: Path) -> str | None:
+        return self.verdict(command, cwd)  # a harness runs both guards on a shell call
+
+    mcp_verdict = None  # a harness whose guard sees no MCP calls leaves it unset
+
     def test_shared_denies_inside_an_acme_repo_however_it_is_wrapped(self):
         for command in DENIED:
             with self.subTest(command=command):
@@ -97,6 +105,33 @@ class SharedGuardRuleCases:
             for command in near:
                 with self.subTest(rule=rule_id, near_miss=command):
                     self.assertIsNone(self.verdict(command, self.personal_repo))
+
+    def test_shared_guard_secrets_bash_checks_decide_their_samples(self):
+        # #465: guard_secrets' gate-file, guard-config, git-runs-write and secret-file checks
+        for rule, (decision, risky, near) in SECRETS.items():
+            for command in risky:
+                with self.subTest(rule=rule, command=command):
+                    self.assertEqual(self.secrets_verdict(command.format(home=self.home), self.personal_repo), decision)
+            for command in near:
+                with self.subTest(rule=rule, near_miss=command):
+                    self.assertIsNone(self.secrets_verdict(command.format(home=self.home), self.personal_repo))
+
+    def test_shared_the_mcp_decisions_decide_their_samples(self):
+        # #465: write words, pinned annotations, hard words, people and SQL in the arguments
+        if self.mcp_verdict is None:
+            self.skipTest("this harness's guard sees no MCP calls")  # Cursor, Antigravity, Copilot
+        pins = self.home / "mcp-pins.json"
+        for check, (risky, near) in MCP.items():
+            for expected, calls in (("ask", risky), (None, near)):
+                for tool, args, hints in calls:
+                    _, server, name = tool.split("__")
+                    if hints:
+                        pins.write_text(json.dumps({"servers": {server: {"annotations": {name: hints}}}}))
+                    try:
+                        with self.subTest(check=check, tool=tool, expected=expected):
+                            self.assertEqual(self.mcp_verdict(tool, args, self.personal_repo), expected)
+                    finally:
+                        pins.unlink(missing_ok=True)
 
     def test_shared_the_acme_rules_decide_their_samples(self):
         # #425: a pack rule's samples, from pack.toml, decided as validate reads them

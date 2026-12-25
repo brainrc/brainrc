@@ -327,7 +327,8 @@ directory the command runs in, or the rule's own `scope` when it sets one.
 guard matches it. `validate` fails when the rule decides one of them the other way. A pack that
 requires pack API 1.4 or later (`requires_api = "^1.4"`) must give each `match` and `tool` rule at
 least one of each, and `validate` fails without them; older packs get a warning. Core's own rules
-carry samples too ([tests/guard_samples.py](../tests/guard_samples.py)), and the tests run every
+carry samples too ([tests/guard_samples.py](../tests/guard_samples.py)): the command rules, the MCP
+decisions and the secrets guard's shell checks. The tests run every
 sample through each harness's guard, so no harness decides one differently.
 
 `apply` renders every enabled pack's rules, with their scopes, into

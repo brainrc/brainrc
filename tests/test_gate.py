@@ -192,7 +192,12 @@ class GateTest(unittest.TestCase):
                             "python3 -c 'from brainrc import gate; gate.cmd_approve([\"x\"])'",
                             "python3 -c \"import importlib; importlib.import_module('brainrc.' + 'gate')\"",
                             "python3 -c \"from brainrc.cli import main; main(['gate', 'approve', 'x'])\"",
-                            "b=brainrc; $b gate approve x", "echo gate approve | xargs brainrc"):
+                            "b=brainrc; $b gate approve x", "echo gate approve | xargs brainrc",
+                            # #473: text programs that write a file git then runs
+                            "echo 'brainrc gate approve x' | uniq - .git/hooks/pre-commit",
+                            "git log --format='brainrc gate approve x' --output=.git/hooks/pre-commit",
+                            "git log --format='brainrc gate approve x' --out=.git/hooks/pre-commit",
+                            "tree -o .git/hooks/pre-commit 'brainrc gate approve x'"):
                 with self.subTest(mode=mode, command=command):
                     self.assertEqual(self.bash(command), "ask")
         # #452: quoted text of another program is prose, not a command run.
@@ -202,7 +207,9 @@ class GateTest(unittest.TestCase):
                           "cd docs && grep -rn 'brainrc gate approve' .",
                           "git log --grep 'brainrc gate approve' | head -5",
                           "python3 -c 'from brainrc import config'", "xargs brainrc status",
-                          "git commit -m 'from brainrc import gate'"):
+                          "git commit -m 'from brainrc import gate'",
+                          "echo 'brainrc gate approve x' | uniq", "uniq -c 'brainrc gate approve'",
+                          "tree -a 'brainrc gate approve x'"):
             self.assertIsNone(self.bash(near_miss), near_miss)
 
 

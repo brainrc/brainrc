@@ -15,7 +15,6 @@ import hmac
 import json
 import os
 import shlex
-import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -66,6 +65,7 @@ class Approval:
         """Record steps as used; False when that can't be written, so nothing runs unrecorded."""
         used = sorted(self.used | set(indexes))
         try:
+            import tempfile  # only when a step is used: importing it costs ms on every call (#430)
             fd, tmp = tempfile.mkstemp(dir=self.home, prefix=".gate-used.")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump({"sig": self.sig, "used": used}, f)

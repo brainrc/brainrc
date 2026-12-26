@@ -12,6 +12,17 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.72 (2026-12-26)
+
+- Each `docs/enforcement.md` row ends with the hash of its rule, so a reworded rule fails
+  `test_enforcement` until its row is checked again; `--hashes` prints them (#459).
+- The `check` action (`brainrc/brainrc/.github/actions/check@<tag>`) runs `brainrc check` on a pull
+  request and posts what drifted and the pack permissions the PR adds or removes as one comment it
+  keeps current; a PR that adds the first lock lists everything it grants, and a clean PR gets none
+  (#326).
+- A draft proposal, `docs/lockfile-standard.md`: `brainrc.lock` and the permission manifest as an
+  open standard for any tool that installs agent configuration (#334).
+
 ## 0.8.71 (2026-12-26)
 
 - validate: a Domains row's `skills` counts only when it is a list, so an int, bool or string no longer crashes the lint or is read letter by letter (#462).

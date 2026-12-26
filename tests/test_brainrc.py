@@ -639,6 +639,16 @@ class PackSyncTest(TempRepoCase):
         self.assertIn("skill `spec-agent` is defined in both gatework and acme", out)
         self.assertEqual(home_files(self.home), [])
 
+    def test_a_name_that_differs_only_in_case_writes_nothing(self):
+        # #211: apply refuses the pair before it links either
+        clash = self.pack / "skills/Spec-Agent"
+        clash.mkdir()
+        (clash / "SKILL.md").write_text("---\nname: Spec-Agent\ndescription: Clash.\n---\n")
+        code, out = quiet(brainrc.cmd_sync, True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("skill `spec-agent` (gatework) and `Spec-Agent` (acme) differ only in case", out)
+        self.assertEqual(home_files(self.home), [])
+
     def test_names_that_differ_only_in_case_collide(self):
         # #211: on macOS and Windows these two agents would overwrite each other's links
         from brainrc.sources import Source, collisions

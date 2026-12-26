@@ -142,6 +142,35 @@ class LintTest(unittest.TestCase):
             + new_agent.replace(method, "1. Read the diff.\n\n")
         self.assertEqual(lints.unused_tools(text), ["Edit", "MultiEdit"])  # its Must not line is a ban
 
+    def test_a_ban_anywhere_in_a_sentence_bans_the_rest(self):
+        # review of #493: a ban after the sentence's first word, or behind markup, still bans
+        for line in ("You must never edit files or run commands.", "You never fix or run anything.",
+                     "**Never** edit files or use Bash.", "> Never edit files or use Bash.",
+                     "> - _Don't_ edit files; never use Bash.", "Read the diff, and do not run or edit anything.",
+                     "Read the diff.\n\n## Must not\n\n### Files\nEdit files or use Bash."):
+            with self.subTest(line=line):
+                text = AGENT.format(tools="Read, Edit, Bash").replace("Read the diff and report what you find.", line)
+                self.assertEqual(lints.unused_tools(text), ["Edit", "Bash"])
+        text = AGENT.format(tools="Read, Edit, Bash").replace(
+            "Read the diff and report what you find.", "Run the tests, then fix what fails; never push.")
+        self.assertEqual(lints.unused_tools(text), [])
+
+    def test_only_a_shell_code_block_counts(self):
+        # review of #493: "run 42 failed" in a text block runs nothing, update(cfg) in Python edits nothing
+        for block in ("```text\nrun 42 failed\n```", "```python\nupdate(cfg)\n```", "```\nrun the tests\n```"):
+            with self.subTest(block=block):
+                text = AGENT.format(tools="Read, Edit, Bash").replace("report what you find.", "report.\n\n" + block)
+                self.assertEqual(lints.unused_tools(text), ["Edit", "Bash"])
+        text = AGENT.format(tools="Read, Bash").replace("report what you find.", "report.\n\n```console\n$ make\n```")
+        self.assertEqual(lints.unused_tools(text), [])
+
+    def test_a_contraction_before_a_verb_acts(self):
+        # review of #493: "you'll" split into "you" and "ll", so "you'll run" didn't count
+        for line in ("We'll run the tests.", "You\u2019ll run the tests.", "Then we run the tests."):
+            with self.subTest(line=line):
+                text = AGENT.format(tools="Read, Bash").replace("Read the diff and report what you find.", line)
+                self.assertEqual(lints.unused_tools(text), [])
+
     def test_a_verb_that_acts_or_a_command_in_a_code_block_is_a_use(self):
         for tools, line in (("Read, Edit, Bash", "Run the tests, then fix what fails."),
                             ("Read, Edit", "Read the diff and update the docs."),

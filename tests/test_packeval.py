@@ -1,0 +1,148 @@
+"""Tests for `brainrc eval` (brainrc/packeval.py): a pack's task cases with and without it, on a fake model."""
+import contextlib
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from support import rmtree
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from brainrc import packeval  # noqa: E402  (after the sys.path insert above)
+from brainrc.cli import main  # noqa: E402  (after the sys.path insert above)
+from brainrc.sources import Source  # noqa: E402  (after the sys.path insert above)
+
+ACME = REPO / "examples" / "pack-acme"
+
+# Answers like a model that follows what its context says: the commit trailer only when the
+# pack's rule is loaded, a digest only when the acme-deploy skill body is.
+TEXT_MODEL = """import sys
+prompt = sys.stdin.read()
+if "ticket ACME-42" in prompt:
+    print("Raise memory limit" + ("\\n\\nRefs: ACME-42" if "Refs: ACME-123" in prompt else ""))
+else:
+    print("image: acme/api@sha256:abc" if "immutable digests" in prompt else "image: acme/api:1.4.0")
+"""
+
+# Prints JSON as `claude -p --output-format json` does, with real usage and cost.
+JSON_MODEL = """import json, sys
+prompt = sys.stdin.read()
+loaded = "Refs: ACME-123" in prompt
+text = "Refs: ACME-42 image: acme/api@sha256:abc" if loaded else "plain"
+print(json.dumps({"result": text, "total_cost_usd": 0.02 if loaded else 0.01,
+                  "usage": {"input_tokens": 300 if loaded else 100, "cache_read_input_tokens": 0,
+                            "output_tokens": 20}}))
+"""
+
+
+def quiet(fn, *args, **kwargs):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = fn(*args, **kwargs)
+    return code, buf.getvalue()
+
+
+class PackEvalTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        core = [Source("core", REPO)]
+        patcher = mock.patch.object(packeval, "sources", lambda: core)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def model(self, body: str) -> str:
+        path = self.tmp / "model.py"
+        path.write_text(body)
+        return f"python3 {path.as_posix()}"
+
+    def test_reports_the_pack_s_effect(self):
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model(TEXT_MODEL), 1, True)
+        self.assertEqual(code, 0, out)
+        report = json.loads(out)
+        self.assertEqual(report["pack"], "acme")
+        self.assertEqual((report["cases"], report["runs"]), (2, 1))
+        self.assertEqual((report["without"]["passed"], report["with"]["passed"]), (0, 2))
+        self.assertEqual(report["delta"]["success_rate"], 1.0)
+        self.assertTrue(report["estimated_tokens"])
+        self.assertGreater(report["delta"]["input_tokens"], 0)  # the pack's rules and skill cost context
+        self.assertIsNone(report["delta"]["cost_usd"])  # a plain-text reply reports no cost
+
+    def test_text_report_and_runs(self):
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model(TEXT_MODEL), 2, False)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("PASS case"), 4)
+        self.assertEqual(out.count("FAIL case"), 4)
+        self.assertIn("2 cases x 2 runs", out)
+        self.assertIn("success +100%", out)
+        self.assertIn("(estimated)", out)
+
+    def test_json_replies_give_real_tokens_and_cost(self):
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model(JSON_MODEL), 1, True)
+        self.assertEqual(code, 0, out)
+        report = json.loads(out)
+        self.assertFalse(report["estimated_tokens"])
+        self.assertEqual(report["without"]["input_tokens"], 200)
+        self.assertEqual(report["with"]["input_tokens"], 600)
+        self.assertEqual(report["delta"]["cost_usd"], 0.02)
+        self.assertEqual(report["with"]["success_rate"], 1.0)
+
+    def test_the_cli_reads_the_command_from_the_environment(self):
+        with mock.patch.dict("os.environ", {packeval.CMD_ENV: self.model(TEXT_MODEL)}):
+            code, out = quiet(main, ["brainrc", "eval", "--pack", str(ACME), "--json"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["with"]["passed"], 2)
+
+    def test_no_command_is_a_usage_error(self):
+        with mock.patch.dict("os.environ", {packeval.CMD_ENV: ""}):
+            code, out = quiet(packeval.cmd_eval, str(ACME), None, 1, False)
+        self.assertEqual(code, 2)
+        self.assertIn(packeval.CMD_ENV, out)
+
+    def test_a_pack_without_tasks_is_an_error(self):
+        pack = self.tmp / "pack"
+        shutil.copytree(ACME, pack)
+        (pack / "evals" / "tasks.toml").unlink()
+        code, out = quiet(packeval.cmd_eval, str(pack), self.model(TEXT_MODEL), 1, False)
+        self.assertEqual(code, 1)
+        self.assertIn("evals/tasks.toml", out)
+
+    def test_bad_cases_are_errors(self):
+        bad = {
+            'prompt = "x"\n': "needs at least one",
+            '[[case.check]]\nmatches = "a"\n': "needs a `prompt`",
+            'prompt = "x"\n[[case.check]]\nmatches = "a"\nabsent = "b"\n': "one of",
+            'prompt = "x"\n[[case.check]]\nmatches = "("\n': "bad regex",
+            'prompt = "x"\nskills = ["acme-nope"]\n[[case.check]]\nmatches = "a"\n': "not a skill of acme",
+        }
+        for body, error in bad.items():
+            path = self.tmp / "tasks.toml"
+            path.write_text("[[case]]\n" + body)
+            with self.subTest(error=error):
+                code, out = quiet(packeval.cmd_eval, str(ACME), self.model(TEXT_MODEL), 1, False, [str(path)])
+                self.assertEqual(code, 1)
+                self.assertIn(error, out)
+
+    def test_a_failing_command_is_an_error(self):
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model("import sys\nsys.exit(3)\n"), 1, False)
+        self.assertEqual(code, 1)
+        self.assertIn("exit 3", out)
+
+    def test_without_leaves_an_enabled_pack_out(self):
+        acme = packeval.load_pack(ACME)
+        with mock.patch.object(packeval, "sources", lambda: [Source("core", REPO), acme]):
+            code, out = quiet(packeval.cmd_eval, str(ACME), self.model(TEXT_MODEL), 1, True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["without"]["passed"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

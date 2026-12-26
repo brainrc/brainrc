@@ -1,8 +1,9 @@
 # Evals
 
 `validate` checks that files are well formed. Evals check behaviour: whether a Gatework run
-ended correctly, and whether skill descriptions make a model pick the right skills. Both live in
-`scripts/evals.py` (stdlib only) and are opt-in, because a real eval needs a model run first.
+ended correctly, whether skill descriptions make a model pick the right skills, and what a pack
+changes. The first two live in `scripts/evals.py`, the third is `brainrc eval`; all are stdlib only
+and opt-in, because a real eval needs a model run first.
 
 ## Grade a Gatework run
 
@@ -74,13 +75,53 @@ The prompt lists every installed skill's name and description, core and enabled 
 for one JSON answer for all requests. This is a proxy: it tests the descriptions, not your tool's
 own triggering, which a script can't observe. One `--cmd` run is one model call of about 2k tokens.
 
+## Measure a pack
+
+`brainrc eval` shows what a pack is worth before you adopt it. It runs each case in the pack's
+`evals/tasks.toml` on your model command twice: once with the context a session loads now (core's
+and your enabled packs' rules and skill index, the pack under test left out), once with the pack
+added. A case passes when every check holds on the reply:
+
+```toml
+[[case]]
+id = "prod-digest"
+prompt = "Set the Acme API image in deploy/prod.yaml to version 1.4.0. Reply with the YAML line only."
+skills = ["acme-deploy"]      # these skills' bodies join the with-pack context, as if triggered
+[[case.check]]
+matches = '@sha256:'          # a regex the reply must match
+[[case.check]]
+absent = ':1\.4\.0\s*$'      # a regex it must not
+```
+
+```bash
+brainrc eval --pack examples/pack-acme --cmd "claude -p --output-format json"
+brainrc eval --pack examples/pack-acme --runs 5 --json      # the model command from $BRAINRC_EVAL_CMD
+```
+
+The report gives each side's pass count and success rate, input and output tokens and cost, and
+the deltas. A command that prints JSON with `result`, `usage` and `total_cost_usd` (as
+`claude -p --output-format json` does) gives real tokens and cost; any other reply is read as plain
+text, its tokens are estimated (`estimated_tokens` is true) and cost is `null`. `--json` prints, for example:
+
+```json
+{"pack": "acme", "cases": 2, "runs": 1, "estimated_tokens": false,
+ "without": {"passed": 0, "total": 2, "success_rate": 0.0, "input_tokens": 2744, "output_tokens": 40, "cost_usd": 0.01},
+ "with":    {"passed": 2, "total": 2, "success_rate": 1.0, "input_tokens": 4144, "output_tokens": 40, "cost_usd": 0.02},
+ "delta":   {"success_rate": 1.0, "input_tokens": 1400, "output_tokens": 0, "cost_usd": 0.01}}
+```
+
+Each case is two model calls per run; `--runs` evens out a model's variance. Selection is
+`triggers`' job, so a task case names the skills it needs with `skills` rather than hoping the
+model asks for them.
+
 ## Add evals from a pack
 
-A pack ships two kinds of eval, both checked offline:
+A pack ships up to three kinds of eval; the first two are checked offline:
 
 ```
 <pack>/evals/triggers.toml     requests that should (expect) or shouldn't (forbid) load its skills
 <pack>/evals/cases/*.toml      graded cases for Gatework runs on the pack's own tickets
+<pack>/evals/tasks.toml        task cases `brainrc eval` runs with and without the pack (optional)
 ```
 
 Give each domain skill a request that should load it and a near miss that shouldn't. `--pack`
@@ -118,5 +159,5 @@ python3 scripts/evals.py check <packs>/pack-builder/evals/runs/pack-builder-001 
   <packs>/pack-builder/evals/cases/pack-builder-001.toml
 ```
 
-The unit tests in `tests/test_evals.py` run in CI without a model: they grade fake run folders
-and score a fake model's answers.
+The unit tests in `tests/test_evals.py` and `tests/test_packeval.py` run in CI without a model:
+they grade fake run folders and score a fake model's answers.

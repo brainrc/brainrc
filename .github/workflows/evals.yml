@@ -1,0 +1,113 @@
+name: evals
+
+# Core evals in CI (#249, docs/evals.md#core-evals-in-ci): when a PR changes core's rules, skills
+# or agents, run evals/tasks.toml on a real model and fail if a case in evals/ci-baseline.json
+# regresses. It spends money, so it runs only once the owner sets all of these, and skips with a
+# notice otherwise:
+#   variable BRAINRC_EVAL_MODEL               the model id; no default         (repo variable)
+#   variable BRAINRC_EVAL_MAX_USD             the most one run may spend; no default (repo variable)
+#   variable BRAINRC_EVAL_USD_PER_MTOK        "<input>,<output>" dollars per million tokens (repo variable)
+#   secret   BRAINRC_EVAL_ANTHROPIC_API_KEY   the API key, a secret of environment `evals` only
+# A pull_request run uses the PR's own copy of this file and of the code it runs, so the key lives
+# in environment `evals`, whose required reviewer approves each run after reading the PR: without
+# that, any PR from a branch of this repo could change the code and send the key elsewhere. PRs
+# from forks and draft PRs never reach that job, and the settings job never waits for approval.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "skills/**"
+      - "agents/**"
+      - "rules/**"
+      - "evals/tasks.toml"
+      - "evals/ci-baseline.json"
+      - "scripts/evals.py"
+      - ".github/scripts/eval_model.py"
+      - "brainrc/packeval.py"
+      - ".github/workflows/evals.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  settings:
+    name: core evals settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.settings.outputs.run }}
+    steps:
+      - name: Check the eval settings
+        id: settings
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          MODEL: ${{ vars.BRAINRC_EVAL_MODEL }}
+          MAX_USD: ${{ vars.BRAINRC_EVAL_MAX_USD }}
+          PRICES: ${{ vars.BRAINRC_EVAL_USD_PER_MTOK }}
+        run: |
+          if [ "$SAME_REPO" != true ]; then
+            echo "::notice title=Core evals skipped::PRs from forks don't run them. Nothing was spent."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$DRAFT" = true ]; then
+            echo "::notice title=Core evals skipped::Draft PRs don't run them; they run once it is marked ready for review. Nothing was spent."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          missing=""
+          [ -n "$MODEL" ] || missing="$missing variable BRAINRC_EVAL_MODEL,"
+          [ -n "$MAX_USD" ] || missing="$missing variable BRAINRC_EVAL_MAX_USD,"
+          [ -n "$PRICES" ] || missing="$missing variable BRAINRC_EVAL_USD_PER_MTOK,"
+          if [ -n "$missing" ]; then
+            echo "::notice title=Core evals skipped::Not set:${missing%,}. Nothing was spent; see docs/evals.md#core-evals-in-ci."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  core-evals:
+    name: core evals
+    needs: settings
+    if: needs.settings.outputs.run == 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: evals # its required reviewer approves each run; only it holds the API key
+    steps:
+      - name: Check the API key
+        id: key
+        env:
+          HAS_KEY: ${{ secrets.BRAINRC_EVAL_ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" = true ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Core evals skipped::Environment evals has no secret BRAINRC_EVAL_ANTHROPIC_API_KEY. Nothing was spent."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.key.outputs.run == 'true'
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Run core evals
+        if: steps.key.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.BRAINRC_EVAL_ANTHROPIC_API_KEY }}
+          BRAINRC_EVAL_MODEL: ${{ vars.BRAINRC_EVAL_MODEL }}
+          BRAINRC_EVAL_USD_PER_MTOK: ${{ vars.BRAINRC_EVAL_USD_PER_MTOK }}
+          MAX_USD: ${{ vars.BRAINRC_EVAL_MAX_USD }}
+        # No --cmd: the default is .github/scripts/eval_model.py by absolute path, since every call
+        # runs in an empty temp folder. -I keeps scripts/ off the import path (and the model command
+        # runs with -I too), so a file there named like a standard module can't run with the key.
+        run: >-
+          python3 -I scripts/evals.py ci --max-usd "$MAX_USD" --usd-per-mtok "$BRAINRC_EVAL_USD_PER_MTOK"
+          --summary "$GITHUB_STEP_SUMMARY"

@@ -57,6 +57,18 @@ class RenderTest(unittest.TestCase):
             with self.subTest(sha=sha, version=version), self.assertRaises(ValueError):
                 car.render(sha, version)
 
+    def test_a_rerun_of_an_older_release_leaves_a_newer_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            self.assertFalse(car.holds_newer(folder, "1.2.3"))  # nothing there yet
+            (folder / "action.yml").write_text(car.render(SHA, "1.10.0")["action.yml"], encoding="utf-8")
+            self.assertTrue(car.holds_newer(folder, "1.9.9"))
+            self.assertFalse(car.holds_newer(folder, "1.10.0"))
+            self.assertFalse(car.holds_newer(folder, "2.0.0"))
+            script = [sys.executable, str(REPO / "scripts/check_action_repo.py"), "--holds-newer", d, "--version"]
+            self.assertEqual(subprocess.run(script + ["1.9.9"]).returncode, 0)
+            self.assertEqual(subprocess.run(script + ["1.10.1"]).returncode, 1)
+
     def test_the_template_matches_the_core_actions_inputs(self):
         self.assertEqual(car.drift(), [])
 
@@ -92,8 +104,16 @@ class WorkflowTest(unittest.TestCase):
 
     def test_every_step_is_safe_to_rerun(self):
         for guard in ("git diff --cached --quiet", "git ls-remote --exit-code --tags origin",
-                      'gh api "repos/${TARGET}/releases/tags/v${VERSION}"'):
+                      'gh api "repos/${TARGET}/releases/tags/v${VERSION}"',
+                      '--holds-newer "$RUNNER_TEMP/action" --version "$VERSION"'):
             self.assertIn(guard, self.job)
+        # the newer-version check runs before the job changes into the clone, where scripts/ isn't
+        self.assertLess(self.job.index("--holds-newer"), self.job.index('cd "$RUNNER_TEMP/action"'))
+
+    def test_the_messages_say_where_the_secret_goes_and_what_to_do(self):
+        self.assertIn("in environment release (not as a repository secret", self.job)
+        self.assertIn("create it with a first commit on main", self.job)
+        self.assertIn("CHECK_ACTION_TOKEN expires", self.job)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,9 @@ pushes the result.
 
 Usage: python3 scripts/check_action_repo.py --sha COMMIT --version X.Y.Z --out DIR
        python3 scripts/check_action_repo.py --check   # exit 1 when the template's inputs drift
+       python3 scripts/check_action_repo.py --holds-newer DIR --version X.Y.Z
+           # exit 0 when DIR's action.yml already pins a later brainrc than X.Y.Z, so a re-run of
+           # an older release doesn't put its action.yml over a newer one; 1 otherwise
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ CORE = REPO / ".github" / "actions" / "check" / "action.yml"
 FILES = ("action.yml", "README.md")
 SHA = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"\d+\.\d+\.\d+")
+PINNED = re.compile(r"^\s+uses: brainrc/brainrc/\.github/actions/check@[0-9a-f]{40} # v(\d+)\.(\d+)\.(\d+)\s*$", re.M)
 
 
 def render(sha: str, version: str) -> dict[str, str]:
@@ -53,13 +57,31 @@ def drift() -> list[str]:
     return problems
 
 
+def pinned(text: str) -> tuple[int, int, int] | None:
+    """The brainrc version an action.yml written by render() pins, or None."""
+    m = PINNED.search(text)
+    return (int(m[1]), int(m[2]), int(m[3])) if m else None
+
+
+def holds_newer(folder: Path, version: str) -> bool:
+    """True when folder's action.yml pins a later brainrc than version."""
+    path = folder / "action.yml"
+    was = pinned(path.read_text(encoding="utf-8")) if path.is_file() else None
+    return was is not None and was > tuple(int(n) for n in version.split("."))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--sha")
     ap.add_argument("--version")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--check", action="store_true", help="compare the template's inputs with the core action's")
+    ap.add_argument("--holds-newer", type=Path, metavar="DIR", help="exit 0 when DIR pins a later brainrc than --version")
     args = ap.parse_args(argv)
+    if args.holds_newer:
+        if not (args.version and VERSION.fullmatch(args.version)):
+            ap.error("--holds-newer needs --version X.Y.Z")
+        return 0 if holds_newer(args.holds_newer, args.version) else 1
     if args.check:
         problems = drift()
         for p in problems:

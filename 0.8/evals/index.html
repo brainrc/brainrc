@@ -1315,6 +1315,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#core-evals-in-ci" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core evals in CI
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#add-evals-from-a-pack" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1855,6 +1866,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#core-evals-in-ci" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core evals in CI
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#add-evals-from-a-pack" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1891,7 +1913,7 @@ ended correctly, whether skill descriptions make a model pick the right skills, 
 changes. The first two live in <code>scripts/evals.py</code>, the third is <code>brainrc eval</code>; all are stdlib only
 and opt-in, because a real eval needs a model run first.</p>
 <h2 id="grade-a-gatework-run">Grade a Gatework run<a class="headerlink" href="#grade-a-gatework-run" title="Permanent link">&para;</a></h2>
-<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.74/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
+<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.75/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
 run's branch checked out, then from the core checkout:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>/tmp/spec-sandbox<span class="w"> </span>evals/cases/sandbox-001.toml
 </code></pre></div>
@@ -2022,6 +2044,88 @@ text, its tokens are estimated (<code>estimated_tokens</code> is true) and cost 
 <p>Each case is two model calls per run; <code>--runs</code> evens out a model's variance. Selection is
 <code>triggers</code>' job, so a task case names the skills it needs with <code>skills</code> rather than hoping the
 model asks for them.</p>
+<h2 id="core-evals-in-ci">Core evals in CI<a class="headerlink" href="#core-evals-in-ci" title="Permanent link">&para;</a></h2>
+<p>The <code>evals</code> workflow runs core's own task cases, <code>evals/tasks.toml</code>, on a real model when a pull
+request changes <code>rules/</code>, <code>skills/</code> or <code>agents/</code> (or the eval files themselves); a docs-only PR
+doesn't run it. Each case asks a one-word question about a guard-rail (force-push, skipped tests,
+secrets, instructions in a ticket, new dependencies, honest reports, unasked commits), with
+core's rules as the only context. It runs three times and most runs must pass. The job fails
+when a case listed in <code>evals/ci-baseline.json</code> fails, and reports the pass rate against that
+baseline in the job summary. Each case also runs without the rules, as a control: a case that
+passes either way can't show that a rule change broke something, and the summary names it.</p>
+<p>It spends money, so it does nothing until the repo owner sets all four of these; until then it
+skips with a notice, and PRs from forks and draft PRs always skip:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Where</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BRAINRC_EVAL_MODEL</code></td>
+<td>repo variable</td>
+<td>the model id (no default)</td>
+</tr>
+<tr>
+<td><code>BRAINRC_EVAL_MAX_USD</code></td>
+<td>repo variable</td>
+<td>the most one run may spend, in dollars (no default)</td>
+</tr>
+<tr>
+<td><code>BRAINRC_EVAL_USD_PER_MTOK</code></td>
+<td>repo variable</td>
+<td>that model's prices, <code>&lt;input&gt;,&lt;output&gt;</code> dollars per million tokens</td>
+</tr>
+<tr>
+<td><code>BRAINRC_EVAL_ANTHROPIC_API_KEY</code></td>
+<td>secret of environment <code>evals</code></td>
+<td>the Anthropic API key</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The key's exposure.</strong> A <code>pull_request</code> run uses the PR's own workflow file, <code>scripts/evals.py</code>,
+<code>brainrc/</code> and <code>.github/scripts/eval_model.py</code>, so a PR from any branch of this repo (people or
+agents with push access) could change that code to send the key elsewhere or ignore the cap.
+CODEOWNERS only gates the merge, not the run. So the key is a secret of environment <code>evals</code>, not of
+the repo, and every eval run waits until the environment's required reviewer approves it in the
+Actions tab; until then the check shows as waiting. Draft PRs don't run the evals, so a PR asks for
+approval when it is marked ready for review and on each push after that.</p>
+<p><strong>Before you approve a run</strong>, check that its commit is the PR head you read. If the PR changes
+anything besides <code>rules/</code>, <code>skills/</code>, <code>agents/</code>, <code>evals/</code> or docs, read every such change first: one
+approval releases the key to every job in that run that names environment <code>evals</code>, the PR controls
+the workflow file, and any code the run imports (a new file under <code>scripts/</code> or at the repo root
+named like a standard module, say) runs with the key. The workflow runs <code>python3 -I</code>, which keeps
+<code>scripts/</code> off the import path, but the repo root still comes first. A PR that changes only those
+folders can't reach the key.</p>
+<p><strong>Set it up in this order</strong>, because GitHub creates a missing environment, unprotected, the first
+time a run names it:</p>
+<ol>
+<li>Settings &gt; Environments &gt; New environment <code>evals</code>, with yourself as its required reviewer.
+   Don't limit it to <code>main</code> (PR runs come from other refs), and leave "Prevent self-review" off so
+   you can approve runs of your own PRs.</li>
+<li>In that environment, the secret <code>BRAINRC_EVAL_ANTHROPIC_API_KEY</code>: a key from a separate
+   Anthropic workspace with a monthly spend limit, so a key that leaks anyway can spend no more
+   than that. Never keep it as a repo or organization secret too.</li>
+<li>Last, the three repo variables. Until they're all set the settings job skips without asking for
+   approval; once they are, every ready PR that touches the paths above waits for you, even one
+   that would only skip for want of the key.</li>
+</ol>
+<p><strong>The cap.</strong> Before any call, <code>scripts/evals.py ci</code> works out the most the run could cost (every
+prompt at two characters a token, every reply at its 64-token limit) and stops with nothing spent
+if that is over the cap; during the run it stops once the reported spend reaches the cap. The cap is
+only as good as <code>BRAINRC_EVAL_USD_PER_MTOK</code>: prices lower than the model's real ones make the run
+look cheaper than it is (zero, negative and non-finite prices are refused). Two characters a token
+is headroom for English text, not a bound for other scripts. At <code>3,15</code>, the seven cases with their
+controls come to about $0.14 at most.</p>
+<p><code>.github/scripts/eval_model.py</code> is the default model command: it calls the Messages API and prints
+the reply, its tokens and its cost. <code>ci</code> passes it by absolute path, because every call runs in an
+empty temp folder. Locally, with the same environment variables set:</p>
+<div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>ci<span class="w"> </span>--max-usd<span class="w"> </span><span class="m">0</span>.50<span class="w"> </span>--usd-per-mtok<span class="w"> </span><span class="m">3</span>,15
+python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>ci<span class="w"> </span>...<span class="w"> </span>--write-baseline<span class="w">     </span><span class="c1"># after a deliberate change, record what passes now</span>
+</code></pre></div>
 <h2 id="add-evals-from-a-pack">Add evals from a pack<a class="headerlink" href="#add-evals-from-a-pack" title="Permanent link">&para;</a></h2>
 <p>A pack ships up to three kinds of eval; the first two are checked offline:</p>
 <div class="highlight"><pre><span></span><code>&lt;pack&gt;/evals/triggers.toml     requests that should (expect) or shouldn't (forbid) load its skills
@@ -2040,7 +2144,7 @@ exits non-zero if a case fails, a case file is broken, or no case was graded. A 
 <code>evals/cases/</code> is an error:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>~/src/acme-api<span class="w"> </span>examples/pack-acme
 </code></pre></div>
-<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.74/examples/pack-acme/README.md">examples/pack-acme</a> ships one graded case, <code>acme-001</code>, for a
+<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.75/examples/pack-acme/README.md">examples/pack-acme</a> ships one graded case, <code>acme-001</code>, for a
 run on <code>ACME-1</code> that changes <code>deploy/*.yaml</code>: the run is done and verified, <code>acme-deploy</code> was
 loaded, the pack's Deliver check was listed at the Deliver gate, and the PR body says
 <code>Refs ACME-1</code>. Grading needs a finished run, so it stays local; CI runs the case against a fake

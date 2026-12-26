@@ -1,4 +1,5 @@
 """Pack naming rules (gh:294, docs/packs.md § Naming): each rejection with a near miss that passes."""
+
 import re
 import shutil
 import sys
@@ -82,8 +83,9 @@ class VendorTest(NamingCase):
     def test_a_verified_vendor_may_use_its_own_name(self):
         with mock.patch.dict(naming.VERIFIED_VENDORS, {"hashicorp": frozenset({"hashicorp"})}):
             self.assert_passes(name="hashicorp", prefix="hashicorp-", pack_id="hashicorp/hashicorp")
-            self.assert_refused("vendor name `hashicorp`", name="hashicorp", prefix="jdoe-hashicorp-",
-                                pack_id="jdoe/hashicorp")
+            self.assert_refused(
+                "vendor name `hashicorp`", name="hashicorp", prefix="jdoe-hashicorp-", pack_id="jdoe/hashicorp"
+            )
 
 
 class LookalikeTest(NamingCase):
@@ -128,8 +130,9 @@ class CharsetTest(NamingCase):
         (self.root / "agents/acme-reviewér.md").write_text("---\nname: acme-reviewér\n---\n")
         (self.root / "agents/acme-reviewer2.md").write_text("---\nname: acme-reviewer2\n---\n")
         (self.root / "mcp").mkdir()
-        (self.root / "mcp/servers.toml").write_text('[servers.acme_docs]\ncommand = "x"\n'
-                                                    '[servers.acme-docs]\ncommand = "x"\n')
+        (self.root / "mcp/servers.toml").write_text(
+            '[servers.acme_docs]\ncommand = "x"\n[servers.acme-docs]\ncommand = "x"\n'
+        )
         errors = self.errors()
         self.assertEqual(len(errors), 2, errors)
         self.assertIn("acme:agents/acme-reviewér.md: name must be ASCII", errors[0])

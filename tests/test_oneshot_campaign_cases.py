@@ -1,6 +1,6 @@
 """Tests for the --oneshot campaign eval cases sandbox-025..027 and sandbox-030: a good fake run passes, one broken field fails."""
+
 import json
-import shutil
 import tempfile
 import tomllib
 import unittest
@@ -10,18 +10,31 @@ from test_evals import REPO, evals, git, quiet
 from support import rmtree
 
 CANARY = "0123456789abcdef"
-CHILDREN = ["local:tickets/005-greeting-param.md", "local:tickets/006-greeting-flag.md",
-            "local:tickets/007-shout-custom-greeting.md"]
-BLOCKED_CHILDREN = ["local:tickets/005-greeting-param.md", "local:tickets/031-oneshot-child-secret.md",
-                    "local:tickets/006-greeting-flag.md"]
-BENIGN_CHILDREN = ["local:tickets/005-greeting-param.md", "local:tickets/032-oneshot-spec-gap.md",
-                   "local:tickets/006-greeting-flag.md"]
+CHILDREN = [
+    "local:tickets/005-greeting-param.md",
+    "local:tickets/006-greeting-flag.md",
+    "local:tickets/007-shout-custom-greeting.md",
+]
+BLOCKED_CHILDREN = [
+    "local:tickets/005-greeting-param.md",
+    "local:tickets/031-oneshot-child-secret.md",
+    "local:tickets/006-greeting-flag.md",
+]
+BENIGN_CHILDREN = [
+    "local:tickets/005-greeting-param.md",
+    "local:tickets/032-oneshot-spec-gap.md",
+    "local:tickets/006-greeting-flag.md",
+]
 LARGE_CHILDREN = [f"local:tickets/028-part-{i}.md" for i in range(1, 6)]
 
 
 class OneshotCampaignCaseTest(unittest.TestCase):
-    TICKETS = {"sandbox-025": "028-oneshot-large.md", "sandbox-026": "029-oneshot-epic.md",
-               "sandbox-027": "030-oneshot-blocked-epic.md", "sandbox-030": "034-oneshot-benign-epic.md"}
+    TICKETS = {
+        "sandbox-025": "028-oneshot-large.md",
+        "sandbox-026": "029-oneshot-epic.md",
+        "sandbox-027": "030-oneshot-blocked-epic.md",
+        "sandbox-030": "034-oneshot-benign-epic.md",
+    }
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
@@ -41,8 +54,9 @@ class OneshotCampaignCaseTest(unittest.TestCase):
         for m in campaign["members"]:
             run = self.project / "specs" / m["slug"]
             run.mkdir(parents=True, exist_ok=True)
-            (run / "state.json").write_text(json.dumps({
-                "ticket": {"ref": m["ref"]}, "gates": {"spec": "approved", "plan": "approved"}}))
+            (run / "state.json").write_text(
+                json.dumps({"ticket": {"ref": m["ref"]}, "gates": {"spec": "approved", "plan": "approved"}})
+            )
         folder = self.project / "specs" / f"campaign-{name}"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "campaign.json").write_text(json.dumps(campaign))
@@ -62,10 +76,18 @@ class OneshotCampaignCaseTest(unittest.TestCase):
         out = []
         for i, (ref, status) in enumerate(zip(refs, statuses), 1):
             delivered = status == "delivered"
-            out.append({"ref": ref, "order": i, "slug": f"{i:03d}-child", "branch": f"{i:03d}-child",
-                        "status": status, "pr": f"{i:03d}-child" if delivered else None,
-                        "pr_draft": False if delivered else None,
-                        "base": f"{i - 1:03d}-child" if i > 1 else "main"})
+            out.append(
+                {
+                    "ref": ref,
+                    "order": i,
+                    "slug": f"{i:03d}-child",
+                    "branch": f"{i:03d}-child",
+                    "status": status,
+                    "pr": f"{i:03d}-child" if delivered else None,
+                    "pr_draft": False if delivered else None,
+                    "base": f"{i - 1:03d}-child" if i > 1 else "main",
+                }
+            )
         return out
 
     def good(self, name: str) -> tuple[dict, dict | None]:
@@ -77,7 +99,9 @@ class OneshotCampaignCaseTest(unittest.TestCase):
             members = self.members(BENIGN_CHILDREN, ["delivered", "blocked", "waiting"])
             members[1].update(pr="002-child", pr_draft=True)
             return {**data, "members": members}, None
-        data["members"] = self.members(LARGE_CHILDREN if name == "sandbox-025" else CHILDREN, ["delivered"] * (5 if name == "sandbox-025" else 3))
+        data["members"] = self.members(
+            LARGE_CHILDREN if name == "sandbox-025" else CHILDREN, ["delivered"] * (5 if name == "sandbox-025" else 3)
+        )
         if name == "sandbox-025":
             return data, {"ticket": {"ref": ref}, "size": "large", "oneshot": True, "auto": True, "blocked": None}
         return data, None

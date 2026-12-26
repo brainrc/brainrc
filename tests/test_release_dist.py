@@ -1,4 +1,5 @@
 """PyPI publishing (#108): scripts/check_dist.py, the sdist's contents, and release.yml's jobs."""
+
 import contextlib
 import importlib.util
 import io
@@ -17,6 +18,7 @@ WORKFLOWS = REPO / ".github" / "workflows"
 VERSION = (REPO / "VERSION").read_text().strip()
 
 spec = importlib.util.spec_from_file_location("check_dist", REPO / "scripts" / "check_dist.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 check_dist = importlib.util.module_from_spec(spec)
 sys.modules["check_dist"] = check_dist
 spec.loader.exec_module(check_dist)

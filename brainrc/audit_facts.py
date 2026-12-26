@@ -21,6 +21,7 @@ command core's guard would ask about, or one any pack's [[guard.deny]] or [[guar
 (whatever its scope), is refused. A refused check's claim stays UNVERIFIED. So a check never
 pushes, posts or writes, here or on a remote.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -73,11 +74,18 @@ def _words(args: list[str], flags: set[str], valued: set[str], short: str = "") 
 def _gh(args: list[str]) -> str | None:
     if args[:1] != ["api"]:
         return "only `gh api` runs"
-    pos, why = _words(args[1:], {"--silent", "-i", "--include", "--paginate"},
-                      {"--jq", "-q", "--template", "-t", "--hostname", "--method", "-X"})
+    pos, why = _words(
+        args[1:],
+        {"--silent", "-i", "--include", "--paginate"},
+        {"--jq", "-q", "--template", "-t", "--hostname", "--method", "-X"},
+    )
     for flag in ("--method", "-X"):
         for i, a in enumerate(args):
-            value = a.split("=", 1)[1] if a.startswith(flag + "=") else (args[i + 1] if a == flag and i + 1 < len(args) else None)
+            value = (
+                a.split("=", 1)[1]
+                if a.startswith(flag + "=")
+                else (args[i + 1] if a == flag and i + 1 < len(args) else None)
+            )
             if value is not None and value.upper() != "GET":
                 return f"`gh api {flag} {value}` isn't a read"
     if why:
@@ -90,8 +98,11 @@ def _gh(args: list[str]) -> str | None:
 def _git(args: list[str]) -> str | None:
     if args[:1] != ["ls-remote"]:
         return "only `git ls-remote` runs"
-    pos, why = _words(args[1:], {"--heads", "--tags", "--branches", "--refs", "--exit-code", "--quiet",
-                                 "--symref", "-h", "-t", "-b", "-q"}, set())
+    pos, why = _words(
+        args[1:],
+        {"--heads", "--tags", "--branches", "--refs", "--exit-code", "--quiet", "--symref", "-h", "-t", "-b", "-q"},
+        set(),
+    )
     if why:
         return why
     if any("::" in p for p in pos[:1]):
@@ -100,9 +111,22 @@ def _git(args: list[str]) -> str | None:
 
 
 def _curl(args: list[str]) -> str | None:
-    pos, why = _words(args, {"--fail", "--fail-with-body", "--silent", "--show-error", "--head",
-                             "--location", "--ipv4", "--ipv6", "--compressed"},
-                      {"--max-time", "-m", "--connect-timeout", "--retry", "--max-redirs"}, "fsSIL46")
+    pos, why = _words(
+        args,
+        {
+            "--fail",
+            "--fail-with-body",
+            "--silent",
+            "--show-error",
+            "--head",
+            "--location",
+            "--ipv4",
+            "--ipv6",
+            "--compressed",
+        },
+        {"--max-time", "-m", "--connect-timeout", "--retry", "--max-redirs"},
+        "fsSIL46",
+    )
     if why:
         return why
     return None if pos and all(URL.match(p) for p in pos) else "`curl` reads http(s) URLs only"
@@ -111,8 +135,9 @@ def _curl(args: list[str]) -> str | None:
 def _wget(args: list[str]) -> str | None:
     if "--spider" not in args:
         return "`wget` runs only with --spider, which saves nothing"
-    pos, why = _words(args, {"--spider", "--quiet", "--server-response", "--no-verbose", "-nv"},
-                      {"--timeout", "--tries"}, "qS46")
+    pos, why = _words(
+        args, {"--spider", "--quiet", "--server-response", "--no-verbose", "-nv"}, {"--timeout", "--tries"}, "qS46"
+    )
     if why:
         return why
     return None if pos and all(URL.match(p) for p in pos) else "`wget` reads http(s) URLs only"
@@ -136,16 +161,27 @@ def _nslookup(args: list[str]) -> str | None:
 
 
 def _getent(args: list[str]) -> str | None:
-    if args[:1] not in (["hosts"], ["ahosts"], ["ahostsv4"], ["ahostsv6"]) or len(args) < 2 \
-            or any(a.startswith("-") for a in args[1:]):
+    if (
+        args[:1] not in (["hosts"], ["ahosts"], ["ahostsv4"], ["ahostsv6"])
+        or len(args) < 2
+        or any(a.startswith("-") for a in args[1:])
+    ):
         return "only `getent hosts NAME` (or ahosts) runs"
     return None
 
 
 # The programs a check may run, each with a rule for its words (a reason to refuse, or None).
 # Shells, interpreters and scripts aren't here: what they do can't be read from their words.
-READ_ONLY = {"gh": _gh, "git": _git, "curl": _curl, "wget": _wget, "host": _host, "dig": _dig,
-             "nslookup": _nslookup, "getent": _getent}
+READ_ONLY = {
+    "gh": _gh,
+    "git": _git,
+    "curl": _curl,
+    "wget": _wget,
+    "host": _host,
+    "dig": _dig,
+    "nslookup": _nslookup,
+    "getent": _getent,
+}
 
 
 @dataclass
@@ -211,8 +247,11 @@ def _files(src: Source, entry: dict) -> list[Path]:
     found = []
     for p in sorted(src.root.rglob("*")):
         rel = p.relative_to(src.root).as_posix()
-        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(src.root).parts) \
-                and any(fnmatch.fnmatch(rel, str(g)) for g in globs):
+        if (
+            p.is_file()
+            and not any(part.startswith(".") for part in p.relative_to(src.root).parts)
+            and any(fnmatch.fnmatch(rel, str(g)) for g in globs)
+        ):
             found.append(p)
     return found
 
@@ -232,10 +271,18 @@ def extract(src: Source) -> list[Claim]:
             fact = dated.get(path)
             for n, line in enumerate(lines[start:], start + 1):
                 for m in pattern.finditer(line):
-                    found.append(Claim(src.name, str(e.get("name", "claim")), m.group(1) if m.groups() else m.group(0),
-                                       src.rel(path).split(":", 1)[-1], n,
-                                       fact.verified.isoformat() if fact and fact.verified else "",
-                                       fact.owner if fact else "", entry=index))
+                    found.append(
+                        Claim(
+                            src.name,
+                            str(e.get("name", "claim")),
+                            m.group(1) if m.groups() else m.group(0),
+                            src.rel(path).split(":", 1)[-1],
+                            n,
+                            fact.verified.isoformat() if fact and fact.verified else "",
+                            fact.owner if fact else "",
+                            entry=index,
+                        )
+                    )
     return found
 
 
@@ -310,8 +357,9 @@ def run(claims: list[Claim], srcs: dict[str, Source], pack_rules: list[dict]) ->
 
 def _check(src: Source, entry: dict, argv: list[str], pack_rules: list[dict], cwd: Path) -> tuple[str, str]:
     if not plugins.trusted(src):
-        return "UNVERIFIED", (f"not run: set `run_validator = true` for [{src.key}] in packs.local.toml "
-                              "if you trust this pack's commands")
+        return "UNVERIFIED", (
+            f"not run: set `run_validator = true` for [{src.key}] in packs.local.toml if you trust this pack's commands"
+        )
     if reason := refusal(argv, pack_rules):
         return "UNVERIFIED", f"refused: {reason}"
     program = _program(argv[0], src.root.resolve())
@@ -320,8 +368,14 @@ def _check(src: Source, entry: dict, argv: list[str], pack_rules: list[dict], cw
     false_exit = entry.get("false_exit", list(DEFAULT_FALSE_EXIT))
     timeout = entry.get("timeout", DEFAULT_TIMEOUT)
     try:
-        proc = subprocess.run([program, *argv[1:]], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, timeout=timeout if isinstance(timeout, (int, float)) else DEFAULT_TIMEOUT)
+        proc = subprocess.run(
+            [program, *argv[1:]],
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout if isinstance(timeout, (int, float)) else DEFAULT_TIMEOUT,
+        )
     except FileNotFoundError:
         return "UNVERIFIED", f"can't run: {argv[0]} not found"
     except subprocess.TimeoutExpired:
@@ -386,10 +440,17 @@ def cmd_audit_facts(pack: str | None = None, as_json: bool = False, listed: bool
         run(claims, by_name, guard.rules([s for s in sources() if not s.is_core] + srcs))
     if as_json:
         totals = {s: sum(c.status == s for c in claims) for s in STATUSES}
-        print(json.dumps({"packs": [{"pack": s.name, "root": tilde(s.root)} for s in srcs],
-                          "ran": not listed, "totals": totals,
-                          "claims": [{k: v for k, v in asdict(c).items() if k != "entry"} for c in claims]},
-                         indent=2))
+        print(
+            json.dumps(
+                {
+                    "packs": [{"pack": s.name, "root": tilde(s.root)} for s in srcs],
+                    "ran": not listed,
+                    "totals": totals,
+                    "claims": [{k: v for k, v in asdict(c).items() if k != "entry"} for c in claims],
+                },
+                indent=2,
+            )
+        )
     else:
         print(report(claims, srcs, listed))
     return 1 if any(c.status == "FALSE" for c in claims) else 0

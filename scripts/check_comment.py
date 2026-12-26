@@ -15,6 +15,7 @@ repository's root), which the action looks for to update its own comment in plac
 adding another; two copies of the action on different folders keep a comment each. Prints nothing when there's nothing to say and --always isn't
 given, so a clean PR gets no comment.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from brainrc import lock, permissions  # noqa: E402
 from brainrc.config import ConfigError  # noqa: E402
+
 
 def marker(path: str = ".") -> str:
     """The first line of the comment for the folder at path, from the repository's root."""
@@ -60,16 +62,27 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("`", "'")
 
 
-def render(output: str, code: int, base: dict | None, head: dict | None, sha: str = "", always: bool = False,
-           problems: list[str] | None = None, mark: str = MARKER) -> str:
+def render(
+    output: str,
+    code: int,
+    base: dict | None,
+    head: dict | None,
+    sha: str = "",
+    always: bool = False,
+    problems: list[str] | None = None,
+    mark: str = MARKER,
+) -> str:
     """base: the base branch's lock, NO_LOCK when it has none, None when unknown. head: the PR's."""
     drift = [line for line in output.splitlines() if line.startswith(("DRIFT ", "ERROR "))]
     notes = (problems or []) + [line[5:] for line in output.splitlines() if line.startswith("NOTE ")]
     changes = permissions.diff(base, (head or {}).get("packs", {})) if base is not None and head is not None else []
     if code == 0 and not changes and not problems and not always:
         return ""
-    title = "in sync with brainrc.lock" if code == 0 else (
-        f"{len(drift)} difference{'s' * (len(drift) != 1)} from brainrc.lock" if drift else "failed")
+    title = (
+        "in sync with brainrc.lock"
+        if code == 0
+        else (f"{len(drift)} difference{'s' * (len(drift) != 1)} from brainrc.lock" if drift else "failed")
+    )
     parts = [mark, f"### brainrc check: {title}", ""]
     if drift:
         parts += [f"- {_cell(line.split(' ', 1)[1])}" for line in drift[:MAX_LINES]]
@@ -82,10 +95,17 @@ def render(output: str, code: int, base: dict | None, head: dict | None, sha: st
         parts += [f"> {_cell(n)}" for n in notes[:5]] + [""]
     if changes:
         widens = permissions.widens(changes)
-        parts += [f"#### Permissions this PR {'widens' if widens else 'changes'}", "",
-                  *(["The base branch has no brainrc.lock, so everything the PR's lock grants is new.", ""]
-                    if base is NO_LOCK else []),
-                  "| Pack | Change | Kind | Entry |", "|---|---|---|---|"]
+        parts += [
+            f"#### Permissions this PR {'widens' if widens else 'changes'}",
+            "",
+            *(
+                ["The base branch has no brainrc.lock, so everything the PR's lock grants is new.", ""]
+                if base is NO_LOCK
+                else []
+            ),
+            "| Pack | Change | Kind | Entry |",
+            "|---|---|---|---|",
+        ]
         for key, sign, field, entry in changes:
             wide = permissions._widening(sign, field, entry)
             what = ("added" if sign == "+" else "removed") + (" (widens)" if wide else "")

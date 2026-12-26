@@ -14,6 +14,7 @@ and for a pack whose packs.toml entry sets `run_validator = true`. Every name is
   render_extensions(tables) -> the text apply writes to $BRAINRC_HOME/extensions.md, from
                         [(pack name, its table)] for every other enabled pack
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -94,8 +95,9 @@ def table(src: Source, me: Source, mod: ModuleType) -> dict:
     return found
 
 
-def extension_errors(src: Source, plugins: list[tuple[Source, ModuleType]],
-                     skill_names: set[str], agent_names: set[str]) -> list[str]:
+def extension_errors(
+    src: Source, plugins: list[tuple[Source, ModuleType]], skill_names: set[str], agent_names: set[str]
+) -> list[str]:
     errors = []
     for me, mod in plugins:
         if hasattr(mod, "check_extensions") and (t := table(src, me, mod)):
@@ -117,15 +119,20 @@ def extension_warnings(srcs: list[Source], plugins: list[tuple[Source, ModuleTyp
             if found := legacy.get(key) or old_ns.get(key):
                 ns, until = namespace(*found), getattr(found[1], "REMOVED_IN", "a later release")
                 old = f"[extensions] `{key}`" if key in legacy else f"[extensions.{key}]"
-                warnings.append(f"{where}: {old} is deprecated; move it under [extensions.{ns}] "
-                                f"(read until {until})")
+                warnings.append(f"{where}: {old} is deprecated; move it under [extensions.{ns}] (read until {until})")
             else:
                 warnings.append(f"{where}: no enabled pack reads [extensions] `{key}`")
-        warnings += [w for me, mod in plugins if hasattr(mod, "warn_extensions")
-                     for w in _call(me, mod, "warn_extensions", table(src, me, mod), where)]
+        warnings += [
+            w
+            for me, mod in plugins
+            if hasattr(mod, "warn_extensions")
+            for w in _call(me, mod, "warn_extensions", table(src, me, mod), where)
+        ]
         if src.meta.get("validator") and not src.is_core and not trusted(src):
-            warnings.append(f"{where}: ships a validator that brainrc doesn't run; set "
-                            f"`run_validator = true` for [{src.key}] in packs.local.toml if you trust it")
+            warnings.append(
+                f"{where}: ships a validator that brainrc doesn't run; set "
+                f"`run_validator = true` for [{src.key}] in packs.local.toml if you trust it"
+            )
     return warnings
 
 
@@ -150,8 +157,10 @@ def render_extensions(srcs: list[Source], here: scope.Context | None = None) -> 
                 others = [s for s in others if scope.applies(scope.of(s.meta), here)]
             text = _call(me, mod, "render_extensions", [(s.name, table(s, me, mod)) for s in others])
             if not isinstance(text, str):
-                raise ConfigError(f"{me.name}:{me.meta.get('validator')}: render_extensions returned "
-                                  f"{type(text).__name__}, not the text of extensions.md")
+                raise ConfigError(
+                    f"{me.name}:{me.meta.get('validator')}: render_extensions returned "
+                    f"{type(text).__name__}, not the text of extensions.md"
+                )
             text += roles_section(others) + machine_section(me, mod)
             return text if here is not None else text + scope_section(others)
     return None
@@ -171,10 +180,22 @@ def machine_section(me: Source, mod: ModuleType) -> str:
     own = machine_table(me, mod)
     if not own:
         return ""
-    return "\n".join(["", "## This machine", "",
-                      f"From brainrc.local.toml's [extensions.{namespace(me, mod)}]: this machine's "
-                      "settings, which come after every pack's.", "",
-                      "```json", json.dumps(own, indent=2, sort_keys=True, default=str), "```"]) + "\n"
+    return (
+        "\n".join(
+            [
+                "",
+                "## This machine",
+                "",
+                f"From brainrc.local.toml's [extensions.{namespace(me, mod)}]: this machine's "
+                "settings, which come after every pack's.",
+                "",
+                "```json",
+                json.dumps(own, indent=2, sort_keys=True, default=str),
+                "```",
+            ]
+        )
+        + "\n"
+    )
 
 
 def machine_findings(srcs: list[Source]) -> tuple[list[str], list[str]]:
@@ -196,8 +217,10 @@ def machine_findings(srcs: list[Source]) -> tuple[list[str], list[str]]:
             continue
         if found := old_ns.get(ns):
             until = getattr(found[1], "REMOVED_IN", "a later release")
-            warnings.append(f"{where}: [extensions.{ns}] is deprecated; move it under "
-                            f"[extensions.{namespace(*found)}] (read until {until})")
+            warnings.append(
+                f"{where}: [extensions.{ns}] is deprecated; move it under "
+                f"[extensions.{namespace(*found)}] (read until {until})"
+            )
         else:
             warnings.append(f"{where}: no enabled pack reads [extensions.{ns}]")
     for me, mod in plugins:
@@ -219,10 +242,21 @@ def roles_section(srcs: list[Source]) -> str:
             rows.append(f"- `{item_name(path)}` ({src.name}): {desc or 'no description'} File: `{path.resolve()}`")
     if not rows:
         return ""
-    return "\n".join(["", "## Pack roles", "",
-                      "Agents that packs add. Each adds to Gatework's own roles and never replaces one. "
-                      "Where the harness doesn't install agents, read the role's instructions from its "
-                      "file.", "", *rows]) + "\n"
+    return (
+        "\n".join(
+            [
+                "",
+                "## Pack roles",
+                "",
+                "Agents that packs add. Each adds to Gatework's own roles and never replaces one. "
+                "Where the harness doesn't install agents, read the role's instructions from its "
+                "file.",
+                "",
+                *rows,
+            ]
+        )
+        + "\n"
+    )
 
 
 def scope_section(srcs: list[Source]) -> str:
@@ -230,10 +264,15 @@ def scope_section(srcs: list[Source]) -> str:
     scoped = [s for s in srcs if not scope.unscoped(scope.of(s.meta))]
     if not scoped:
         return ""
-    lines = ["", "## Scope", "",
-             "These packs apply only where their [scope] matches; elsewhere, skip their extensions "
-             "above (their deliver checks, domains, intake context, ticket connector and pack "
-             "roles). "
-             "`brainrc scope --extensions` prints this file for the directory you're in.", ""]
+    lines = [
+        "",
+        "## Scope",
+        "",
+        "These packs apply only where their [scope] matches; elsewhere, skip their extensions "
+        "above (their deliver checks, domains, intake context, ticket connector and pack "
+        "roles). "
+        "`brainrc scope --extensions` prints this file for the directory you're in.",
+        "",
+    ]
     lines += [f"- `{s.name}`: {scope.describe(scope.of(s.meta))}" for s in scoped]
     return "\n".join(lines) + "\n"

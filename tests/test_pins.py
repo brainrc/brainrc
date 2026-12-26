@@ -1,6 +1,7 @@
 """Git packs pinned to a commit (#288): apply and install keep each git pack at the commit
 brainrc.lock records, and only `brainrc update <pack>` moves it, printing the commits and the
 installed files that change first. Gatework, the default git pack, is the main case."""
+
 import os
 import sys
 import unittest
@@ -83,13 +84,17 @@ class DefaultBranchPinTest(PinCase):
     def test_update_moves_the_pin_and_shows_commits_and_files_first(self):
         self.commit("Add brainrc-later", **{"skills__brainrc-later__SKILL.md": SKILL("brainrc-later")})
         work_skill = "skills/brainrc-work/SKILL.md"
-        b = self.commit("Edit brainrc-work and drop the aws skill", **{
-            work_skill.replace("/", "__"): (self.work / work_skill).read_text() + "More.\n",
-            "skills__brainrc-aws__SKILL.md": None})
+        b = self.commit(
+            "Edit brainrc-work and drop the aws skill",
+            **{
+                work_skill.replace("/", "__"): (self.work / work_skill).read_text() + "More.\n",
+                "skills__brainrc-aws__SKILL.md": None,
+            },
+        )
         out = self.update("gatework")
         lines = out.splitlines()
         moved = lines.index(f"MOVED     gatework  HEAD: {self.a[:12]} -> {b[:12]}  (user scope)")
-        report = lines[moved + 1:moved + 6]
+        report = lines[moved + 1 : moved + 6]
         self.assertEqual([line.split()[0] for line in report], ["commit", "commit", "removed", "added", "changed"])
         self.assertTrue(report[0].endswith("Edit brainrc-work and drop the aws skill"), report)
         self.assertTrue(report[1].endswith("Add brainrc-later"), report)
@@ -135,8 +140,10 @@ class DefaultBranchPinTest(PinCase):
 
     @unittest.skipIf(os.name == "nt", "Windows file names can't hold control characters")
     def test_a_terminal_escape_in_a_file_name_is_not_printed(self):
-        self.commit("odd name", **{"skills__brainrc-later__SKILL.md": SKILL("brainrc-later"),
-                                   "skills__brainrc-later__x\x1b[2Jy.md": "x\n"})
+        self.commit(
+            "odd name",
+            **{"skills__brainrc-later__SKILL.md": SKILL("brainrc-later"), "skills__brainrc-later__x\x1b[2Jy.md": "x\n"},
+        )
         out = self.update()
         self.assertNotIn("\x1b", out)
         self.assertIn("skills/brainrc-later/x?[2Jy.md", out)
@@ -153,7 +160,7 @@ class DefaultBranchPinTest(PinCase):
         (self.repo / "packs.toml").write_text(f'[gatework]\ngit = "{(self.tmp / "gone.git").as_uri()}"\n')
         lock_data = lock.read(self.user_lock)
         lock_data["packs"]["gatework"]["git"] = (self.tmp / "gone.git").as_uri()
-        lock.write(self.user_lock, lock_data)
+        lock.write(self.user_lock, lock_data)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         got, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(got, 1, out)
         self.assertIn("update gatework` moves the pin.", out)

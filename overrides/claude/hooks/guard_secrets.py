@@ -16,6 +16,7 @@ files and context.
   key that names a program (#473) → ask, since the next git command would run it.
 Matched secret values are never echoed back; only the pattern name is reported.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -32,8 +33,12 @@ import guard_common  # noqa: E402
 
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("AWS access key id", guard_common.lazy_compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("AWS secret access key",
-     guard_common.lazy_compile(r"(?i)aws_?secret_?access_?key[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])")),
+    (
+        "AWS secret access key",
+        guard_common.lazy_compile(
+            r"(?i)aws_?secret_?access_?key[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])"
+        ),
+    ),
     ("GitLab token", guard_common.lazy_compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
     ("JWT", guard_common.lazy_compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     ("GitHub token", guard_common.lazy_compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
@@ -48,14 +53,24 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 ENV_OK_SUFFIXES = (".example", ".sample", ".template", ".dist")
 # Credential files matched by their last path parts.
-SECRET_FILES = {(".envrc",), (".netrc",), (".aws", "credentials"), (".docker", "config.json"),
-                (".kube", "config"), (".pgpass",), (".npmrc",), (".pypirc",)}
+SECRET_FILES = {
+    (".envrc",),
+    (".netrc",),
+    (".aws", "credentials"),
+    (".docker", "config.json"),
+    (".kube", "config"),
+    (".pgpass",),
+    (".npmrc",),
+    (".pypirc",),
+}
 
 
 GATE_FILES = ("gate.key", "gate-used.json")  # guard_gate.py's key and used list
 GATE_REASON = "the guard's gate key and used list stay out of tool calls; brainrc gate approve writes them"
-UNSURE_REASON = ("a search runs after a cd the guard can't follow, so it may walk the settings home "
-                 "and its gate key; check the folder")
+UNSURE_REASON = (
+    "a search runs after a cd the guard can't follow, so it may walk the settings home "
+    "and its gate key; check the folder"
+)
 
 
 CWD_VARS = guard_common.lazy_compile(r"\$(?:\{(PWD|OLDPWD)\}|(PWD|OLDPWD)(?![A-Za-z0-9_]))")
@@ -64,10 +79,12 @@ CWD_VARS = guard_common.lazy_compile(r"\$(?:\{(PWD|OLDPWD)\}|(PWD|OLDPWD)(?![A-Z
 def _call_vars(path: str, cwd: str | None, oldpwd: str | None = None) -> str:
     """$PWD and $OLDPWD read from the call, not the hook's own environment (#471). An $OLDPWD the
     command never set stays as it is, so it names no real folder."""
+
     def sub(m: re.Match) -> str:
         name = m.group(1) or m.group(2)
         value = cwd if name == "PWD" else oldpwd
         return value if value else m.group(0).replace("$", "\x00")
+
     return CWD_VARS.sub(sub, path) if cwd or oldpwd else path
 
 
@@ -116,10 +133,13 @@ def gate_file(path: str, home_too: bool = False, cwd: str | None = None) -> str 
     for name in GATE_FILES:
         if base == name:
             return name
-        if set(base) & set("*?[") and fnmatch.fnmatchcase(name, base) \
-                and ("gate" in base or _is_home(parent or ".", cwd)):
+        if (
+            set(base) & set("*?[")
+            and fnmatch.fnmatchcase(name, base)
+            and ("gate" in base or _is_home(parent or ".", cwd))
+        ):
             return name
-    if (name := _glob_reaches_gate(path, cwd)):
+    if name := _glob_reaches_gate(path, cwd):
         return name
     return "settings home" if home_too and _is_home(path, cwd) else None
 
@@ -131,16 +151,28 @@ WALKERS = {"rg", "ag", "ack", "find", "fd", "tar", "bsdtar", "zip", "7z", "rsync
 def _walks(tokens: list[str]) -> bool:
     progs = {PurePath(t.replace("\\", "/")).name for t in tokens}
     flags = [t for t in tokens if t.startswith("-") and not t.startswith("--")]
-    return bool(progs & WALKERS) or any(set(f[1:]) & set("rR") for f in flags) \
-        or any(t in ("--recursive", "--dereference-recursive", "--archive") for t in tokens) \
-        or any(t in ("recurse", "-drecurse") or t.endswith("=recurse") for t in tokens) \
+    return (
+        bool(progs & WALKERS)
+        or any(set(f[1:]) & set("rR") for f in flags)
+        or any(t in ("--recursive", "--dereference-recursive", "--archive") for t in tokens)
+        or any(t in ("recurse", "-drecurse") or t.endswith("=recurse") for t in tokens)
         or ("cp" in progs and any("a" in f[1:] for f in flags))
+    )
 
 
 # Searchers that walk the call's folder when given no path (`rg x`, `grep -r x`, `find -name k`), and
 # per program the short options that take a value, so `-e PAT` and `-g GLOB` aren't read as paths.
-SEARCHERS = {"grep": "efmABCdD", "egrep": "efmABCdD", "fgrep": "efmABCdD", "zgrep": "efmABCdD",
-             "rg": "efgtTmABCjMEr", "ag": "GgmABCf", "ack": "gmABC", "fd": "eEtdjcSxX", "fdfind": "eEtdjcSxX"}
+SEARCHERS = {
+    "grep": "efmABCdD",
+    "egrep": "efmABCdD",
+    "fgrep": "efmABCdD",
+    "zgrep": "efmABCdD",
+    "rg": "efgtTmABCjMEr",
+    "ag": "GgmABCf",
+    "ack": "gmABC",
+    "fd": "eEtdjcSxX",
+    "fdfind": "eEtdjcSxX",
+}
 SEP = (";", "&&", "||", "|", "&", "(", ")", "|&", ";;", "\n")
 
 
@@ -164,7 +196,7 @@ def _walk_paths(words: list[str]) -> list[str] | None:
     while i < len(args):
         a = args[i]
         if a == "--":
-            positional += args[i + 1:]
+            positional += args[i + 1 :]
             break
         if a.startswith("--"):
             pattern_given |= a.split("=", 1)[0] in ("--regexp", "--file")
@@ -221,7 +253,7 @@ def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
     while i < len(command):
         ch = command[i]
         if ch == "\\" and quote != "'":
-            out.append(command[i:i + 2])
+            out.append(command[i : i + 2])
             i += 2
             continue
         if ch == "#" and not quote and (i == 0 or command[i - 1] in " \t\n;&|("):
@@ -234,7 +266,7 @@ def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
             j = _closing_paren(command, i + 2)
             if j is None:
                 return None
-            body = command[i + 2:j - 1]
+            body = command[i + 2 : j - 1]
             if not (body.startswith("(") and body.endswith(")")):
                 inner.append(body)
             out.append(SUBSTITUTED)
@@ -246,7 +278,7 @@ def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
                 j += 2 if command[j] == "\\" else 1
             if j >= len(command):
                 return None
-            inner.append(command[i + 1:j])
+            inner.append(command[i + 1 : j])
             out.append(SUBSTITUTED)
             i = j + 1
             continue
@@ -289,8 +321,10 @@ def _segments(command: str) -> list[list[str]] | None:
 SUBSTITUTED = "`...`"  # stands for a $(...) whose output the guard can't know
 VAR = guard_common.lazy_compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 # xargs's short options that take a value, and long ones that take one as the next word.
-XARGS_VALUE, XARGS_LONG = "aEdILnPs", {"--arg-file", "--delimiter", "--max-args", "--max-procs",
-                                       "--max-chars", "--process-slot-var"}
+XARGS_VALUE, XARGS_LONG = (
+    "aEdILnPs",
+    {"--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars", "--process-slot-var"},
+)
 # Searchers that skip hidden folders unless told not to, and the options that tell them.
 HIDDEN_SKIPPERS = {"rg": ".u", "ag": "u", "fd": "Hu", "fdfind": "Hu"}
 HIDDEN_LONG = ("--hidden", "--unrestricted")
@@ -338,12 +372,14 @@ def _expand(word: str, cur: str | None, prev: str | None, assigned: dict[str, st
         value = assigned.get(name, os.environ.get(name))
         unknown |= value is None or "\x00" in value
         return value or ""
+
     word = VAR.sub(sub, word)
     return None if unknown or "$" in word else word
 
 
-def _cd_target(words: list[str], cur: str | None, prev: str | None,
-               assigned: dict[str, str] | None = None) -> tuple[bool, str | None]:
+def _cd_target(
+    words: list[str], cur: str | None, prev: str | None, assigned: dict[str, str] | None = None
+) -> tuple[bool, str | None]:
     """(is a cd, the folder it moves to or None when it can't be told) for `cd`/`pushd` words.
     prev is "" when no cd has run yet, so `cd -` stays put."""
     args = [w for w in words[1:] if not (w.startswith("-") and w != "-")]
@@ -365,14 +401,17 @@ def _cd_target(words: list[str], cur: str | None, prev: str | None,
     return True, os.path.normpath(target)
 
 
-def _sees_hidden(prog: str, words: list[str], assigned: dict[str, str] | None = None,
-                 prefix: Sequence[str] = ()) -> bool:
+def _sees_hidden(
+    prog: str, words: list[str], assigned: dict[str, str] | None = None, prefix: Sequence[str] = ()
+) -> bool:
     """A searcher that skips hidden folders by default was told to walk them (`rg --hidden`,
     `rg -uu`, `fd -H`), or reads a config file that could tell it to: RIPGREP_CONFIG_PATH from the
     environment, set earlier in the command, or set before the program (`env NAME=value rg`)."""
-    if prog == "rg" and (os.environ.get("RIPGREP_CONFIG_PATH") or (assigned or {}).get("RIPGREP_CONFIG_PATH")
-                         or any(w.startswith("RIPGREP_CONFIG_PATH=") and w != "RIPGREP_CONFIG_PATH="
-                                for w in prefix)):
+    if prog == "rg" and (
+        os.environ.get("RIPGREP_CONFIG_PATH")
+        or (assigned or {}).get("RIPGREP_CONFIG_PATH")
+        or any(w.startswith("RIPGREP_CONFIG_PATH=") and w != "RIPGREP_CONFIG_PATH=" for w in prefix)
+    ):
         return True
     letters, takes = HIDDEN_SKIPPERS[prog], SEARCHERS[prog]
     for w in words[1:]:
@@ -425,7 +464,7 @@ def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
         raw, words = words, _run_words(words)
         if not words:
             continue
-        prefix = raw[:len(raw) - len(words)]  # VAR=value and wrapper words before the program
+        prefix = raw[: len(raw) - len(words)]  # VAR=value and wrapper words before the program
         prog = PurePath(words[0]).name
         if prog in ("cd", "pushd", "chdir"):
             _, target = _cd_target([prog if prog != "chdir" else "cd"] + words[1:], cur, prev, assigned)
@@ -450,8 +489,11 @@ def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
                     return UNSURE, False
             if _is_home(full, cur):
                 return "settings home", True
-            if _above_home(full, cur) and (prog not in HIDDEN_SKIPPERS or _sees_hidden(prog, words, assigned, prefix)
-                                           or not _hidden_between(full, cur)):
+            if _above_home(full, cur) and (
+                prog not in HIDDEN_SKIPPERS
+                or _sees_hidden(prog, words, assigned, prefix)
+                or not _hidden_between(full, cur)
+            ):
                 return "a folder above the settings home", True
     return None
 
@@ -484,12 +526,13 @@ def _gate_words(command: str, cwd: str | None = None) -> str | None:
             pass
     candidates = [c.strip("\"'") for tok in tokens for c in re.split(r"[=<>]", tok)]
     for cand in candidates:
-        if (found := gate_file(cand, home_too=True, cwd=cwd)):
+        if found := gate_file(cand, home_too=True, cwd=cwd):
             return found
     if any(c and not c.startswith("-") and _above_home(c, cwd) for c in candidates):
         globs = [c for c in candidates if set(c) & set("*?[")]
-        if _walks(tokens) or any(fnmatch.fnmatch(n, c.replace("\\", "/").rpartition("/")[2])
-                                 for c in globs for n in GATE_FILES):
+        if _walks(tokens) or any(
+            fnmatch.fnmatch(n, c.replace("\\", "/").rpartition("/")[2]) for c in globs for n in GATE_FILES
+        ):
             return "a folder above the settings home"
     return None
 
@@ -498,20 +541,26 @@ def grep_gate_file(tool_input: dict, cwd: str | None = None) -> str | None:
     """Grep walks its path (here when none is given), so a folder above the settings home counts."""
     path, glob = str(tool_input.get("path", "") or ""), str(tool_input.get("glob", "") or "")
     # No path searches the call's folder, so it counts as `.` (#470).
-    if (name := next((n for t in (path or ".", glob) if (n := gate_file(t, home_too=True, cwd=cwd))), None)):
+    if name := next((n for t in (path or ".", glob) if (n := gate_file(t, home_too=True, cwd=cwd))), None):
         return name
     if glob and not os.path.isabs(glob) and (name := _glob_reaches_gate(os.path.join(path or ".", glob), cwd)):
         return name
     base = glob.replace("\\", "/").rpartition("/")[2]
     # `*.md` reads no gate file; fnmatch can't judge braces or a leading `!` (`*.{key,json}`, `!*.md`).
-    reaches = not glob or bool(set(glob) & set("{}")) or glob.startswith("!") \
+    reaches = (
+        not glob
+        or bool(set(glob) & set("{}"))
+        or glob.startswith("!")
         or any(fnmatch.fnmatch(n, base) for n in GATE_FILES)
+    )
     return "a folder above the settings home" if reaches and _above_home(path or ".", cwd) else None
 
 
 CONFIG_FILES = ("guard-rules.json", "guard.local.toml")  # the guard's own settings (#414)
-CONFIG_REASON = ("the guard's settings change only by a person: `brainrc guard mode`, or editing "
-                 "guard.local.toml yourself and running apply")
+CONFIG_REASON = (
+    "the guard's settings change only by a person: `brainrc guard mode`, or editing "
+    "guard.local.toml yourself and running apply"
+)
 # Programs that only read a file they're given, so naming a config file with one is fine.
 READERS = {"cat", "head", "tail", "less", "more", "grep", "rg", "jq", "wc", "diff", "ls", "stat", "file"}
 
@@ -560,36 +609,62 @@ def bash_config_write(command: str, cwd: str | None = None) -> str | None:
     except ValueError:
         words = head.split()
     found = CONFIG_PATH.search(command)
-    named = found.group(1) if found else next((n for w in words for c in re.split(r"[=<>]", w)
-                                               if (n := config_file(c) or config_glob(c, cwd))), None)
+    named = (
+        found.group(1)
+        if found
+        else next(
+            (n for w in words for c in re.split(r"[=<>]", w) if (n := config_file(c) or config_glob(c, cwd))), None
+        )
+    )
     if named is None:
         return None
     if any(set(tok) & set(">") for tok in tokens):
         return named
     starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in (";", "&&", "||", "|", "&", "(", ")")]
-    progs = [PurePath(tokens[i]).name for i in starts if i < len(tokens) and tokens[i] not in (";", "&&", "||", "|", "&", "(", ")")]
+    progs = [
+        PurePath(tokens[i]).name
+        for i in starts
+        if i < len(tokens) and tokens[i] not in (";", "&&", "||", "|", "&", "(", ")")
+    ]
     return None if progs and all(prog in READERS for prog in progs) else named
 
 
-GIT_RUNS_REASON = ("git runs this file (a hook, or config that names a program), so writing it can run "
-                   "commands later; check what it does")
+GIT_RUNS_REASON = (
+    "git runs this file (a hook, or config that names a program), so writing it can run "
+    "commands later; check what it does"
+)
 # `git config` keys that name a program, or a file or folder git runs from (#473): by how the last
 # part of the key ends (`core.gitProxy`, `core.sshCommand`), so new keys of the same kind count too (`gpg.ssh.program`, `merge.<d>.driver`,
 # `credential.<url>.helper`, `mergetool.<t>.cmd`), every key in `alias.` and `pager.`, and the
 # paths that pull in more config or hooks.
-GIT_RUNS_KEYS = guard_common.lazy_compile(r"^(alias|pager)\..+$"
-                           r"|^.+\.[^.]*(command|cmd|program|helper|driver|pager|proxy|editor|textconv|clean|smudge"
-                           r"|process|fsmonitor|askpass|uploadpack|receivepack|difffilter|external|templatedir"
-                           r"|hookspath)$"
-                           r"|^(include|includeif\..+)\.path$|^submodule\..+\.update$"
-                           r"|^(difftool|mergetool|man|browser)\..+\.path$|^uploadpack\.packobjectshook$"
-                           r"|^instaweb\.httpd$|^sendemail\.smtpserver$|^protocol\.ext\.allow$", re.I)
+GIT_RUNS_KEYS = guard_common.lazy_compile(
+    r"^(alias|pager)\..+$"
+    r"|^.+\.[^.]*(command|cmd|program|helper|driver|pager|proxy|editor|textconv|clean|smudge"
+    r"|process|fsmonitor|askpass|uploadpack|receivepack|difffilter|external|templatedir"
+    r"|hookspath)$"
+    r"|^(include|includeif\..+)\.path$|^submodule\..+\.update$"
+    r"|^(difftool|mergetool|man|browser)\..+\.path$|^uploadpack\.packobjectshook$"
+    r"|^instaweb\.httpd$|^sendemail\.smtpserver$|^protocol\.ext\.allow$",
+    re.I,
+)
 # Keys the endings above match that name no program: a proxy URL, a color setting.
 NOT_PROGRAM_KEYS = guard_common.lazy_compile(r"^(https?(\..+)?\.proxy|color\.pager)$", re.I)
 # git config options that take the next word as their value, and subcommands (git 2.46+).
 GIT_CONFIG_VALUE_OPTS = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--fixed-value"}
-GIT_CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--unset",
-                    "--unset-all", "--remove-section", "--show-origin", "--show-scope", "--name-only"}
+GIT_CONFIG_READS = {
+    "--get",
+    "--get-all",
+    "--get-regexp",
+    "--get-urlmatch",
+    "--list",
+    "-l",
+    "--unset",
+    "--unset-all",
+    "--remove-section",
+    "--show-origin",
+    "--show-scope",
+    "--name-only",
+}
 GIT_CONFIG_READ_SUBCOMMANDS = {"get", "list", "unset", "remove-section", "rename-section"}
 # git subcommands that only read, unless told to write a file (`--output`, `-o`).
 GIT_READS = {"log", "show", "diff", "status", "blame", "cat-file", "ls-files", "rev-parse", "grep"}
@@ -629,8 +704,11 @@ def _global_git_config(path: str, cwd: str | None) -> str | None:
         full = Path(os.path.normpath(_full(os.path.expanduser(os.path.expandvars(path)), cwd)))
     except (OSError, RuntimeError, ValueError):
         return None
-    wanted = {home / ".gitconfig": "~/.gitconfig", Path(xdg) / "git" / "config": "~/.config/git/config",
-              Path("/etc/gitconfig"): "/etc/gitconfig"}
+    wanted = {
+        home / ".gitconfig": "~/.gitconfig",
+        Path(xdg) / "git" / "config": "~/.config/git/config",
+        Path("/etc/gitconfig"): "/etc/gitconfig",
+    }
     return next((name for p, name in wanted.items() if os.path.normcase(str(full)) == os.path.normcase(str(p))), None)
 
 
@@ -643,14 +721,17 @@ def git_runs_file(path: str, cwd: str | None = None) -> str | None:
     if not clean:
         return None
     parts = PurePath(clean).parts
-    if (found := _global_git_config(clean, cwd)):
+    if found := _global_git_config(clean, cwd):
         return found
     for i in range(len(parts) - 1):
         if not _is(parts[i], ".git"):
             continue
-        rest = parts[i + 1:]  # a submodule's (`modules/libs/foo/`, nested ones too) or a worktree's
-        if any(_is(r, "hooks") for r in rest[:-1]) or _is(rest[-1], "hooks") \
-                or any(_is(rest[-1], n) for n in ("config", "config.worktree")):
+        rest = parts[i + 1 :]  # a submodule's (`modules/libs/foo/`, nested ones too) or a worktree's
+        if (
+            any(_is(r, "hooks") for r in rest[:-1])
+            or _is(rest[-1], "hooks")
+            or any(_is(rest[-1], n) for n in ("config", "config.worktree"))
+        ):
             return "/".join(parts[i:])
     try:
         full = Path(os.path.normpath(os.path.abspath(_full(clean, cwd))))
@@ -677,14 +758,13 @@ def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
             if _name(w) != "git":
                 continue
             sub, j = _git_sub(seg, i)
-            if sub == "config" and (found := _git_config_write(seg[j + 1:])):
+            if sub == "config" and (found := _git_config_write(seg[j + 1 :])):
                 return found
-            if sub in ("init", "clone") and any(x == "--template" or x.startswith("--template=") for x in seg[j + 1:]):
+            if sub in ("init", "clone") and any(x == "--template" or x.startswith("--template=") for x in seg[j + 1 :]):
                 return f"git {sub} --template"
     named = next((n for w in words for c in re.split(r"[=<>]", w) if c and (n := git_runs_file(c, cwd))), None)
     gitdir = re.search(r"(?i)(?<![\w.])\.git(?=[/\s'\";|&)]|$)", command)
-    if named is None and gitdir \
-            and re.search(r"(?i)\b(hooks|config(\.worktree)?)\b", command[gitdir.end():]):
+    if named is None and gitdir and re.search(r"(?i)\b(hooks|config(\.worktree)?)\b", command[gitdir.end() :]):
         named = ".git (named in the command)"  # cd .git && cp x hooks/..., d=.git; ..., python -c "open(...)"
     if named is None:
         return None
@@ -700,8 +780,8 @@ def _unquoted_lines(command: str) -> str:
     while i < len(command):
         ch = command[i]
         if ch == "\\" and quote != "'":
-            if command[i + 1:i + 2] != "\n":  # a backslash and a newline join two lines, as bash does
-                out.append(command[i:i + 2])
+            if command[i + 1 : i + 2] != "\n":  # a backslash and a newline join two lines, as bash does
+                out.append(command[i : i + 2])
             i += 2
             continue
         if quote:
@@ -748,8 +828,18 @@ def _shell_segments(command: str) -> list[list[str]]:
 
 
 # git's own options that take the next word as their value (`git -C dir config ...`).
-GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env",
-                  "--super-prefix", "--list-cmds", "--attr-source"}
+GIT_VALUE_OPTS = {
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--exec-path",
+    "--config-env",
+    "--super-prefix",
+    "--list-cmds",
+    "--attr-source",
+}
 
 
 def _git_sub(seg: list[str], i: int) -> tuple[str, int]:
@@ -844,7 +934,7 @@ def _writes(command: str) -> bool:
         prog = _name(tokens[i])
         if prog in READERS:
             continue
-        seg = tokens[i:next((j for j in range(i + 1, len(tokens)) if tokens[j] in SEP), len(tokens))]
+        seg = tokens[i : next((j for j in range(i + 1, len(tokens)) if tokens[j] in SEP), len(tokens))]
         sub, _ = _git_sub(seg, 0)
         if prog == "git" and sub in GIT_READS and not any(t == "-o" or t.startswith("--output") for t in seg):
             continue
@@ -861,7 +951,7 @@ def is_secret_file(path: str) -> bool:
     if is_env_file(path):
         return True
     parts = PurePath(path.strip("\"'")).parts
-    return any(tuple(parts[-len(tail):]) == tail for tail in SECRET_FILES if len(parts) >= len(tail))
+    return any(tuple(parts[-len(tail) :]) == tail for tail in SECRET_FILES if len(parts) >= len(tail))
 
 
 def secret_tail(path: str) -> str | None:
@@ -870,7 +960,7 @@ def secret_tail(path: str) -> str | None:
         return ".env"
     parts = PurePath(path.strip("\"'")).parts
     for tail in SECRET_FILES:
-        if len(parts) >= len(tail) and tuple(parts[-len(tail):]) == tail:
+        if len(parts) >= len(tail) and tuple(parts[-len(tail) :]) == tail:
             return "/".join(tail)
     return None
 
@@ -933,19 +1023,27 @@ def decide(tool: str, tool_input: dict, cwd: str | None = None) -> tuple[str, st
             return "ask", "searching a secret file may expose credentials", "secret-file-grep", ".env"
         return None
     if tool == "Bash":
-        if (tail := bash_secret_file(str(tool_input.get("command", "")))):
+        if tail := bash_secret_file(str(tool_input.get("command", ""))):
             return "ask", "this command touches a secret file and may expose credentials", "secret-file-bash", tail
         return None
     if tool not in ("Write", "Edit", "MultiEdit"):
         return None
     if is_secret_file(path):
-        return "deny", "writing secret files is blocked; use an .env.example with placeholder values", \
-            "secret-file-write", secret_tail(path) or ""
+        return (
+            "deny",
+            "writing secret files is blocked; use an .env.example with placeholder values",
+            "secret-file-write",
+            secret_tail(path) or "",
+        )
     text = written_text(tool, tool_input)
     for name, pattern in SECRET_PATTERNS:
         if pattern.search(text):
-            return "deny", f"content looks like a {name}; reference it via an environment variable instead", \
-                "secret-content", name
+            return (
+                "deny",
+                f"content looks like a {name}; reference it via an environment variable instead",
+                "secret-content",
+                name,
+            )
     return None
 
 
@@ -971,13 +1069,16 @@ def main() -> int:
         return 0
     found = evaluate(payload)
     if found:
-        json.dump({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": found[0],
-                "permissionDecisionReason": found[1],
-            }
-        }, sys.stdout)
+        json.dump(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": found[0],
+                    "permissionDecisionReason": found[1],
+                }
+            },
+            sys.stdout,
+        )
     return 0
 
 

@@ -1,8 +1,8 @@
 """Tests for scripts/retro_report.py (CLI), run as a subprocess against fixture run folders in temp
 dirs. ccusage is a stub on PATH (or absent). Never needs network or the real tool."""
+
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,21 +14,34 @@ from support import rmtree, stub_command
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "retro_report.py"
 
 COMPLETE = {
-    "slug": "001-done", "size": "standard", "mode": "supervised", "domains": ["scripting", "docs"],
-    "stage": "done", "blocked": None,
+    "slug": "001-done",
+    "size": "standard",
+    "mode": "supervised",
+    "domains": ["scripting", "docs"],
+    "stage": "done",
+    "blocked": None,
     "metrics": {
         "started_at": "2026-10-01T10:00:00+00:00",
-        "stage_started_at": {"intake": "2026-10-01T10:00:00+00:00", "spec": "2026-10-01T10:10:00+00:00",
-                             "done": "2026-10-02T10:00:00+00:00"},
-        "gates": {"spec": {"presented_at": "2026-10-01T10:20:00+00:00",
-                           "approved_at": "2026-10-01T10:40:00+00:00"}},
-        "reviews": {"total": 4, "first_pass": 3}, "retries": 1, "interventions": 2,
+        "stage_started_at": {
+            "intake": "2026-10-01T10:00:00+00:00",
+            "spec": "2026-10-01T10:10:00+00:00",
+            "done": "2026-10-02T10:00:00+00:00",
+        },
+        "gates": {"spec": {"presented_at": "2026-10-01T10:20:00+00:00", "approved_at": "2026-10-01T10:40:00+00:00"}},
+        "reviews": {"total": 4, "first_pass": 3},
+        "retries": 1,
+        "interventions": 2,
     },
 }
 OLD = {"slug": "002-old", "size": "small", "stage": "done"}
 INPROG = {"slug": "003-wip", "size": "standard", "mode": "auto", "stage": "implement"}
-BLOCKED = {"slug": "004-blocked", "size": "small", "mode": "auto", "stage": "plan",
-           "blocked": {"reason": "needs decision"}}
+BLOCKED = {
+    "slug": "004-blocked",
+    "size": "small",
+    "mode": "auto",
+    "stage": "plan",
+    "blocked": {"reason": "needs decision"},
+}
 
 
 def header_of(out: str, title: str) -> str:
@@ -57,8 +70,11 @@ class ReportTest(unittest.TestCase):
         self.run_dir(root, "002-old", OLD)
         self.run_dir(root, "003-wip", INPROG)
         d = self.run_dir(root, "004-blocked", BLOCKED)
-        (d / "log.md").write_text("## implementer · T1 · blocked\n**Open issues:** earlier snag\n\n"
-                                    "## implementer · T2 · blocked\n**Open issues:** needs decision\n", encoding="utf-8")
+        (d / "log.md").write_text(
+            "## implementer · T1 · blocked\n**Open issues:** earlier snag\n\n"
+            "## implementer · T2 · blocked\n**Open issues:** needs decision\n",
+            encoding="utf-8",
+        )
         self.run_dir(root, "005-bad", None, raw="{not json")
 
     def stub(self, body: str):
@@ -66,8 +82,14 @@ class ReportTest(unittest.TestCase):
 
     def cli(self, *args, cwd=None, path=None):
         env = {**os.environ, "PATH": path if path is not None else str(self.bin)}
-        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
-                              cwd=cwd or self.tmp, env=env, timeout=60)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            cwd=cwd or self.tmp,
+            env=env,
+            timeout=60,
+        )
 
     def test_help_lists_flags(self):
         r = self.cli("--help")
@@ -120,23 +142,30 @@ class ReportTest(unittest.TestCase):
 
     def test_post_merge_columns_and_aggregates(self):
         self.fixtures(self.tmp)
-        self.run_dir(self.tmp, "006-merged", {
-            "slug": "006-merged", "size": "small", "stage": "done",
-            "watch": {"outcome": "merged", "post_merge": "regression", "ci_failures": [{}, {}],
-                      "review_rounds": 3},
-            "metrics": {"time_to_merge": 42}})
+        self.run_dir(
+            self.tmp,
+            "006-merged",
+            {
+                "slug": "006-merged",
+                "size": "small",
+                "stage": "done",
+                "watch": {"outcome": "merged", "post_merge": "regression", "ci_failures": [{}, {}], "review_rounds": 3},
+                "metrics": {"time_to_merge": 42},
+            },
+        )
         out = self.cli("--root", ".").stdout
         header = next(l for l in out.splitlines() if l.startswith("| Run"))
         cols = [c.strip() for c in header.strip("|").split("|")]
         i = cols.index("Criteria")
-        self.assertEqual(cols[i + 1:i + 6],
-                         ["Outcome", "Post-merge", "Time to merge", "Review rounds", "CI failures"])
+        self.assertEqual(
+            cols[i + 1 : i + 6], ["Outcome", "Post-merge", "Time to merge", "Review rounds", "CI failures"]
+        )
         row = next(l for l in out.splitlines() if "006-merged" in l and l.startswith("| "))
         cells = [c.strip() for c in row.strip("|").split("|")]
-        self.assertEqual(cells[i + 1:i + 6], ["merged", "regression", "42", "3", "2"])
+        self.assertEqual(cells[i + 1 : i + 6], ["merged", "regression", "42", "3", "2"])
         old = next(l for l in out.splitlines() if "002-old" in l and l.startswith("| "))
         cells = [c.strip() for c in old.strip("|").split("|")]
-        self.assertEqual(cells[i + 1:i + 6], ["unknown"] * 5)
+        self.assertEqual(cells[i + 1 : i + 6], ["unknown"] * 5)
         for h in ("Avg time to merge", "Merged", "Abandoned", "Regressions"):
             self.assertIn(h, header_of(out, "### Overall"))
         self.assertIn("42 (n=1)", out)
@@ -193,9 +222,11 @@ class ReportTest(unittest.TestCase):
     def test_ccusage_period_total(self):
         self.fixtures(self.tmp)
         out = {"totals": {"totalTokens": 1234, "totalCost": 5.5}}
-        self.stub("import json, sys\n"
-                  f"open({str(self.calls)!r}, 'w').write(' '.join(sys.argv[1:]))\n"
-                  f"print({json.dumps(json.dumps(out))})")
+        self.stub(
+            "import json, sys\n"
+            f"open({str(self.calls)!r}, 'w').write(' '.join(sys.argv[1:]))\n"
+            f"print({json.dumps(json.dumps(out))})"
+        )
         r = self.cli("--root", ".", "--ccusage")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("1234", r.stdout)

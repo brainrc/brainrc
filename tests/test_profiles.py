@@ -1,9 +1,9 @@
 """Profiles and excludes (#173): what one machine installs, in brainrc.local.toml."""
+
 import contextlib
 import io
 import json
 import os
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -139,9 +139,14 @@ class ProfileConfigTest(ProfileCase):
 
         def ask(question, default=True):
             return False if "gatework" in question else next(answers)
+
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch("sys.stdin", feed), \
-                mock.patch.object(brainrc.init, "_ask", ask), mock.patch("sys.stdin.isatty", return_value=True):
+        with (
+            contextlib.redirect_stdout(out),
+            mock.patch("sys.stdin", feed),
+            mock.patch.object(brainrc.init, "_ask", ask),
+            mock.patch("sys.stdin.isatty", return_value=True),
+        ):
             code = brainrc.init.cmd_init(adopt=False)
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("enabled = false", (self.repo / "packs.local.toml").read_text())

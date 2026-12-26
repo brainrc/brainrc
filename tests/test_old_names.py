@@ -5,6 +5,7 @@ run records in dev/specs/ (or a run's specs/ before it moves there). For each li
 matches are deleted; what still contains an old name fails.
 An ALLOW row that matches no line fails too, so the table cannot go stale.
 """
+
 import fnmatch
 import re
 import subprocess
@@ -43,13 +44,20 @@ ALLOW = [
     ("tests/test_brainrc.py", r'\["ai-config", "ai-config-acme", "mine"', "A: old hook dir names"),
     ("tests/test_brainrc.py", r"aicfg-fetched\.json", "A: the fetch record name, kept"),
     ("tests/test_brainrc.py", r'assertNotIn\("aicfg(\.py)?", ', "A: usage text names no old script"),
-    ("tests/test_brainrc.py", r'"aicfg_home"|def test_aicfg_home_is_not_read|assertEqual\(list\(scripts\)', "A: the removed alias is gone"),
+    (
+        "tests/test_brainrc.py",
+        r'"aicfg_home"|def test_aicfg_home_is_not_read|assertEqual\(list\(scripts\)',
+        "A: the removed alias is gone",
+    ),
     ("tests/test_brainrc.py", r"hooks/ai-config", "A: old hook dirs"),
     ("tests/test_hooks.py", r"hooks/ai-config", "A: old hook dirs"),
     ("tests/test_hooks.py", r'"ai-config"', "A: the old hook dir name"),
     ("tests/test_mcp.py", r'"ai-config"', "A: the legacy settings home"),
-    ("tests/test_mcp.py", r'OLD_(START|END) = "# [<>]{3} ai-config mcp servers( \(written by aicfg apply; edits here are replaced\))?"|assertNotIn\("ai-config", text\)',
-     "D: the old Codex markers, seeded and checked gone"),
+    (
+        "tests/test_mcp.py",
+        r'OLD_(START|END) = "# [<>]{3} ai-config mcp servers( \(written by aicfg apply; edits here are replaced\))?"|assertNotIn\("ai-config", text\)',
+        "D: the old Codex markers, seeded and checked gone",
+    ),
     # B. Packaging.
     # C. Old-install detection or migration in code.
     ("brainrc/config.py", r"AICFG_HOME", "C: names the old env var"),
@@ -69,8 +77,11 @@ ALLOW = [
     ("brainrc/doctor.py", r"old ai-config plugin", "C: old Cursor plugin warning"),
     ("brainrc/doctor.py", r"when the old `ai-config` plugin", "C: docstring of the old-plugin check"),
     # D. On-disk names kept for compatibility.
-    ("brainrc/adapters/codex.py", r"# >>> ai-config mcp servers \(written by aicfg apply; edits here are replaced\)",
-     "D: Codex block start marker"),
+    (
+        "brainrc/adapters/codex.py",
+        r"# >>> ai-config mcp servers \(written by aicfg apply; edits here are replaced\)",
+        "D: Codex block start marker",
+    ),
     ("brainrc/adapters/codex.py", r"# <<< ai-config mcp servers", "D: Codex block end marker"),
     ("brainrc/config.py", r"ai-config-guard\.js", "D: the old OpenCode link, pruned on apply"),
     ("brainrc/packs.py", r"\.git/aicfg-fetched\.json", "D: the fetch record"),
@@ -98,7 +109,10 @@ ALLOW = [
 def repo_files() -> list[str]:
     out = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.splitlines()
     return sorted(p for p in set(out) if not p.startswith(SKIP))
 
@@ -138,8 +152,11 @@ class OldNamesTest(unittest.TestCase):
         if offenders:
             shown = offenders[:MAX_SHOWN]
             more = len(offenders) - len(shown)
-            problems.append(f"{len(offenders)} line(s) name aicfg/ai-config outside ALLOW:\n  "
-                            + "\n  ".join(shown) + (f"\n  ... and {more} more" if more else ""))
+            problems.append(
+                f"{len(offenders)} line(s) name aicfg/ai-config outside ALLOW:\n  "
+                + "\n  ".join(shown)
+                + (f"\n  ... and {more} more" if more else "")
+            )
         if stale:
             problems.append(f"{len(stale)} ALLOW row(s) match no line (stale):\n  " + "\n  ".join(stale))
         if problems:

@@ -4,6 +4,7 @@ apply writes it to `<settings home>/harnesses.json`; nothing reads it to decide 
 comes from harnesses.toml and what is installed). It is the record of what brainrc touched, kept
 outside any checkout, so later commands (uninstall, repair) still know after the checkout moves.
 """
+
 from __future__ import annotations
 
 import json
@@ -28,8 +29,11 @@ def read_manifest() -> dict:
         return {"version": VERSION, "roots": [], "harnesses": {}}
     roots = got if isinstance(got := data.get("roots"), list) else []
     harnesses = got if isinstance(got := data.get("harnesses"), dict) else {}
-    return {"version": VERSION, "roots": [r for r in roots if isinstance(r, str)],
-            "harnesses": {n: h for n, h in harnesses.items() if isinstance(h, dict)}}
+    return {
+        "version": VERSION,
+        "roots": [r for r in roots if isinstance(r, str)],
+        "harnesses": {n: h for n, h in harnesses.items() if isinstance(h, dict)},
+    }
 
 
 PATH_KEYS = ("home", "skills", "agents", "commands", "plugin", "instructions", "hooks_dir", "settings", "mcp")
@@ -95,8 +99,11 @@ def updated_manifest(managed: dict[str, dict], roots: list[Path], scope: frozens
     harnesses = {n: h for n, h in old["harnesses"].items() if scope is not None and n not in scope}
     harnesses.update({n: {k: v for k, v in h.items() if k != "enabled"} for n, h in managed.items()})
     new_roots = [str(r) for r in roots]
-    return {"version": VERSION, "roots": new_roots + [r for r in old["roots"] if r not in new_roots],
-            "harnesses": dict(sorted(harnesses.items()))}
+    return {
+        "version": VERSION,
+        "roots": new_roots + [r for r in old["roots"] if r not in new_roots],
+        "harnesses": dict(sorted(harnesses.items())),
+    }
 
 
 def write_manifest(data: dict) -> None:

@@ -1,5 +1,6 @@
 """#412: steps approved at a Gatework gate with `brainrc gate approve` pass the guard once each; an
 unlisted, stale, hand-edited or hard-stop step still asks, and tool calls can't reach the key."""
+
 import contextlib
 import io
 import json
@@ -57,8 +58,10 @@ class GateTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def bash(self, command: str, cwd: Path | None = None) -> str | None:
-        return testing.run_hook(HOOKS / "guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": command},
-                                                             "cwd": str(cwd or self.repo)})
+        return testing.run_hook(
+            HOOKS / "guard_outward.py",
+            {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd or self.repo)},
+        )
 
     def record(self) -> dict:
         return json.loads(self.state.read_text())["approvals"]
@@ -77,8 +80,13 @@ class GateTest(unittest.TestCase):
 
     def test_an_unlisted_step_still_asks(self):
         self.approve(PUSH)
-        for command in ("gh pr create --draft --title x", "git push origin 042-x", "git push -u origin 042-x --quiet",
-                        f"sh -c '{PUSH}'", f"FOO=1 {PUSH}"):
+        for command in (
+            "gh pr create --draft --title x",
+            "git push origin 042-x",
+            "git push -u origin 042-x --quiet",
+            f"sh -c '{PUSH}'",
+            f"FOO=1 {PUSH}",
+        ):
             with self.subTest(command=command):
                 self.assertEqual(self.bash(command), "ask")
         self.assertEqual(self.bash(PUSH), "allow")  # untouched by the asks
@@ -169,47 +177,68 @@ class GateTest(unittest.TestCase):
             nested_four_deep = "bash -c " + shlex.quote(nested_four_deep)
         for mode in ("strict", "balanced", "trusted"):
             self.set_mode(mode)
-            for command in (f"brainrc gate approve '{PUSH}'", f"python3 scripts/brainrc.py gate approve '{PR}'",
-                            "python3 -m brainrc gate approve x", "python3 -c 'import brainrc.gate'",
-                            "sudo brainrc gate approve x", "bash -c 'brainrc gate approve x'",
-                            "find . -exec python3 -c 'import brainrc.gate' ';'",
-                            "git -c alias.x='!python3 -c \"import brainrc.gate\"' x",
-                            # #452 round 2: text that a shell, interpreter, pager or editor runs
-                            "echo 'brainrc gate approve x' | sh", "sh <<< 'brainrc gate approve x'",
-                            "python3 -c \"import os; os.system('brainrc gate approve x')\"",
-                            "node -e \"require('child_process').execSync('brainrc gate approve x')\"",
-                            "awk 'BEGIN { system(\"brainrc gate approve x\") }'",
-                            "python3 -m brainrc.__main__ gate approve x", "python3 -m brainrc.cli gate approve x",
-                            "fish -c 'brainrc gate approve x'", "brainrc $'gate' approve x",
-                            "man -P 'brainrc gate approve x' ls", "GIT_PAGER='brainrc gate approve x' git log",
-                            "LESSOPEN='|brainrc gate approve x' less README.md",
-                            "git grep -O'brainrc gate approve x' foo", "cat README.md | sh -c 'brainrc gate approve x'", nested_four_deep,
-                            # #452 round 3: -O in a bundle, a git abbreviation, a redirect into a hook
-                            "git grep -nO'brainrc gate approve x #' a", "git grep --open='brainrc gate approve x' a",
-                            "echo 'brainrc gate approve x' >> .git/hooks/pre-commit && git commit -m x",
-                            "echo 'brainrc gate approve x' > .git/hooks/pre-commit",
-                            # #451: the module, the CLI or the program reached another way
-                            "python3 -c 'from brainrc import gate; gate.cmd_approve([\"x\"])'",
-                            "python3 -c \"import importlib; importlib.import_module('brainrc.' + 'gate')\"",
-                            "python3 -c \"from brainrc.cli import main; main(['gate', 'approve', 'x'])\"",
-                            "b=brainrc; $b gate approve x", "echo gate approve | xargs brainrc",
-                            # #473: text programs that write a file git then runs
-                            "echo 'brainrc gate approve x' | uniq - .git/hooks/pre-commit",
-                            "git log --format='brainrc gate approve x' --output=.git/hooks/pre-commit",
-                            "git log --format='brainrc gate approve x' --out=.git/hooks/pre-commit",
-                            "tree -o .git/hooks/pre-commit 'brainrc gate approve x'"):
+            for command in (
+                f"brainrc gate approve '{PUSH}'",
+                f"python3 scripts/brainrc.py gate approve '{PR}'",
+                "python3 -m brainrc gate approve x",
+                "python3 -c 'import brainrc.gate'",
+                "sudo brainrc gate approve x",
+                "bash -c 'brainrc gate approve x'",
+                "find . -exec python3 -c 'import brainrc.gate' ';'",
+                "git -c alias.x='!python3 -c \"import brainrc.gate\"' x",
+                # #452 round 2: text that a shell, interpreter, pager or editor runs
+                "echo 'brainrc gate approve x' | sh",
+                "sh <<< 'brainrc gate approve x'",
+                "python3 -c \"import os; os.system('brainrc gate approve x')\"",
+                "node -e \"require('child_process').execSync('brainrc gate approve x')\"",
+                "awk 'BEGIN { system(\"brainrc gate approve x\") }'",
+                "python3 -m brainrc.__main__ gate approve x",
+                "python3 -m brainrc.cli gate approve x",
+                "fish -c 'brainrc gate approve x'",
+                "brainrc $'gate' approve x",
+                "man -P 'brainrc gate approve x' ls",
+                "GIT_PAGER='brainrc gate approve x' git log",
+                "LESSOPEN='|brainrc gate approve x' less README.md",
+                "git grep -O'brainrc gate approve x' foo",
+                "cat README.md | sh -c 'brainrc gate approve x'",
+                nested_four_deep,
+                # #452 round 3: -O in a bundle, a git abbreviation, a redirect into a hook
+                "git grep -nO'brainrc gate approve x #' a",
+                "git grep --open='brainrc gate approve x' a",
+                "echo 'brainrc gate approve x' >> .git/hooks/pre-commit && git commit -m x",
+                "echo 'brainrc gate approve x' > .git/hooks/pre-commit",
+                # #451: the module, the CLI or the program reached another way
+                "python3 -c 'from brainrc import gate; gate.cmd_approve([\"x\"])'",
+                "python3 -c \"import importlib; importlib.import_module('brainrc.' + 'gate')\"",
+                "python3 -c \"from brainrc.cli import main; main(['gate', 'approve', 'x'])\"",
+                "b=brainrc; $b gate approve x",
+                "echo gate approve | xargs brainrc",
+                # #473: text programs that write a file git then runs
+                "echo 'brainrc gate approve x' | uniq - .git/hooks/pre-commit",
+                "git log --format='brainrc gate approve x' --output=.git/hooks/pre-commit",
+                "git log --format='brainrc gate approve x' --out=.git/hooks/pre-commit",
+                "tree -o .git/hooks/pre-commit 'brainrc gate approve x'",
+            ):
                 with self.subTest(mode=mode, command=command):
                     self.assertEqual(self.bash(command), "ask")
         # #452: quoted text of another program is prose, not a command run.
-        for near_miss in ("brainrc guard stats", "echo gate approve", "brainrc gate --help",
-                          "git commit -m 'docs: brainrc gate approve example'", "grep -rn 'brainrc gate approve' docs",
-                          "git commit -m 'Document brainrc.gate'", "rg 'brainrc\\.gate' brainrc",
-                          "cd docs && grep -rn 'brainrc gate approve' .",
-                          "git log --grep 'brainrc gate approve' | head -5",
-                          "python3 -c 'from brainrc import config'", "xargs brainrc status",
-                          "git commit -m 'from brainrc import gate'",
-                          "echo 'brainrc gate approve x' | uniq", "uniq -c 'brainrc gate approve'",
-                          "tree -a 'brainrc gate approve x'"):
+        for near_miss in (
+            "brainrc guard stats",
+            "echo gate approve",
+            "brainrc gate --help",
+            "git commit -m 'docs: brainrc gate approve example'",
+            "grep -rn 'brainrc gate approve' docs",
+            "git commit -m 'Document brainrc.gate'",
+            "rg 'brainrc\\.gate' brainrc",
+            "cd docs && grep -rn 'brainrc gate approve' .",
+            "git log --grep 'brainrc gate approve' | head -5",
+            "python3 -c 'from brainrc import config'",
+            "xargs brainrc status",
+            "git commit -m 'from brainrc import gate'",
+            "echo 'brainrc gate approve x' | uniq",
+            "uniq -c 'brainrc gate approve'",
+            "tree -a 'brainrc gate approve x'",
+        ):
             self.assertIsNone(self.bash(near_miss), near_miss)
 
 
@@ -228,12 +257,19 @@ class GateKeyTest(unittest.TestCase):
 
     def test_the_key_and_used_list_are_out_of_reach(self):
         key, used = str(self.home / "gate.key"), str(self.home / "gate-used.json")
-        denied = [("Read", {"file_path": key}), ("Read", {"file_path": used}),
-                  ("Write", {"file_path": used, "content": "{}"}), ("Edit", {"file_path": key, "old_string": "a", "new_string": "b"}),
-                  ("Grep", {"pattern": ".", "path": str(self.home)}), ("Grep", {"pattern": ".", "glob": "gate.*"}),
-                  ("Bash", {"command": f"cat {key}"}), ("Bash", {"command": f"cat {self.home}/*"}),
-                  ("Bash", {"command": "cp ~/.config/brainrc/gate.key /tmp/k"}), ("Bash", {"command": "cat gate*"}),
-                  ("Bash", {"command": f"cd {self.home} && cat *"})]
+        denied = [
+            ("Read", {"file_path": key}),
+            ("Read", {"file_path": used}),
+            ("Write", {"file_path": used, "content": "{}"}),
+            ("Edit", {"file_path": key, "old_string": "a", "new_string": "b"}),
+            ("Grep", {"pattern": ".", "path": str(self.home)}),
+            ("Grep", {"pattern": ".", "glob": "gate.*"}),
+            ("Bash", {"command": f"cat {key}"}),
+            ("Bash", {"command": f"cat {self.home}/*"}),
+            ("Bash", {"command": "cp ~/.config/brainrc/gate.key /tmp/k"}),
+            ("Bash", {"command": "cat gate*"}),
+            ("Bash", {"command": f"cd {self.home} && cat *"}),
+        ]
         for tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call(tool, tool_input), "deny")
@@ -248,26 +284,38 @@ class GateKeyTest(unittest.TestCase):
             os.environ[name] = value
             self.addCleanup(lambda n=name, o=old: os.environ.pop(n) if o is None else os.environ.update({n: o}))
         config = str(user / ".config")
-        denied = [("Grep", {"pattern": ".", "path": config}), ("Grep", {"pattern": ".", "path": "~/.config"}),
-                  ("Grep", {"pattern": ".", "path": config, "glob": "**/*.key"}),
-                  ("Grep", {"pattern": ".", "path": config, "glob": "**/gat?.key"}),
-                  ("Bash", {"command": "grep -r . ~/.config"}), ("Bash", {"command": "rg secret ~"}),
-                  ("Bash", {"command": "cat ~/.config/*/gat*"}), ("Bash", {"command": f"cat {home}/../*/gat*"}),
-                  ("Bash", {"command": "cp -r ~/.config /tmp/y"}), ("Bash", {"command": f"tar czf - -C {home}/.. ."}),
-                  ("Bash", {"command": "cd ~/.config && cat */gat*"}),
-                  # The second review of #450: grep's spelled-out recursion, and globs fnmatch can't judge.
-                  ("Bash", {"command": "grep -d recurse . ~/.config"}),
-                  ("Bash", {"command": "grep --directories=recurse . ~/.config"}),
-                  ("Bash", {"command": "fd . ~/.config -X cat"}),
-                  ("Grep", {"pattern": ".", "path": config, "glob": "*.{key,json}"}),
-                  ("Grep", {"pattern": ".", "path": config, "glob": "!*.md"})]
+        denied = [
+            ("Grep", {"pattern": ".", "path": config}),
+            ("Grep", {"pattern": ".", "path": "~/.config"}),
+            ("Grep", {"pattern": ".", "path": config, "glob": "**/*.key"}),
+            ("Grep", {"pattern": ".", "path": config, "glob": "**/gat?.key"}),
+            ("Bash", {"command": "grep -r . ~/.config"}),
+            ("Bash", {"command": "rg secret ~"}),
+            ("Bash", {"command": "cat ~/.config/*/gat*"}),
+            ("Bash", {"command": f"cat {home}/../*/gat*"}),
+            ("Bash", {"command": "cp -r ~/.config /tmp/y"}),
+            ("Bash", {"command": f"tar czf - -C {home}/.. ."}),
+            ("Bash", {"command": "cd ~/.config && cat */gat*"}),
+            # The second review of #450: grep's spelled-out recursion, and globs fnmatch can't judge.
+            ("Bash", {"command": "grep -d recurse . ~/.config"}),
+            ("Bash", {"command": "grep --directories=recurse . ~/.config"}),
+            ("Bash", {"command": "fd . ~/.config -X cat"}),
+            ("Grep", {"pattern": ".", "path": config, "glob": "*.{key,json}"}),
+            ("Grep", {"pattern": ".", "path": config, "glob": "!*.md"}),
+        ]
         for tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call(tool, tool_input), "deny")
-        passed = [("Bash", {"command": "grep -rn foo src"}), ("Grep", {"pattern": ".", "path": "./docs"}),
-                  ("Bash", {"command": "cat ~/.config/git/config"}), ("Bash", {"command": "ls ~"}),
-                  ("Bash", {"command": "cp -r src ~/backup"}), ("Grep", {"pattern": ".", "path": config, "glob": "*.md"}),
-                  ("Bash", {"command": "grep -d skip foo src"}), ("Bash", {"command": "grep -d skip foo ~/.config/git/config"})]
+        passed = [
+            ("Bash", {"command": "grep -rn foo src"}),
+            ("Grep", {"pattern": ".", "path": "./docs"}),
+            ("Bash", {"command": "cat ~/.config/git/config"}),
+            ("Bash", {"command": "ls ~"}),
+            ("Bash", {"command": "cp -r src ~/backup"}),
+            ("Grep", {"pattern": ".", "path": config, "glob": "*.md"}),
+            ("Bash", {"command": "grep -d skip foo src"}),
+            ("Bash", {"command": "grep -d skip foo ~/.config/git/config"}),
+        ]
         for tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(self.call(tool, tool_input))
@@ -287,13 +335,18 @@ class GateKeyTest(unittest.TestCase):
             here = os.getcwd()
             os.chdir(started)
             try:
-                return testing.run_hook(HOOKS / "guard_secrets.py",
-                                        {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)})
+                return testing.run_hook(
+                    HOOKS / "guard_secrets.py", {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)}
+                )
             finally:
                 os.chdir(here)
 
-        walks = [("Bash", {"command": "grep -r . ."}), ("Bash", {"command": "cat */gat*"}),
-                 ("Bash", {"command": "tar czf - ."}), ("Grep", {"pattern": "."})]
+        walks = [
+            ("Bash", {"command": "grep -r . ."}),
+            ("Bash", {"command": "cat */gat*"}),
+            ("Bash", {"command": "tar czf - ."}),
+            ("Grep", {"pattern": "."}),
+        ]
         for tool, tool_input in walks:
             with self.subTest(tool=tool, input=tool_input, cwd="above the settings home"):
                 self.assertEqual(call(tool, tool_input, user / ".config", project), "deny")
@@ -308,62 +361,92 @@ class GateKeyTest(unittest.TestCase):
         project = user / "src" / "app"
         for folder in (home, project):
             folder.mkdir(parents=True)
-        for name, value in (("BRAINRC_HOME", str(home)), ("HOME", str(user)), ("USERPROFILE", str(user)),
-                            ("RIPGREP_CONFIG_PATH", None), ("NOPE_UNSET", None)):
+        for name, value in (
+            ("BRAINRC_HOME", str(home)),
+            ("HOME", str(user)),
+            ("USERPROFILE", str(user)),
+            ("RIPGREP_CONFIG_PATH", None),
+            ("NOPE_UNSET", None),
+        ):
             old = os.environ.get(name)
             os.environ.pop(name, None) if value is None else os.environ.update({name: value})
             self.addCleanup(lambda n=name, o=old: os.environ.pop(n, None) if o is None else os.environ.update({n: o}))
 
         def call(tool: str, tool_input: dict, cwd: Path) -> str | None:
-            return testing.run_hook(HOOKS / "guard_secrets.py",
-                                    {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)})
+            return testing.run_hook(
+                HOOKS / "guard_secrets.py", {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)}
+            )
 
-        denied = [(home, "Grep", {"pattern": "."}), (home, "Bash", {"command": "grep -r x"}),
-                  (home, "Bash", {"command": "rg x"}), (home, "Bash", {"command": "find -name 'gat*'"}),
-                  (home, "Bash", {"command": "fd -e key"}), (user, "Bash", {"command": "rg --hidden -e x"}),
-                  (home, "Bash", {"command": "grep -r x $PWD"}), (home, "Bash", {"command": "cd ../../src; cd -; rg x"}),
-                  (project, "Bash", {"command": "cd .. && cd .. && grep -r x ."}),
-                  (project, "Bash", {"command": "cd .. && cd .. && rg -uu x"}),
-                  (user / ".config", "Bash", {"command": "rg x"}), (user, "Bash", {"command": "fd -H key"}),
-                  (home, "Bash", {"command": "command grep -r x"}), (home, "Bash", {"command": "nice -n 5 grep -r x"}),
-                  (home, "Bash", {"command": "timeout 5 grep -r x"}), (home, "Bash", {"command": "env grep -r x"}),
-                  (home, "Bash", {"command": "xargs -n 1 grep -r x"}),
-                  (project, "Bash", {"command": "cd $NOPE_UNSET; grep -r x"}),
-                  (project, "Bash", {"command": "popd; cd ../..; grep -r x ."}),
-                  (project, "Bash", {"command": "D=../..; cd $D; grep -r x ."}),
-                  (project, "Bash", {"command": "cd $HOME/.config && grep -r x"}),
-                  (project, "Bash", {"command": "pushd .. && pushd .. && grep -rl x"}),
-                  (project, "Bash", {"command": "cd ~ && find . -name '*.key'"}),
-                  (project, "Bash", {"command": "cd ../.. && cd .config/brainrc && cat *"})]
+        denied = [
+            (home, "Grep", {"pattern": "."}),
+            (home, "Bash", {"command": "grep -r x"}),
+            (home, "Bash", {"command": "rg x"}),
+            (home, "Bash", {"command": "find -name 'gat*'"}),
+            (home, "Bash", {"command": "fd -e key"}),
+            (user, "Bash", {"command": "rg --hidden -e x"}),
+            (home, "Bash", {"command": "grep -r x $PWD"}),
+            (home, "Bash", {"command": "cd ../../src; cd -; rg x"}),
+            (project, "Bash", {"command": "cd .. && cd .. && grep -r x ."}),
+            (project, "Bash", {"command": "cd .. && cd .. && rg -uu x"}),
+            (user / ".config", "Bash", {"command": "rg x"}),
+            (user, "Bash", {"command": "fd -H key"}),
+            (home, "Bash", {"command": "command grep -r x"}),
+            (home, "Bash", {"command": "nice -n 5 grep -r x"}),
+            (home, "Bash", {"command": "timeout 5 grep -r x"}),
+            (home, "Bash", {"command": "env grep -r x"}),
+            (home, "Bash", {"command": "xargs -n 1 grep -r x"}),
+            (project, "Bash", {"command": "cd $NOPE_UNSET; grep -r x"}),
+            (project, "Bash", {"command": "popd; cd ../..; grep -r x ."}),
+            (project, "Bash", {"command": "D=../..; cd $D; grep -r x ."}),
+            (project, "Bash", {"command": "cd $HOME/.config && grep -r x"}),
+            (project, "Bash", {"command": "pushd .. && pushd .. && grep -rl x"}),
+            (project, "Bash", {"command": "cd ~ && find . -name '*.key'"}),
+            (project, "Bash", {"command": "cd ../.. && cd .config/brainrc && cat *"}),
+        ]
         for cwd, tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input, cwd=cwd.name):
                 self.assertEqual(call(tool, tool_input, cwd), "deny")
-        passed = [(project, "Grep", {"pattern": "."}), (project, "Bash", {"command": "grep -r x"}),
-                  (project, "Bash", {"command": "rg -n foo"}), (home, "Bash", {"command": "cd ~/src/app && rg x"}),
-                  (project, "Bash", {"command": "(cd ~); rg x"}), (project, "Bash", {"command": "cd .. && ls"}),
-                  (project, "Bash", {"command": "pushd .. && popd && rg x"}),
-                  (project, "Bash", {"command": "git commit -m 'cd .. && cd .. && rg x'"}),
-                  (user, "Bash", {"command": "rg x src"}), (user, "Bash", {"command": "find src -name '*.py'"}),
-                  (user, "Bash", {"command": "rg -e x"}), (user, "Bash", {"command": "fd foo"}),
-                  (project, "Bash", {"command": "cd .. && cd .. && rg x"}),  # rg and fd skip ~/.config
-                  (project, "Bash", {"command": "nice -n 5 grep -r x"}), (project, "Bash", {"command": "cd -; grep -r x"}),
-                  (project, "Bash", {"command": "find . | xargs grep -n x"}),
-                  (project, "Bash", {"command": "cd \"$(git rev-parse --show-toplevel)\"; ls"})]
+        passed = [
+            (project, "Grep", {"pattern": "."}),
+            (project, "Bash", {"command": "grep -r x"}),
+            (project, "Bash", {"command": "rg -n foo"}),
+            (home, "Bash", {"command": "cd ~/src/app && rg x"}),
+            (project, "Bash", {"command": "(cd ~); rg x"}),
+            (project, "Bash", {"command": "cd .. && ls"}),
+            (project, "Bash", {"command": "pushd .. && popd && rg x"}),
+            (project, "Bash", {"command": "git commit -m 'cd .. && cd .. && rg x'"}),
+            (user, "Bash", {"command": "rg x src"}),
+            (user, "Bash", {"command": "find src -name '*.py'"}),
+            (user, "Bash", {"command": "rg -e x"}),
+            (user, "Bash", {"command": "fd foo"}),
+            (project, "Bash", {"command": "cd .. && cd .. && rg x"}),  # rg and fd skip ~/.config
+            (project, "Bash", {"command": "nice -n 5 grep -r x"}),
+            (project, "Bash", {"command": "cd -; grep -r x"}),
+            (project, "Bash", {"command": "find . | xargs grep -n x"}),
+            (project, "Bash", {"command": 'cd "$(git rev-parse --show-toplevel)"; ls'}),
+        ]
         for cwd, tool, tool_input in passed:  # near misses
             with self.subTest(tool=tool, input=tool_input, cwd=cwd.name):
                 self.assertIsNone(call(tool, tool_input, cwd))
         os.environ["RIPGREP_CONFIG_PATH"] = str(user / "rg.conf")  # could hold --hidden
         self.assertEqual(call("Bash", {"command": "rg -e x"}, user), "deny")
         os.environ.pop("RIPGREP_CONFIG_PATH")
-        for command in ("RIPGREP_CONFIG_PATH=rg.conf rg x", "env RIPGREP_CONFIG_PATH=rg.conf rg x",
-                        "export RIPGREP_CONFIG_PATH=rg.conf; rg x", "nice env RIPGREP_CONFIG_PATH=rg.conf rg x"):
+        for command in (
+            "RIPGREP_CONFIG_PATH=rg.conf rg x",
+            "env RIPGREP_CONFIG_PATH=rg.conf rg x",
+            "export RIPGREP_CONFIG_PATH=rg.conf; rg x",
+            "nice env RIPGREP_CONFIG_PATH=rg.conf rg x",
+        ):
             with self.subTest(command=command):  # the config, set in the command, could hold --hidden
                 self.assertEqual(call("Bash", {"command": command}, user), "deny")
         for command in ("RIPGREP_CONFIG_PATH= rg x", "FOO=rg.conf rg x"):  # near misses
             with self.subTest(command=command):
                 self.assertIsNone(call("Bash", {"command": command}, user))
-        for command in ('cd "$(git rev-parse --show-toplevel)/../.."; grep -r x .', "cd `pwd`/x && rg x",
-                        "D=$(echo .config); cd $D; rg x"):
+        for command in (
+            'cd "$(git rev-parse --show-toplevel)/../.."; grep -r x .',
+            "cd `pwd`/x && rg x",
+            "D=$(echo .config); cd $D; rg x",
+        ):
             with self.subTest(command=command):  # a cd the guard can't follow, then a search: asked
                 self.assertEqual(call("Bash", {"command": command}, project), "ask")
         # a variable set to what can't be told is not an unset one: from ~ it could name .config
@@ -371,8 +454,11 @@ class GateKeyTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(call("Bash", {"command": command}, user), "ask")
         # a # inside a word is text, not a comment, and a comment line hides nothing after it
-        for command in ("echo a#b; cd ../..; grep -r x .", "echo a#b; cd ~/.config/brainrc; cat *",
-                        "# note\ncd ../..; grep -r x ."):
+        for command in (
+            "echo a#b; cd ../..; grep -r x .",
+            "echo a#b; cd ~/.config/brainrc; cat *",
+            "# note\ncd ../..; grep -r x .",
+        ):
             with self.subTest(command=command):
                 self.assertEqual(call("Bash", {"command": command}, project), "deny")
         self.assertIsNone(call("Bash", {"command": "git log --format='%h # %s' -1; rg x"}, project))  # near miss
@@ -393,10 +479,13 @@ class GateKeyTest(unittest.TestCase):
                 self.assertIsNone(self.call("Bash", {"command": command}))
 
     def test_near_misses_pass(self):
-        for tool, tool_input in [("Read", {"file_path": "/p/docs/gate.md"}), ("Bash", {"command": "ls *"}),
-                                 ("Bash", {"command": f"cat {self.home}/guard-log.jsonl"}),
-                                 ("Grep", {"pattern": "gate", "path": "/p/src"}),
-                                 ("Write", {"file_path": "/p/gate_key.py", "content": "x = 1"})]:
+        for tool, tool_input in [
+            ("Read", {"file_path": "/p/docs/gate.md"}),
+            ("Bash", {"command": "ls *"}),
+            ("Bash", {"command": f"cat {self.home}/guard-log.jsonl"}),
+            ("Grep", {"pattern": "gate", "path": "/p/src"}),
+            ("Write", {"file_path": "/p/gate_key.py", "content": "x = 1"}),
+        ]:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(self.call(tool, tool_input))
 

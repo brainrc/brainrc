@@ -7,6 +7,7 @@ the same bytes) then let each step through once, as written, for 24 hours; a har
 The guard always asks before this command runs, so the person sees every step it names. A new
 approval replaces the last one and clears its used list.
 """
+
 from __future__ import annotations
 
 import hashlib

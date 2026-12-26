@@ -5,6 +5,7 @@ body taken from brainrc/_templates/items; brainrc.scaffold renders and writes it
 `new pack` and `import`. Then the pack is checked as `validate --pack` does. Asks for a missing
 description when stdin is a terminal.
 """
+
 from __future__ import annotations
 
 import re
@@ -13,11 +14,31 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import (KNOWN_MODELS, KNOWN_TOOLS, MODEL_ID, ConfigError, expand, load_harnesses, tilde, toml_error,
-                     write_text_atomic)
+from .config import (
+    KNOWN_MODELS,
+    KNOWN_TOOLS,
+    MODEL_ID,
+    ConfigError,
+    expand,
+    load_harnesses,
+    tilde,
+    toml_error,
+    write_text_atomic,
+)
 from .naming import NAME
-from .scaffold import (Agent, Command, Rule, Skill, _toml_string, add_files, agent_text, command_text, domains_row,
-                       render_rule, skill_text)
+from .scaffold import (
+    Agent,
+    Command,
+    Rule,
+    Skill,
+    _toml_string,
+    add_files,
+    agent_text,
+    command_text,
+    domains_row,
+    render_rule,
+    skill_text,
+)
 from .sources import Source, load_pack, markdown_files
 
 TEMPLATES = Path(__file__).resolve().parent / "_templates" / "items"
@@ -31,7 +52,7 @@ NAME_MAX = 64  # a skill's name (validate), and so any item's
 @dataclass
 class Item:
     kind: str
-    name: str                # as given: with or without the pack's prefix
+    name: str  # as given: with or without the pack's prefix
     description: str = ""
     domain: list[str] = field(default_factory=list)  # skill: the globs that make it a domain skill
     tools: str = AGENT_TOOLS
@@ -48,8 +69,10 @@ def find_pack(where: str | None) -> Source:
     for folder in (here, *here.parents):
         if (folder / "pack.toml").is_file():
             return load_pack(folder)
-    raise ConfigError("not inside a pack (no pack.toml here or above): cd into one, pass --pack DIR, "
-                      "or start one with `brainrc new pack`")
+    raise ConfigError(
+        "not inside a pack (no pack.toml here or above): cd into one, pass --pack DIR, "
+        "or start one with `brainrc new pack`"
+    )
 
 
 def slug_of(name: str, src: Source, kind: str) -> str:
@@ -76,9 +99,9 @@ def next_rule_number(src: Source) -> str:
     width = max(len(n) for n in found)
     last = max(int(n) for n in found)
     nn = (last // 10 + 1) * 10
-    if nn >= 10 ** width:
+    if nn >= 10**width:
         nn = last + 1
-    if nn >= 10 ** width:
+    if nn >= 10**width:
         raise ConfigError(f"rules/: no number left after {last:0{width}d}; renumber the rules first")
     return f"{nn:0{width}d}"
 
@@ -100,8 +123,10 @@ def add_domains_row(path: Path, globs: list[str], name: str) -> str:
     try:
         tomllib.loads(after)
     except tomllib.TOMLDecodeError:
-        raise ConfigError(f"{tilde(path)}: can't add a [[extensions.gatework.domains]] row after its `domains`; "
-                          "write them as [[extensions.gatework.domains]] tables, then run this again") from None
+        raise ConfigError(
+            f"{tilde(path)}: can't add a [[extensions.gatework.domains]] row after its `domains`; "
+            "write them as [[extensions.gatework.domains]] tables, then run this again"
+        ) from None
     return after
 
 
@@ -142,16 +167,22 @@ def render(src: Source, item: Item) -> tuple[dict[str, str], str]:
         if unknown:
             raise ConfigError(f"--tools: unknown tool {', '.join(unknown)} (known: {', '.join(sorted(KNOWN_TOOLS))})")
         if item.model not in KNOWN_MODELS and not MODEL_ID.match(item.model):
-            raise ConfigError(f"--model: unknown model `{item.model}` ({' | '.join(sorted(KNOWN_MODELS))}, or a full ID)")
+            raise ConfigError(
+                f"--model: unknown model `{item.model}` ({' | '.join(sorted(KNOWN_MODELS))}, or a full ID)"
+            )
         rel = f"agents/{name}.md"
-        return {rel: agent_text(name, Agent(slug, item.description, _fill("agent.md", values),
-                                            tools=", ".join(tools), model=item.model))}, rel
+        return {
+            rel: agent_text(
+                name, Agent(slug, item.description, _fill("agent.md", values), tools=", ".join(tools), model=item.model)
+            )
+        }, rel
     hint = item.argument_hint or "<what to work on>"
     if item.as_skill:
         rel = f"skills/{name}/SKILL.md"
         extra = [f"argument-hint: {_toml_string(hint)}", "disable-model-invocation: true"]
-        return {rel: skill_text(name, Skill(slug, item.description, _fill("command-skill.md", values),
-                                            extra=extra))}, rel
+        return {
+            rel: skill_text(name, Skill(slug, item.description, _fill("command-skill.md", values), extra=extra))
+        }, rel
     rel = f"commands/{name}.md"
     extra = [f"argument-hint: {_toml_string(hint)}"] if item.argument_hint else []
     return {rel: command_text(Command(slug, item.description, _fill("command.md", values), extra=extra))}, rel
@@ -183,13 +214,16 @@ def ask(item: Item, src: Source) -> Item:
 
 def default_description(item: Item) -> str:
     where = ", ".join(f"`{g}`" for g in item.domain)
-    return (f"Offline checks, conventions and a review checklist for {where}. Use when writing, "
-            "changing or reviewing those files.")
+    return (
+        f"Offline checks, conventions and a review checklist for {where}. Use when writing, "
+        "changing or reviewing those files."
+    )
 
 
 def token_report(src: Source, rel: str) -> str:
     """What the new rule costs, and the pack's always-loaded tokens against its budget (#161)."""
     from .tokens import always_tokens, source_budget
+
     total, items = always_tokens(load_pack(src.root))
     mine = next((n for n, label in items if label.endswith(rel)), 0)
     budget = source_budget(src)
@@ -200,14 +234,32 @@ def token_report(src: Source, rel: str) -> str:
     return f"{head} of its {int(budget)}{over}."
 
 
-def cmd_new_item(kind: str, name: str | None = None, pack: str | None = None, description: str = "",
-                 domain: list[str] | None = None, tools: str | None = None, model: str | None = None,
-                 as_skill: bool | None = None, argument_hint: str = "", yes: bool = False,
-                 force: bool = False, dry_run: bool = False) -> int:
+def cmd_new_item(
+    kind: str,
+    name: str | None = None,
+    pack: str | None = None,
+    description: str = "",
+    domain: list[str] | None = None,
+    tools: str | None = None,
+    model: str | None = None,
+    as_skill: bool | None = None,
+    argument_hint: str = "",
+    yes: bool = False,
+    force: bool = False,
+    dry_run: bool = False,
+) -> int:
     try:
         src = find_pack(pack)
-        item = Item(kind, name or "", description, domain or [], tools if tools is not None else AGENT_TOOLS,
-                    model or AGENT_MODEL, as_skill, argument_hint)
+        item = Item(
+            kind,
+            name or "",
+            description,
+            domain or [],
+            tools if tools is not None else AGENT_TOOLS,
+            model or AGENT_MODEL,
+            as_skill,
+            argument_hint,
+        )
         if kind != "skill" and domain:
             raise ConfigError("--domain is for a skill")
         if kind != "agent" and (tools is not None or model):
@@ -223,8 +275,10 @@ def cmd_new_item(kind: str, name: str | None = None, pack: str | None = None, de
         if kind == "command" and item.as_skill is None:
             item.as_skill = False
             if codex_targeted():
-                print("NOTE Codex skips commands that use $ARGUMENTS; --as-skill writes a user-invoked "
-                      "skill instead, which every tool runs (docs/formats.md#commands-commandsnamemd).")
+                print(
+                    "NOTE Codex skips commands that use $ARGUMENTS; --as-skill writes a user-invoked "
+                    "skill instead, which every tool runs (docs/formats.md#commands-commandsnamemd)."
+                )
         files, rel = render(src, item)
         if dry_run:
             for path in files:
@@ -245,4 +299,5 @@ def cmd_new_item(kind: str, name: str | None = None, pack: str | None = None, de
     if kind == "rule":
         print(token_report(src, rel))
     from .validate import cmd_validate
+
     return cmd_validate(pack=str(src.root))

@@ -11,6 +11,7 @@ The commands are read from the doc, so a changed command is run as changed. Step
 line is replaced by a copy of this checkout at <tmp>/home/brainrc (the tutorial's ~/brainrc), so
 the real checkout and HOME are never written. Prints one PASS/FAIL line per step; exits 1 on any FAIL.
 """
+
 import argparse
 import os
 import re
@@ -94,11 +95,34 @@ def parse_readme(text: str) -> dict[int, tuple[str, str]]:
 
 
 # Settings that would point uv, pipx or a harness outside the temp HOME, or at another index.
-ENV_DROP = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_BIN_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR",
-            "CODEX_HOME", "PYTHONPATH", "VIRTUAL_ENV", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_CACHE_DIR",
-            "UV_CONFIG_FILE", "UV_INDEX", "UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX_URL",
-            "UV_FIND_LINKS", "UV_OFFLINE", "UV_PYTHON", "PIPX_HOME", "PIPX_BIN_DIR", "PIP_INDEX_URL",
-            "PIP_EXTRA_INDEX_URL", "PIP_FIND_LINKS", "PIP_NO_INDEX", "PIP_CONFIG_FILE")
+ENV_DROP = (
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_BIN_HOME",
+    "XDG_CACHE_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "PYTHONPATH",
+    "VIRTUAL_ENV",
+    "UV_TOOL_DIR",
+    "UV_TOOL_BIN_DIR",
+    "UV_CACHE_DIR",
+    "UV_CONFIG_FILE",
+    "UV_INDEX",
+    "UV_INDEX_URL",
+    "UV_DEFAULT_INDEX",
+    "UV_EXTRA_INDEX_URL",
+    "UV_FIND_LINKS",
+    "UV_OFFLINE",
+    "UV_PYTHON",
+    "PIPX_HOME",
+    "PIPX_BIN_DIR",
+    "PIP_INDEX_URL",
+    "PIP_EXTRA_INDEX_URL",
+    "PIP_FIND_LINKS",
+    "PIP_NO_INDEX",
+    "PIP_CONFIG_FILE",
+)
 
 
 def local_wheels(find_links: str) -> dict[str, str]:
@@ -124,8 +148,13 @@ def guard_dir(work: Path) -> Path:
     return d
 
 
-def run(parsed: dict[int, tuple[str, str]], expected: dict[int, list[str]], *, in_home: bool = False,
-        extra_env: dict[str, str] | None = None) -> bool:
+def run(
+    parsed: dict[int, tuple[str, str]],
+    expected: dict[int, list[str]],
+    *,
+    in_home: bool = False,
+    extra_env: dict[str, str] | None = None,
+) -> bool:
     """Run each block in a temp HOME and checkout copy; print PASS/FAIL per block. True if all pass.
     in_home runs the blocks from the temp HOME instead of the checkout copy, with any `brainrc` on
     PATH but the one in ~/.local/bin hidden. extra_env is added after ENV_DROP is taken out."""
@@ -137,24 +166,35 @@ def run(parsed: dict[int, tuple[str, str]], expected: dict[int, list[str]], *, i
         shutil.copytree(REPO, checkout, symlinks=True, ignore=COPY_IGNORE)
         (home / ".claude").mkdir()  # apply only touches installed harnesses, so install one
         env = {k: v for k, v in os.environ.items() if k not in ENV_DROP}
-        env.update({"HOME": str(home), "USERPROFILE": str(home),
-                    "BRAINRC_HOME": str(home / ".config" / "brainrc"), **(extra_env or {})})
-        env["PATH"] = os.pathsep.join([str(home / ".local" / "bin"),
-                                       *([str(guard_dir(Path(work)))] if in_home else []),
-                                       env.get("PATH", "")])
+        env.update(
+            {
+                "HOME": str(home),
+                "USERPROFILE": str(home),
+                "BRAINRC_HOME": str(home / ".config" / "brainrc"),
+                **(extra_env or {}),
+            }
+        )
+        env["PATH"] = os.pathsep.join(
+            [str(home / ".local" / "bin"), *([str(guard_dir(Path(work)))] if in_home else []), env.get("PATH", "")]
+        )
         for n, (title, block) in parsed.items():
             name = f"step {n} {title}"
             try:
-                r = subprocess.run([BASH, "-e", "-o", "pipefail", "-c", block], cwd=home if in_home else checkout,
-                                   env=env,
-                                   capture_output=True, text=True, timeout=120)
+                r = subprocess.run(
+                    [BASH, "-e", "-o", "pipefail", "-c", block],
+                    cwd=home if in_home else checkout,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
             except subprocess.TimeoutExpired:
                 report(name, False, "timed out after 120 s")
                 failed = True
                 break
             absent = [p for p in expected.get(n, []) if not re.search(p, r.stdout)]
             ok = r.returncode == 0 and not absent
-            detail = (f"exit {r.returncode}" if r.returncode else f"output missing {absent}")
+            detail = f"exit {r.returncode}" if r.returncode else f"output missing {absent}"
             report(name, ok, f"{detail}\n--- stdout\n{tail(r.stdout)}\n--- stderr\n{tail(r.stderr)}")
             if not ok:
                 failed = True
@@ -170,10 +210,19 @@ def run(parsed: dict[int, tuple[str, str]], expected: dict[int, list[str]], *, i
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--doc", default=str(REPO / "docs" / "tutorial.md"), help="tutorial to run")
-    ap.add_argument("--readme", nargs="?", const=str(REPO / "README.md"), default=None, metavar="PATH",
-                    help="run the README quickstart instead of the tutorial")
-    ap.add_argument("--find-links", metavar="DIR",
-                    help="install brainrc with uv or pip from the wheels in DIR, offline, not from PyPI")
+    ap.add_argument(
+        "--readme",
+        nargs="?",
+        const=str(REPO / "README.md"),
+        default=None,
+        metavar="PATH",
+        help="run the README quickstart instead of the tutorial",
+    )
+    ap.add_argument(
+        "--find-links",
+        metavar="DIR",
+        help="install brainrc with uv or pip from the wheels in DIR, offline, not from PyPI",
+    )
     args = ap.parse_args(argv)
     extra_env = local_wheels(args.find_links) if args.find_links else {}
     try:

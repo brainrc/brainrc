@@ -7,6 +7,7 @@ mode: a plain push of a branch of yours to origin that isn't the default or a pr
 `gh pr create --draft`. Anything this module can't read for sure is a hard stop or tier 2, never
 tier 1. Stdlib only: the hooks run without brainrc.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -16,16 +17,68 @@ import guard_common
 
 HARD, TIER2, TIER1 = "hard", "tier2", "tier1"
 # Core rules a hard stop never loosens (docs/guardrails.md). The rest ask at tier 2.
-HARD_RULES = frozenset({
-    "git-reset-hard", "git-clean", "gh-issue", "gh-release", "gh-repo", "gh-secret", "gh-workflow",
-    "gh-api-write", "publish", "terraform-apply", "terraform-state", "terraform-workspace", "argocd-app",
-    "argocd-config", "flux", "aws-secret-read", "aws-write", "kubectl-write", "helm-write", "db-migration",
-    "sql-write", "host-power", "rm-rf", "gate-approve", "guard-mode", "git-push-risky", "gh-pr-risky", "unparsed",
-})
-PROTECTED = ("main", "master", "trunk", "develop", "development", "production", "prod", "staging",
-             "stable", "release", "release/*", "releases/*", "hotfix/*")
-PUSH_PLAIN_LONG = {"--set-upstream", "--verbose", "--quiet", "--progress", "--no-progress", "--porcelain",
-                   "--dry-run", "--no-verify", "--verify", "--atomic", "--no-atomic", "--ipv4", "--ipv6"}
+HARD_RULES = frozenset(
+    {
+        "git-reset-hard",
+        "git-clean",
+        "gh-issue",
+        "gh-release",
+        "gh-repo",
+        "gh-secret",
+        "gh-workflow",
+        "gh-api-write",
+        "publish",
+        "terraform-apply",
+        "terraform-state",
+        "terraform-workspace",
+        "argocd-app",
+        "argocd-config",
+        "flux",
+        "aws-secret-read",
+        "aws-write",
+        "kubectl-write",
+        "helm-write",
+        "db-migration",
+        "sql-write",
+        "host-power",
+        "rm-rf",
+        "gate-approve",
+        "guard-mode",
+        "git-push-risky",
+        "gh-pr-risky",
+        "unparsed",
+    }
+)
+PROTECTED = (
+    "main",
+    "master",
+    "trunk",
+    "develop",
+    "development",
+    "production",
+    "prod",
+    "staging",
+    "stable",
+    "release",
+    "release/*",
+    "releases/*",
+    "hotfix/*",
+)
+PUSH_PLAIN_LONG = {
+    "--set-upstream",
+    "--verbose",
+    "--quiet",
+    "--progress",
+    "--no-progress",
+    "--porcelain",
+    "--dry-run",
+    "--no-verify",
+    "--verify",
+    "--atomic",
+    "--no-atomic",
+    "--ipv4",
+    "--ipv6",
+}
 # Long options that change only how a push is sent or checked; anything else is a hard stop, since
 # git takes a shortened option (`--del` is --delete) and some options push or delete many refs.
 PUSH_TIER2_LONG = {"--repo", "--push-option", "--signed", "--no-signed", "--thin", "--no-thin"}
@@ -36,8 +89,18 @@ PUSH_PLAIN_SHORT = set("uvqn46")
 EXPANDS = set("@{}$*?[]~^")
 # Ref namespaces git looks in when a destination isn't a full ref (git rev-parse's rules), and
 # others hosts and tools use; a destination starting with one isn't a plain branch.
-REF_PREFIXES = ("refs/", "tags/", "remotes/", "notes/", "replace/", "bisect/", "pull/", "merge-requests/",
-                "for/", "changes/")
+REF_PREFIXES = (
+    "refs/",
+    "tags/",
+    "remotes/",
+    "notes/",
+    "replace/",
+    "bisect/",
+    "pull/",
+    "merge-requests/",
+    "for/",
+    "changes/",
+)
 SPECIAL_REFS = {"HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "stash"}
 PUSH_DEFAULTS = {"simple", "current", "upstream", "tracking"}
 PR_HARD = {"merge", "close", "reopen", "comment", "review", "lock", "unlock"}
@@ -45,8 +108,17 @@ PR_PEOPLE = {"-r", "--reviewer", "-a", "--assignee", "-R", "--repo", "-H", "--he
 # gh pr create's short flags that take a value (-t title, -B base, ...) and those that don't.
 PR_VALUE_SHORT = set("aBbFHlmprtTR")
 PR_BOOL_SHORT = set("dfew")
-PR_VALUE_LONG = {"--title", "--body", "--body-file", "--base", "--label", "--milestone", "--project",
-                 "--template", "--recover"}
+PR_VALUE_LONG = {
+    "--title",
+    "--body",
+    "--body-file",
+    "--base",
+    "--label",
+    "--milestone",
+    "--project",
+    "--template",
+    "--recover",
+}
 SAFE_REDIRECT = ("2>&1", ">&2", "1>&2")
 
 
@@ -94,9 +166,11 @@ def _config_options(seg: list[str]) -> list[tuple[str, str]]:
 def _refs(gdir: Path) -> tuple[str | None, str | None]:
     """(the current branch, origin's default branch) from the repo's files; None when unknown."""
     head = guard_common.read(gdir / "HEAD").strip()
-    current = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else None
+    current = head[len("ref: refs/heads/") :] if head.startswith("ref: refs/heads/") else None
     origin_head = guard_common.read(guard_common.common_dir(gdir) / "refs/remotes/origin/HEAD").strip()
-    default = origin_head[len("ref: refs/remotes/origin/"):] if origin_head.startswith("ref: refs/remotes/origin/") else None
+    default = (
+        origin_head[len("ref: refs/remotes/origin/") :] if origin_head.startswith("ref: refs/remotes/origin/") else None
+    )
     return current, default or None
 
 
@@ -141,7 +215,7 @@ def push(seg: list[str], cwd: Path) -> tuple[str, str]:
             for k, letter in enumerate(a[1:], 1):
                 if letter == "o":  # -o <option> or -o<option>
                     plain = False
-                    i += 0 if a[k + 1:] else 1
+                    i += 0 if a[k + 1 :] else 1
                     break
                 if letter not in PUSH_PLAIN_SHORT:
                     return HARD, f"git push -{letter} can overwrite or delete what others have"
@@ -154,8 +228,9 @@ def push(seg: list[str], cwd: Path) -> tuple[str, str]:
         return HARD, "git push outside a repository brainrc can read"
     current, default = _refs(gdir)
     if default is None:
-        return HARD, ("git push, and origin's default branch isn't known here "
-                      "(`git remote set-head origin --auto` records it)")
+        return HARD, (
+            "git push, and origin's default branch isn't known here (`git remote set-head origin --auto` records it)"
+        )
     config = guard_common.config_values(gdir)
     for key, value in _config_options(seg):  # `git -c push.default=matching push` counts as config
         parts = key.split(".")
@@ -166,12 +241,16 @@ def push(seg: list[str], cwd: Path) -> tuple[str, str]:
     remote, refspecs = (positional[0], positional[1:]) if positional else (None, [])
     if remote is None:
         branch = ("branch", current or "")
-        remote = last(branch, "pushremote") or last(("remote", ""), "pushdefault") or last(branch, "remote") \
-            or "origin"
+        remote = last(branch, "pushremote") or last(("remote", ""), "pushdefault") or last(branch, "remote") or "origin"
     dests = []
     if not refspecs:
         remote_conf = config.get(("remote", remote), {})
-        if remote_conf.get("push") or last(("remote", remote), "mirror", "false").lower() not in ("false", "no", "off", "0"):
+        if remote_conf.get("push") or last(("remote", remote), "mirror", "false").lower() not in (
+            "false",
+            "no",
+            "off",
+            "0",
+        ):
             return HARD, f"git push with remote.{remote}.push or mirror set pushes what that config says"
         modes = config.get(("push", ""), {}).get("default") or ["simple"]
         if "matching" in modes:
@@ -181,8 +260,11 @@ def push(seg: list[str], cwd: Path) -> tuple[str, str]:
         if current is None:
             return TIER2, "git push from a detached HEAD"
         merge = last(("branch", current), "merge")
-        dests.append(merge[len("refs/heads/"):] if modes[0] in ("upstream", "tracking") and merge.startswith("refs/heads/")
-                     else current)
+        dests.append(
+            merge[len("refs/heads/") :]
+            if modes[0] in ("upstream", "tracking") and merge.startswith("refs/heads/")
+            else current
+        )
     for spec in refspecs:
         if spec.startswith("+"):
             return HARD, f"git push {spec} forces a ref"
@@ -200,7 +282,7 @@ def push(seg: list[str], cwd: Path) -> tuple[str, str]:
             dst = current or ""
         for prefix in ("refs/heads/", "heads/"):
             if dst.startswith(prefix):
-                dst = dst[len(prefix):]
+                dst = dst[len(prefix) :]
                 break
         if not dst or dst.startswith(REF_PREFIXES) or dst in SPECIAL_REFS:
             return HARD, f"git push {spec} writes a ref that may not be a branch"
@@ -241,7 +323,7 @@ def gh_pr(seg: list[str]) -> tuple[str, str]:
                 if letter == "d" and t == "-d":
                     draft = True
                 if letter in PR_VALUE_SHORT:
-                    i += 0 if t[k + 1:] else 1
+                    i += 0 if t[k + 1 :] else 1
                     break
                 if letter not in PR_BOOL_SHORT:
                     other = True

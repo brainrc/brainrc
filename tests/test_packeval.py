@@ -1,4 +1,5 @@
 """Tests for `brainrc eval` (brainrc/packeval.py): a pack's task cases with and without it, on a fake model."""
+
 import contextlib
 import io
 import json
@@ -231,8 +232,10 @@ print(json.dumps({{"result": "Refs: ACME-42", "usage": {{"input_tokens": 10, "ou
         self.assertIn("spent:   $1.5000 on every call that finished", out)
 
     def test_windows_commands_keep_backslashes_and_find_cmd_files(self):
-        with mock.patch.object(packeval.os, "name", "nt"), \
-                mock.patch.object(packeval.shutil, "which", lambda w: f"C:\\npm\\{w}.cmd") as which:
+        with (
+            mock.patch.object(packeval.os, "name", "nt"),
+            mock.patch.object(packeval.shutil, "which", lambda w: f"C:\\npm\\{w}.cmd"),
+        ):
             words = packeval.argv('claude -p --tools "" --mcp-config C:\\cfg\\none.json')
         self.assertEqual(words, ["C:\\npm\\claude.cmd", "-p", "--tools", "", "--mcp-config", "C:\\cfg\\none.json"])
         self.assertEqual(packeval.argv('python3 -c "print(1)"')[1:], ["-c", "print(1)"])

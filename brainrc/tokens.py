@@ -1,4 +1,5 @@
 """Context cost estimates and always-loaded budgets."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -20,10 +21,10 @@ def estimate_tokens(text: str) -> int:
     return (len(text) + 3) // 4  # ~4 chars per token; good enough to compare sizes
 
 
-CORE_ALWAYS_BUDGET = 3000     # tokens core may load into every session (rules + descriptions)
+CORE_ALWAYS_BUDGET = 3000  # tokens core may load into every session (rules + descriptions)
 
 
-PACK_WARN_TOKENS = 1000       # a pack without max_always_tokens gets a warning above this
+PACK_WARN_TOKENS = 1000  # a pack without max_always_tokens gets a warning above this
 
 
 DESCRIPTION_WARN_TOKENS = 100
@@ -37,8 +38,9 @@ def always_tokens(src: Source) -> tuple[int, list[tuple[int, str]]]:
     """What a source loads into every session: its rules, and each item's description."""
     items = [(estimate_tokens(rule_text(p)), src.rel(p)) for p in markdown_files("rules", src)]
     items += [(_description_tokens(s / "SKILL.md"), src.rel(s)) for s in skills(src)]
-    items += [(_description_tokens(f), src.rel(f)) for kind in ("agents", "commands")
-              for f in markdown_files(kind, src)]
+    items += [
+        (_description_tokens(f), src.rel(f)) for kind in ("agents", "commands") for f in markdown_files(kind, src)
+    ]
     return sum(n for n, _ in items), items
 
 
@@ -60,10 +62,13 @@ def check_budgets(srcs: list[Source]) -> tuple[list[str], list[str]]:
         if budget is not None and total > budget:
             errors.append(f"{src.name}: ~{total} always-loaded tokens, budget {budget} (biggest: {biggest})")
         elif budget is None and total > PACK_WARN_TOKENS:
-            warnings.append(f"{src.name}: ~{total} always-loaded tokens and no `max_always_tokens` in "
-                            f"pack.toml (biggest: {biggest})")
-        for f in [s / "SKILL.md" for s in skills(src)] + [f for k in ("agents", "commands")
-                                                         for f in markdown_files(k, src)]:
+            warnings.append(
+                f"{src.name}: ~{total} always-loaded tokens and no `max_always_tokens` in "
+                f"pack.toml (biggest: {biggest})"
+            )
+        for f in [s / "SKILL.md" for s in skills(src)] + [
+            f for k in ("agents", "commands") for f in markdown_files(k, src)
+        ]:
             n = _description_tokens(f)
             if n > DESCRIPTION_WARN_TOKENS:
                 label = src.rel(f.parent if f.name == "SKILL.md" else f)
@@ -95,10 +100,14 @@ def cmd_tokens() -> int:
     for on_use, always, label in sorted(rows, reverse=True):
         print(f"{on_use:7} {always:7}  {label}")
     always_total = instructions + sum(r[1] for r in rows)
-    print(f"\nAlways loaded: ~{always_total} tokens (rules {instructions}, descriptions "
-          f"{always_total - instructions}). On use: ~{sum(r[0] for r in rows)} tokens if everything loads.")
+    print(
+        f"\nAlways loaded: ~{always_total} tokens (rules {instructions}, descriptions "
+        f"{always_total - instructions}). On use: ~{sum(r[0] for r in rows)} tokens if everything loads."
+    )
     for src in srcs:
         budget = source_budget(src)
-        print(f"{src.name}: ~{always_tokens(src)[0]} / {budget if budget is not None else 'no budget'} "
-              "always-loaded tokens")
+        print(
+            f"{src.name}: ~{always_tokens(src)[0]} / {budget if budget is not None else 'no budget'} "
+            "always-loaded tokens"
+        )
     return 0

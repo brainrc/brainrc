@@ -10,6 +10,7 @@ session, not per call, and is measured with no pins and with one pinned local st
 
 Stdlib only. It writes nothing outside a temporary $BRAINRC_HOME.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -36,7 +37,7 @@ CURSOR = ROOT / "overrides" / "cursor"
 WARMUP = 3
 
 # A tiny MCP server: answers initialize and tools/list over stdio, like the ones `pin-mcp` pins.
-SERVER = r'''
+SERVER = r"""
 import json, sys
 for line in sys.stdin:
     msg = json.loads(line)
@@ -47,7 +48,7 @@ for line in sys.stdin:
     else:
         result = {"tools": [{"name": "echo", "description": "Echo.", "inputSchema": {"type": "object"}}]}
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
-'''
+"""
 
 # (case, Claude Code tool name, tool input): typical calls, none of which a guard objects to.
 CALLS = [
@@ -74,8 +75,12 @@ def hook_commands(event: str, tool: str | None = None) -> list[str]:
     """Claude Code's fragment commands for event (and tool), rendered as `apply` renders them, with
     the hooks directory at the checkout's."""
     fragment = render_fragment(CLAUDE / "settings.fragment.json", str(CLAUDE / "hooks"))
-    return [h["command"] for group in fragment["hooks"].get(event, [])
-            if tool is None or matches(group.get("matcher"), tool) for h in group["hooks"]]
+    return [
+        h["command"]
+        for group in fragment["hooks"].get(event, [])
+        if tool is None or matches(group.get("matcher"), tool)
+        for h in group["hooks"]
+    ]
 
 
 def cursor_commands(event: str) -> list[str]:
@@ -84,8 +89,9 @@ def cursor_commands(event: str) -> list[str]:
 
 
 def run(command: str, payload: str, env: dict) -> subprocess.CompletedProcess:
-    return subprocess.run(["sh", "-c", command], input=payload, capture_output=True, text=True, env=env,
-                          timeout=30, check=False)
+    return subprocess.run(
+        ["sh", "-c", command], input=payload, capture_output=True, text=True, env=env, timeout=30, check=False
+    )
 
 
 def checked(command: str, payload: str, env: dict) -> None:
@@ -123,8 +129,15 @@ def parallel(commands: list[str], payload: str, env: dict):
 
 def claude_call(tool: str, tool_input: dict, env: dict):
     commands = hook_commands("PreToolUse", tool)
-    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
-                          "cwd": "/tmp/project", "session_id": "bench"})
+    payload = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool,
+            "tool_input": tool_input,
+            "cwd": "/tmp/project",
+            "session_id": "bench",
+        }
+    )
     return parallel(commands, payload, env), len(commands)
 
 
@@ -155,9 +168,19 @@ def cases(home: Path) -> list[tuple[str, str, int, object]]:
     pins = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pins)  # pin the server with the hook's own client, as `pin-mcp` does
     tools = pins.list_tools(sys.executable, [str(pinned / "server.py")], 10)
-    (pinned / pins.PINS).write_text(json.dumps({"servers": {"bench": {
-        "command": sys.executable, "args": [str(pinned / "server.py")],
-        "tools": {t["name"]: pins.tool_hash(t) for t in tools}}}}))
+    (pinned / pins.PINS).write_text(
+        json.dumps(
+            {
+                "servers": {
+                    "bench": {
+                        "command": sys.executable,
+                        "args": [str(pinned / "server.py")],
+                        "tools": {t["name"]: pins.tool_hash(t) for t in tools},
+                    }
+                }
+            }
+        )
+    )
     penv = {**env, "BRAINRC_HOME": str(pinned)}
     fn = parallel(start, "{}", penv)
     outcome = json.loads((pinned / pins.LAST).read_text())["servers"].get("bench")
@@ -174,19 +197,35 @@ def measure(runs: int) -> dict:
         rows = []
         for tool, case, hooks, fn in cases(home):
             ms = timed(fn, runs)
-            rows.append({"tool": tool, "case": case, "hooks": hooks, "runs": runs,
-                         "median_ms": round(statistics.median(ms), 1), "p95_ms": round(percentile(ms, 95), 1)})
-    hooks_python = subprocess.run(["python3", "-c", "import platform; print(platform.python_version())"],
-                                  capture_output=True, text=True, check=False).stdout.strip()
+            rows.append(
+                {
+                    "tool": tool,
+                    "case": case,
+                    "hooks": hooks,
+                    "runs": runs,
+                    "median_ms": round(statistics.median(ms), 1),
+                    "p95_ms": round(percentile(ms, 95), 1),
+                }
+            )
+    hooks_python = subprocess.run(
+        ["python3", "-c", "import platform; print(platform.python_version())"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
     return {"os": f"{platform.system()} {platform.machine()}", "python": hooks_python, "rows": rows}
 
 
 def table(result: dict) -> str:
-    lines = [f"Hook latency on {result['os']}, hooks' python3 {result['python']}, "
-             f"{result['rows'][0]['runs']} runs each",
-             "", "| Tool | Call | Hooks | Median ms | p95 ms |", "| --- | --- | --- | --- | --- |"]
-    lines += [f"| {r['tool']} | {r['case']} | {r['hooks']} | {r['median_ms']} | {r['p95_ms']} |"
-              for r in result["rows"]]
+    lines = [
+        f"Hook latency on {result['os']}, hooks' python3 {result['python']}, {result['rows'][0]['runs']} runs each",
+        "",
+        "| Tool | Call | Hooks | Median ms | p95 ms |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    lines += [
+        f"| {r['tool']} | {r['case']} | {r['hooks']} | {r['median_ms']} | {r['p95_ms']} |" for r in result["rows"]
+    ]
     return "\n".join(lines)
 
 

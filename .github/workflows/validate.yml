@@ -146,7 +146,7 @@ jobs:
           NO_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: python3 scripts/ci_tripwires.py
 
-  # Ruff and Pyright on the main code (#427): development tools, pinned here and in
+  # Ruff (lint and format) and Pyright on the code and the tests (#427): development tools, pinned here and in
   # .pre-commit-config.yaml, never a dependency of the package. Settings are in pyproject.toml.
   lint:
     name: lint and types
@@ -161,7 +161,9 @@ jobs:
           python-version: "3.12"
       - run: python3 -m pip install ruff==0.16.9 pyright==1.1.414 uv==0.11.32
       - run: ruff check
+      - run: ruff format --check
       - run: pyright
+      - run: pyright -p tests
       # The guard hooks run on the python3 first on PATH (3.9 on macOS, 3.10 on Ubuntu 22.04), not
       # brainrc's 3.11+. setup-python has no 3.9 for this runner's Ubuntu, so uv fetches both.
       - name: The guard hooks decide the same on Python 3.9 and 3.10

@@ -1,4 +1,5 @@
 """Helpers the tests share so they run the same on Windows as on macOS and Linux (#342)."""
+
 import os
 import shutil
 import stat
@@ -40,7 +41,7 @@ def rmtree(path, ignore_errors: bool = False) -> None:
     """shutil.rmtree that also removes read-only files (a git checkout's objects on Windows)."""
     handler = {"onexc" if sys.version_info >= (3, 12) else "onerror": _writable_retry}
     try:
-        shutil.rmtree(path, **handler)
+        shutil.rmtree(path, **handler)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
     except OSError:
         if not ignore_errors:
             raise

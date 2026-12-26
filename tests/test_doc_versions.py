@@ -1,4 +1,5 @@
 """Docs that tell people which release to install pin the current major.minor, or a placeholder (#105)."""
+
 import re
 import unittest
 from pathlib import Path
@@ -13,9 +14,12 @@ PIN = re.compile(r"(?:git checkout v|@v|brainrc==|--branch v)(\d+)\.(\d+)\.\d+")
 def stale_pins(text: str, version: str) -> list[str]:
     """Each pin in text whose major.minor differs from version's, as `line N: <pin>`."""
     current = tuple(version.strip().split(".")[:2])
-    return [f"line {n}: {m.group(0)}"
-            for n, line in enumerate(text.splitlines(), 1)
-            for m in PIN.finditer(line) if m.groups() != current]
+    return [
+        f"line {n}: {m.group(0)}"
+        for n, line in enumerate(text.splitlines(), 1)
+        for m in PIN.finditer(line)
+        if m.groups() != current
+    ]
 
 
 class DocVersionTest(unittest.TestCase):
@@ -25,8 +29,11 @@ class DocVersionTest(unittest.TestCase):
             path = REPO / name
             if path.is_file():
                 with self.subTest(doc=name):
-                    self.assertEqual(stale_pins(path.read_text(), version), [],
-                                     f"{name} pins a release other than {version.strip()}; use v<X.Y.Z>")
+                    self.assertEqual(
+                        stale_pins(path.read_text(), version),
+                        [],
+                        f"{name} pins a release other than {version.strip()}; use v<X.Y.Z>",
+                    )
 
     def test_a_stale_pin_is_found(self):
         text = "Stay on a release: `git checkout v0.3.29`.\npip install 'brainrc @ git+https://x@v0.5.1'\n"

@@ -1,4 +1,5 @@
 """End to end: an install left by an older release (ai-config names) converges in one apply."""
+
 import json
 import os
 import shutil
@@ -25,11 +26,21 @@ class OldInstallCase(TempRepoCase):
         self.addCleanup(os.environ.pop, "GH_TOKEN", None)
         self.pack = make_pack(Path(tempfile.mkdtemp()).resolve() / "acme-pack")
         set_core_version(self.repo, "1.2.3")
-        (self.repo / "packs.local.toml").write_text(f'[acme]\npath = \'{self.pack}\'\n')
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\n")
         (self.repo / "mcp").mkdir(exist_ok=True)
         (self.repo / "mcp/servers.toml").write_text(GH)
-        for d in (".claude", ".cursor", ".codex", ".config/opencode", ".gemini/config", ".copilot", ".config/devin", ".kiro",
-                  ".config/amp", ".junie"):
+        for d in (
+            ".claude",
+            ".cursor",
+            ".codex",
+            ".config/opencode",
+            ".gemini/config",
+            ".copilot",
+            ".config/devin",
+            ".kiro",
+            ".config/amp",
+            ".junie",
+        ):
             (self.home / d).mkdir(parents=True)
         self.settings = self.home / ".claude/settings.json"
         self.hooks_json = self.home / ".cursor/hooks.json"
@@ -76,8 +87,9 @@ class OldInstallCase(TempRepoCase):
         (home / "mcp-owned.json").write_text(json.dumps({str(self.claude_json): ["gh"]}))
 
     def old_gh_entry(self) -> None:
-        self.claude_json.write_text(json.dumps({"mcpServers": {"gh": {
-            "type": "stdio", "command": "npx", "args": ["-y", "old-github"]}}}))
+        self.claude_json.write_text(
+            json.dumps({"mcpServers": {"gh": {"type": "stdio", "command": "npx", "args": ["-y", "old-github"]}}})
+        )
 
     def commands(self, path: Path, event: str) -> list[str]:
         entries = json.loads(path.read_text())["hooks"][event]
@@ -107,8 +119,7 @@ class OldInstallCase(TempRepoCase):
         self.assertEqual(sum("hooks/brainrc-acme/guard_acme.py" in c for c in pre), 1, pre)
         self.assertEqual(pre.count(USER_CLAUDE_HOOK), 1)
         self.assertEqual(self.commands(self.hooks_json, "beforeShellExecution").count(USER_CURSOR_HOOK), 1)
-        self.assertEqual(sorted(p.name for p in (self.home / ".claude/hooks").iterdir()),
-                         ["brainrc", "brainrc-acme"])
+        self.assertEqual(sorted(p.name for p in (self.home / ".claude/hooks").iterdir()), ["brainrc", "brainrc-acme"])
         self.assertEqual(sorted(p.name for p in (self.home / ".cursor/hooks").iterdir()), ["brainrc"])
         for path in (self.settings, self.hooks_json):
             baks = sorted(path.parent.glob(f"{path.name}.bak-*"))
@@ -175,7 +186,7 @@ class InstalledOldLinkTest(OldInstallCase):
         self.core = self.pkg / "_core"
         shutil.copytree(self.repo, self.core, symlinks=True)
         pack = self.core / "packs/gatework"  # a relative path is read beside packs.local.toml
-        (self.core / "packs.toml").write_text(f'[gatework]\npath = \'{pack}\'\n')
+        (self.core / "packs.toml").write_text(f"[gatework]\npath = '{pack}'\n")
         brainrc.config.REPO = self.core
 
     def tearDown(self):

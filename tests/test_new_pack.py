@@ -1,4 +1,5 @@
 """`brainrc new pack` (#150): a new pack that validates on its first run, written by the importers' writer."""
+
 import os
 import sys
 import tempfile
@@ -22,17 +23,29 @@ HOME_PATH = "/ho" + "me/bob/src"  # split so the repo's own no-home-paths hook d
 
 
 def files_for(**kw) -> dict[str, str]:
-    return render_pack(spec_for(Answers(**{"name": "acme", **kw})))
+    return render_pack(spec_for(Answers(**{"name": "acme", **kw})))  # pyright: ignore[reportReturnType] - test code: a wrong type fails the test
 
 
 class RenderTest(unittest.TestCase):
     def test_the_layout(self):
         files = files_for(harnesses=["claude", "codex"])
-        self.assertEqual(sorted(files), [
-            ".github/workflows/validate.yml", ".gitignore", ".pre-commit-config.yaml", "AGENTS.md",
-            "CLAUDE.md", "README.md", "pack.toml", "rules/10-acme.md", "skills/acme-facts/SKILL.md",
-            *(f"skills/acme-facts/references/{t}.md" for t in ("hosts", "repositories", "teams", "tools")),
-            "tests/test_pack.py", "tripwires.toml"])
+        self.assertEqual(
+            sorted(files),
+            [
+                ".github/workflows/validate.yml",
+                ".gitignore",
+                ".pre-commit-config.yaml",
+                "AGENTS.md",
+                "CLAUDE.md",
+                "README.md",
+                "pack.toml",
+                "rules/10-acme.md",
+                "skills/acme-facts/SKILL.md",
+                *(f"skills/acme-facts/references/{t}.md" for t in ("hosts", "repositories", "teams", "tools")),
+                "tests/test_pack.py",
+                "tripwires.toml",
+            ],
+        )
         for rel, text in files.items():
             self.assertNotIn("{{", text, rel)
         self.assertEqual(files["CLAUDE.md"], "@AGENTS.md\n")
@@ -48,8 +61,9 @@ class RenderTest(unittest.TestCase):
 
     def test_ci_and_pre_commit_pin_this_core(self):
         files = files_for()
-        self.assertIn(f"brainrc/brainrc/.github/actions/validate-pack@v{VERSION}\n",
-                      files[".github/workflows/validate.yml"])
+        self.assertIn(
+            f"brainrc/brainrc/.github/actions/validate-pack@v{VERSION}\n", files[".github/workflows/validate.yml"]
+        )
         self.assertIn(f"rev: v{VERSION}\n", files[".pre-commit-config.yaml"])
 
     def test_harness_pointers_follow_the_harnesses(self):
@@ -59,8 +73,10 @@ class RenderTest(unittest.TestCase):
 
     def test_tickets(self):
         jira = tomllib.loads(files_for(name="my-team", ticket="jira", host="my-team.atlassian.net")["pack.toml"])
-        self.assertEqual(jira["extensions"]["gatework"]["ticket"],
-                         {"connector": "brainrc-ticket-jira", "refs": ["MYTEAM-*"], "host": "my-team.atlassian.net"})
+        self.assertEqual(
+            jira["extensions"]["gatework"]["ticket"],
+            {"connector": "brainrc-ticket-jira", "refs": ["MYTEAM-*"], "host": "my-team.atlassian.net"},
+        )
         with self.assertRaisesRegex(brainrc.config.ConfigError, "--host"):
             files_for(ticket="jira")
         gh = tomllib.loads(files_for(ticket="github", refs=["gh:*"])["pack.toml"])
@@ -75,8 +91,15 @@ class RenderTest(unittest.TestCase):
         self.assertIn("skills/jdoe-facts/SKILL.md", files)
 
     def test_every_naming_rule_is_checked_before_anything_is_written(self):
-        for kw in ({"name": "Acme"}, {"name": "a"}, {"prefix": "acme"}, {"name": "brainrc-x"},
-                   {"name": "aws-tools"}, {"name": "brainrx"}, {"name": "tools", "pack_id": "jdoe/tools", "prefix": "tools-"}):
+        for kw in (
+            {"name": "Acme"},
+            {"name": "a"},
+            {"prefix": "acme"},
+            {"name": "brainrc-x"},
+            {"name": "aws-tools"},
+            {"name": "brainrx"},
+            {"name": "tools", "pack_id": "jdoe/tools", "prefix": "tools-"},
+        ):
             with self.subTest(**kw), self.assertRaises(brainrc.config.ConfigError):
                 files_for(**kw)
 
@@ -115,8 +138,9 @@ class NewPackTest(NewPackCase):
         self.assertEqual(load_pack(self.tmp / "acme").name, "acme")
 
     def test_a_ticket_system_validates_against_gatework(self):
-        code, out = self.new("acme", "--ticket", "jira", "--refs", "ACME-*,OPS-*", "--host", "acme.atlassian.net",
-                              "--to", "packs/acme")
+        code, out = self.new(
+            "acme", "--ticket", "jira", "--refs", "ACME-*,OPS-*", "--host", "acme.atlassian.net", "--to", "packs/acme"
+        )
         self.assertEqual(code, 0, out)
         meta = tomllib.loads((self.tmp / "packs/acme/pack.toml").read_text())
         self.assertEqual(meta["extensions"]["gatework"]["ticket"]["refs"], ["ACME-*", "OPS-*"])
@@ -181,8 +205,11 @@ class NewPackTest(NewPackCase):
         self.assertEqual(list(self.tmp.iterdir()), [])
 
     def test_ticket_options_need_a_ticket_system(self):
-        for args, why in ((("--refs", "ACME-*"), "add --ticket"), (("--host", "acme.atlassian.net"), "add --ticket"),
-                          (("--ticket", "github", "--host", "x.atlassian.net"), "--host is for --ticket jira")):
+        for args, why in (
+            (("--refs", "ACME-*"), "add --ticket"),
+            (("--host", "acme.atlassian.net"), "add --ticket"),
+            (("--ticket", "github", "--host", "x.atlassian.net"), "--host is for --ticket jira"),
+        ):
             with self.subTest(args=args):
                 code, out = self.new("acme", *args)
                 self.assertEqual(code, 1, out)
@@ -213,8 +240,11 @@ class NewPackTest(NewPackCase):
         self.assertIn("acme", [s.name for s in sources()])
 
     def test_bad_input_fails_before_writing(self):
-        for args, why in ((("brainrx",), "edits from the official name"), ((), "name the pack"),
-                          (("acme", "--harness", "vim"), "no such harness")):
+        for args, why in (
+            (("brainrx",), "edits from the official name"),
+            ((), "name the pack"),
+            (("acme", "--harness", "vim"), "no such harness"),
+        ):
             with self.subTest(args=args):
                 code, out = self.new(*args)
                 self.assertEqual(code, 1, out)
@@ -224,8 +254,7 @@ class NewPackTest(NewPackCase):
 
 class AskTest(NewPackCase):
     def answer(self, *lines: str, args: tuple[str, ...] = ()) -> tuple[int, str]:
-        with mock.patch("sys.stdin.isatty", return_value=True), \
-                mock.patch("builtins.input", side_effect=list(lines)):
+        with mock.patch("sys.stdin.isatty", return_value=True), mock.patch("builtins.input", side_effect=list(lines)):
             return self.new(*args)
 
     def test_asks_for_what_is_not_given_and_re_asks_a_bad_name(self):

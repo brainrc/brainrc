@@ -1,4 +1,5 @@
 """Packs named by git URL: brainrc fetches them into $BRAINRC_HOME/packs/<key>."""
+
 from __future__ import annotations
 
 import hashlib
@@ -15,8 +16,11 @@ from .sources import _pack_root, check_subdir, clone_root, in_clone, subdir
 def git_packs() -> list[tuple[str, dict, Path]]:
     """(key, config, pack root) for each enabled pack that names a `git` URL. The root is its clone,
     or the clone's `subdir` folder; the fetch functions here take that root and find the clone."""
-    return [(key, cfg, _pack_root(cfg, key)) for key, cfg in _layered("packs").items()
-            if "git" in cfg and cfg.get("enabled", True)]
+    return [
+        (key, cfg, _pack_root(cfg, key))
+        for key, cfg in _layered("packs").items()
+        if "git" in cfg and cfg.get("enabled", True)
+    ]
 
 
 def describe(key: str, cfg: dict, commit: str | None = None) -> str:
@@ -190,6 +194,7 @@ def pinned(locked: dict | None, key: str, cfg: dict) -> str | None:
     if "commit" not in entry or "git" not in cfg:
         return None
     from .lock import clean_url  # lock imports this module
+
     if entry.get("git") != clean_url(str(cfg["git"])) or entry.get("ref") != str(cfg.get("ref", "HEAD")):
         return None
     return entry["commit"]
@@ -232,6 +237,7 @@ def pinned_defaults(skip: str = "") -> list:
     under $BRAINRC_HOME/validate-packs/, never the clone apply links, fetched only when it doesn't
     match. skip: the name of the pack being validated."""
     from .sources import _read_toml, default_packs, load_pack
+
     core = _read_toml(config.REPO / "packs.toml")
     found = []
     for key in default_packs():

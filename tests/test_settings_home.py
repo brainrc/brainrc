@@ -3,6 +3,7 @@
 
 Every case runs `scripts/brainrc.py` as a subprocess against a fresh temp HOME with an explicit env.
 """
+
 import os
 import subprocess
 import sys
@@ -16,7 +17,16 @@ sys.path.insert(0, str(REPO / "tests"))
 from test_brainrc import default_pack_env  # noqa: E402
 from support import home_env, symlink  # noqa: E402
 
-HOME_VARS = ("HOME", "USERPROFILE", "BRAINRC_HOME", "AICFG_HOME", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PYTHONWARNINGS")
+HOME_VARS = (
+    "HOME",
+    "USERPROFILE",
+    "BRAINRC_HOME",
+    "AICFG_HOME",
+    "XDG_CONFIG_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "PYTHONWARNINGS",
+)
 
 
 class HomeCase(unittest.TestCase):
@@ -35,8 +45,12 @@ class HomeCase(unittest.TestCase):
         env.update(home_env(home or self.home))
         env.update(env_vars)
         return subprocess.run(
-            [sys.executable, "scripts/brainrc.py", *args], cwd=REPO, env=env,
-            capture_output=True, text=True, timeout=120,
+            [sys.executable, "scripts/brainrc.py", *args],
+            cwd=REPO,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
         )
 
     def ok(self, *args, **kw):
@@ -248,6 +262,7 @@ class HomeFunctionsTest(unittest.TestCase):
         sys.path.insert(0, str(REPO))
         self.addCleanup(sys.path.remove, str(REPO))
         from brainrc import config
+
         self.config = config
 
     def test_new_home_ignores_aicfg_home_and_legacy(self):

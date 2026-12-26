@@ -46,12 +46,13 @@ While the secret isn't set, the check skips with a notice instead of failing.
    python3 scripts/brainrc.py validate
    python3 -m unittest discover -s tests
    python3 scripts/check_tutorial.py
-   ruff check && pyright   # dev only: python3 -m pip install ruff==0.16.9 pyright==1.1.414
+   ruff check && ruff format --check && pyright && pyright -p tests   # dev only: python3 -m pip install ruff==0.16.9 pyright==1.1.414
    ```
 
-   Ruff and Pyright read their settings from `pyproject.toml` and check `brainrc/`, `scripts/` and
-   `overrides/` (tests come later, #427). A finding you can't fix gets a line comment that says why,
-   `# noqa: <code> - why` or `# pyright: ignore[<rule>] - why`.
+   Ruff and Pyright read their settings from `pyproject.toml` and check `brainrc/`, `scripts/`,
+   `overrides/` and `tests/`; `ruff format` sets the layout, and `tests/pyrightconfig.json` holds the
+   tests' type settings. A finding you can't fix gets a line comment that says why,
+   `# noqa: <code> - why` or `# pyright: ignore[<rule>] - why`, and Pyright fails on one no longer needed.
 
    If you changed `docs/tutorial.md` or how `brainrc` installs packs, also run
    `dev/specs/013-tutorial/run-tutorial.sh`.

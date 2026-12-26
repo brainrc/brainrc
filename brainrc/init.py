@@ -10,6 +10,7 @@ import that folder's CLAUDE.md, AGENTS.md, Cursor, Copilot and Windsurf files an
 plugin into a pack (#297), and asks for a starter profile (brainrc/starter.py). It shows the file,
 hook and token counts before it writes anything. It never runs apply itself.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -25,8 +26,19 @@ from pathlib import Path
 
 from . import config, copies, importers
 from .config import (
-    PROFILE_FILE, PROFILES, ConfigError, _layered, check_config, expand, harness_home,
-    config_path, install_profile, load_harnesses, table_span, tilde, write_text_atomic,
+    PROFILE_FILE,
+    PROFILES,
+    ConfigError,
+    _layered,
+    check_config,
+    expand,
+    harness_home,
+    config_path,
+    install_profile,
+    load_harnesses,
+    table_span,
+    tilde,
+    write_text_atomic,
 )
 from .plan import _managed_target, link_target
 from .scaffold import check_dest, write_pack
@@ -108,8 +120,11 @@ def _instruction_files(names: list[str], roots: list[Path]) -> list[tuple[str, P
         if name not in names or "instructions" not in h:
             continue
         path = expand(h["instructions"])
-        if path in paths or (path.is_symlink() and _managed_target(link_target(path), roots)) \
-                or (not path.is_symlink() and copies.recorded(path) is not None):  # apply's copy (#177)
+        if (
+            path in paths
+            or (path.is_symlink() and _managed_target(link_target(path), roots))
+            or (not path.is_symlink() and copies.recorded(path) is not None)
+        ):  # apply's copy (#177)
             continue
         if path.is_symlink() or path.is_file():
             found.append((name, path))
@@ -138,8 +153,7 @@ def _adopted_body(text: str) -> str:
     return HEADER.sub("", text).strip()
 
 
-def plan_adoptions(names: list[str], roots: list[Path],
-                   files: list[tuple[str, Path]] | None = None) -> list[Adoption]:
+def plan_adoptions(names: list[str], roots: list[Path], files: list[tuple[str, Path]] | None = None) -> list[Adoption]:
     rules = config.local_dir() / "rules"
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     seen: set[str] = set()
@@ -166,7 +180,9 @@ def _adopt(a: Adoption) -> None:
     if a.rule:
         a.rule.parent.mkdir(parents=True, exist_ok=True)
         a.rule.write_text(a.text)
-    os.replace(a.file, a.backup)  # as rename on POSIX, also on Windows; a link is moved as the link; its target is never touched
+    os.replace(
+        a.file, a.backup
+    )  # as rename on POSIX, also on Windows; a link is moved as the link; its target is never touched
 
 
 def _is_checkout(path: Path) -> bool:
@@ -182,9 +198,13 @@ def project_sources(cwd: Path, skip: set[Path], roots: Sequence[Path] = ()) -> l
     cwd = cwd.resolve()
     if cwd == Path.home().resolve() or _is_checkout(cwd):
         return []
-    return [(fmt, p) for fmt, p in importers.discover(cwd) if p.resolve() not in skip
-            and not (p.is_symlink() and _managed_target(link_target(p), roots))  # pyright: ignore[reportArgumentType] - typed in #486
-            and not (not p.is_symlink() and copies.recorded(p) is not None)]  # apply's copy (#177)
+    return [
+        (fmt, p)
+        for fmt, p in importers.discover(cwd)
+        if p.resolve() not in skip
+        and not (p.is_symlink() and _managed_target(link_target(p), roots))  # pyright: ignore[reportArgumentType] - typed in #486
+        and not (not p.is_symlink() and copies.recorded(p) is not None)
+    ]  # apply's copy (#177)
 
 
 @dataclass
@@ -199,19 +219,30 @@ def _import_offer(found, import_dest: Path, ask: bool, import_files: bool, cwd: 
     """(plan or None, note) for the folder's instruction files. The plan is made only when the
     user wants it and the pack's folder can take it."""
     if not found:
-        why = ("this is your home folder" if cwd.resolve() == Path.home().resolve()
-               else "this is a brainrc checkout" if _is_checkout(cwd.resolve()) else "found none")
+        why = (
+            "this is your home folder"
+            if cwd.resolve() == Path.home().resolve()
+            else "this is a brainrc checkout"
+            if _is_checkout(cwd.resolve())
+            else "found none"
+        )
         return None, f"Nothing to import from {tilde(cwd)}: {why}." if import_files else ""
     names = ", ".join(tilde(p) for _, p in found)
     try:
         check_dest(import_dest, {})
     except ConfigError:
-        return None, (f"Found {names}; {tilde(import_dest)} already has files or isn't a folder, so init "
-                      f"leaves it. `{config.command('import')} . --force` imports them again.")
-    if not (import_files or (ask and _ask(
-            f"Import {names} into a pack `{IMPORT_NAME}`, which every session then loads?", False))):
-        return None, (f"Found {names} here. `{config.command('init --import')}` or "
-                      f"`{config.command('import .')}` makes a pack of them.")
+        return None, (
+            f"Found {names}; {tilde(import_dest)} already has files or isn't a folder, so init "
+            f"leaves it. `{config.command('import')} . --force` imports them again."
+        )
+    if not (
+        import_files
+        or (ask and _ask(f"Import {names} into a pack `{IMPORT_NAME}`, which every session then loads?", False))
+    ):
+        return None, (
+            f"Found {names} here. `{config.command('init --import')}` or "
+            f"`{config.command('import .')}` makes a pack of them."
+        )
     imported = importers.plan(found, IMPORT_NAME)
     if not imported.spec.rules and not imported.spec.skills:
         return None, f"Found {names}, but there is nothing in them to import."
@@ -227,6 +258,7 @@ def _write_import(imported, dest: Path) -> str | None:
     except OSError as e:
         return importers.why(e)
     from .validate import cmd_validate
+
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         code = cmd_validate(pack=str(dest))
@@ -236,9 +268,15 @@ def _write_import(imported, dest: Path) -> str | None:
     return None
 
 
-def cmd_init(yes: bool = False, harnesses: list[str] | None = None, adopt: bool = True,
-             dry_run: bool = False, profile: str | None = None, starter: str | None = None,
-             import_files: bool = False) -> int:
+def cmd_init(
+    yes: bool = False,
+    harnesses: list[str] | None = None,
+    adopt: bool = True,
+    dry_run: bool = False,
+    profile: str | None = None,
+    starter: str | None = None,
+    import_files: bool = False,
+) -> int:
     """Pick harnesses (all installed ones with --yes, or the ones named), adopt instruction files,
     offer to import the folder's instruction files, and pick a starter profile. Shows the file, hook
     and token counts, and (when it asks) waits for a yes, before it writes anything."""
@@ -259,8 +297,10 @@ def cmd_init(yes: bool = False, harnesses: list[str] | None = None, adopt: bool 
         return 1
     interactive = not yes and harnesses is None
     if interactive and not sys.stdin.isatty():
-        print(f"ERROR init asks questions, and stdin isn't a terminal. Run `{config.command('init --yes')}` "
-              "to take the defaults, or name the harnesses with --harness.")
+        print(
+            f"ERROR init asks questions, and stdin isn't a terminal. Run `{config.command('init --yes')}` "
+            "to take the defaults, or name the harnesses with --harness."
+        )
         return 2
     for name in harnesses or []:
         if name not in every:
@@ -291,9 +331,14 @@ def cmd_init(yes: bool = False, harnesses: list[str] | None = None, adopt: bool 
     blocking = _instruction_files(chosen, roots)  # harness files apply would report as a CONFLICT
     adoptions = plan_adoptions(chosen, roots, blocking) if adopt else []
     if adoptions and interactive:
-        adoptions = [a for a in adoptions if _ask(
-            f"{tilde(a.file)} would be a CONFLICT for apply. Move it to {a.backup.name}"
-            + (f" and load its text from {tilde(a.rule)}?" if a.rule else "?"))]
+        adoptions = [
+            a
+            for a in adoptions
+            if _ask(
+                f"{tilde(a.file)} would be a CONFLICT for apply. Move it to {a.backup.name}"
+                + (f" and load its text from {tilde(a.rule)}?" if a.rule else "?")
+            )
+        ]
 
     # Instruction files in this folder: imported into one pack, loaded in every session.
     import_dest = importers.default_dest(IMPORT_NAME)
@@ -335,9 +380,11 @@ def cmd_init(yes: bool = False, harnesses: list[str] | None = None, adopt: bool 
         elif profile:
             after_profile = set_profile(before_profile, profile)
             what_profile = f"this machine installs the {profile} profile"
-        writes = [Write(local, before, after, f"brainrc manages {', '.join(chosen) or 'no harness'}"),
-                  Write(packs_file, packs_before, packs_after, "; ".join(packs_what)),
-                  Write(profile_file, before_profile, after_profile, what_profile)]
+        writes = [
+            Write(local, before, after, f"brainrc manages {', '.join(chosen) or 'no harness'}"),
+            Write(packs_file, packs_before, packs_after, "; ".join(packs_what)),
+            Write(profile_file, before_profile, after_profile, what_profile),
+        ]
         changed = [w for w in writes if w.after != w.before]
         for w in changed:  # the setters keep a valid file valid; one that wasn't is the user's to fix
             try:
@@ -371,11 +418,15 @@ def cmd_init(yes: bool = False, harnesses: list[str] | None = None, adopt: bool 
         print(f"WARN {w}")
     print("\nBefore writing:")
     print(f"  files: {new_files} new, {edited} changed, {len(adoptions)} moved aside")
-    print(f"  hooks: {sum(hooks.values())} after apply"
-          + (f" ({', '.join(f'{n} {c}' for n, c in hooks.items())})" if hooks else "")
-          + ("" if "hooks" in PROFILES[new_profile] else f" (the {new_profile} profile installs none)"))
-    print(f"  tokens: ~{rule_tokens + description_tokens} loaded in every session "
-          f"(rules {rule_tokens}, descriptions {description_tokens})")
+    print(
+        f"  hooks: {sum(hooks.values())} after apply"
+        + (f" ({', '.join(f'{n} {c}' for n, c in hooks.items())})" if hooks else "")
+        + ("" if "hooks" in PROFILES[new_profile] else f" (the {new_profile} profile installs none)")
+    )
+    print(
+        f"  tokens: ~{rule_tokens + description_tokens} loaded in every session "
+        f"(rules {rule_tokens}, descriptions {description_tokens})"
+    )
     unfetched = [k for k in defaults if pack_on[k] and not any(s.key == k for s in kept)]
     if unfetched:
         print(f"  not counted: {', '.join(unfetched)}, which apply fetches first")
@@ -390,8 +441,11 @@ def cmd_init(yes: bool = False, harnesses: list[str] | None = None, adopt: bool 
         if not dry_run and (why := _write_import(imported, import_dest)):
             print(f"ERROR {why}\nNothing else was written.")
             return 1
-        print(f"{verb} {tilde(import_dest)}: {importers.summary(imported.spec, imported.files)}, from "
-              + ", ".join(tilde(p) for _, p in imported.sources) + ".")
+        print(
+            f"{verb} {tilde(import_dest)}: {importers.summary(imported.spec, imported.files)}, from "
+            + ", ".join(tilde(p) for _, p in imported.sources)
+            + "."
+        )
     if after == before:
         print(f"brainrc manages {', '.join(chosen) or 'no harness'}; {tilde(local)} needs no change.")
     for w in writes:

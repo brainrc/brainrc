@@ -5,6 +5,7 @@ the file that names it, `~` expanded, at most MAX_DEPTH deep) before the text is
 must not depend on one harness's syntax. A brainrc project block (`<!-- brainrc:begin ... -->`) is
 brainrc's own output, so it is left out.
 """
+
 from __future__ import annotations
 
 import re
@@ -38,8 +39,15 @@ def _lines(path: Path, out: Imported, depth: int = 0, chain: tuple[Path, ...] = 
         m = None if in_fence else AT_IMPORT.match(line)
         if m:
             target = (expand(m[1]) if m[1].startswith("~") else path.parent / m[1]).resolve()
-            why = ("imports itself" if target in (*chain, me) else "too deep" if depth >= MAX_DEPTH
-                   else "no such file" if not target.is_file() else "")
+            why = (
+                "imports itself"
+                if target in (*chain, me)
+                else "too deep"
+                if depth >= MAX_DEPTH
+                else "no such file"
+                if not target.is_file()
+                else ""
+            )
             if not why:
                 result += _lines(target, out, depth + 1, (*chain, me))
                 continue

@@ -15,6 +15,7 @@ sends on stdin and the run reads before it imports any test: a test that prints 
 (its frames or memory); `brainrc risk` grades a diff that reaches for them, exits, patches the runner
 or changes a result medium, so a person reads it.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -59,8 +60,15 @@ def report(output: str, token: str) -> tuple[int | None, bool]:
 def run(args: list[str], cwd: Path) -> tuple[int, str, str]:
     """Run the suite, echoing its output, and return (exit code, output, token)."""
     token = secrets.token_hex(16)
-    proc = subprocess.Popen([sys.executable, "-c", RUNNER, *args], cwd=cwd, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    proc = subprocess.Popen(
+        [sys.executable, "-c", RUNNER, *args],
+        cwd=cwd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
     proc.stdin.write(token + "\n")  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     proc.stdin.close()  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     out = []
@@ -73,8 +81,7 @@ def run(args: list[str], cwd: Path) -> tuple[int, str, str]:
 
 
 def git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
-                          errors="replace").stdout
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, errors="replace").stdout
 
 
 def floor(cwd: Path, base: str) -> tuple[int, int, int]:
@@ -83,8 +90,11 @@ def floor(cwd: Path, base: str) -> tuple[int, int, int]:
         tree = Path(tmp) / "base"
         git(cwd, "worktree", "add", "--detach", str(tree), base)
         try:
-            count = int(subprocess.run([sys.executable, "-c", COUNT], cwd=tree, check=True, capture_output=True,
-                                       text=True).stdout.split()[-1])
+            count = int(
+                subprocess.run(
+                    [sys.executable, "-c", COUNT], cwd=tree, check=True, capture_output=True, text=True
+                ).stdout.split()[-1]
+            )
         finally:
             git(cwd, "worktree", "remove", "--force", str(tree))
     removed = removed_tests(git(cwd, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", base, "HEAD"))
@@ -112,8 +122,10 @@ def check(cwd: Path, base: str, args: list[str]) -> list[str]:
     elif not ok:
         problems.append("the test run reported failures")
     if want and ran is not None and ran < want[2]:
-        problems.append(f"the run ran {ran} tests; the base commit has {want[0]} and the diff takes out "
-                        f"{want[1]} test definition(s), so it should run at least {want[2]}")
+        problems.append(
+            f"the run ran {ran} tests; the base commit has {want[0]} and the diff takes out "
+            f"{want[1]} test definition(s), so it should run at least {want[2]}"
+        )
     return problems
 
 

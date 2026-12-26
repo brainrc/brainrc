@@ -1,5 +1,6 @@
 """JSON with comments (OpenCode's opencode.jsonc): read it, and change one top-level key in place
 so the user's comments and layout elsewhere in the file survive."""
+
 from __future__ import annotations
 
 import json
@@ -25,7 +26,7 @@ def _scan(text: str) -> tuple[list[tuple[str, int, int]], list[tuple[str, int, i
             end = text.find("*/", i + 2)
             if end == -1:
                 raise ValueError("unterminated comment")
-            comments.append((text[i:end + 2], i, end + 2))
+            comments.append((text[i : end + 2], i, end + 2))
             i = end + 2
         elif c == '"':
             j = i + 1
@@ -33,7 +34,7 @@ def _scan(text: str) -> tuple[list[tuple[str, int, int]], list[tuple[str, int, i
                 j += 2 if text[j] == "\\" else 1
             if j >= n:
                 raise ValueError("unterminated string")
-            out.append((text[i:j + 1], i, j + 1))
+            out.append((text[i : j + 1], i, j + 1))
             i = j + 1
         elif c in PUNCT:
             out.append((c, i, i + 1))
@@ -53,8 +54,7 @@ def _tokens(text: str) -> list[tuple[str, int, int]]:
 def loads(text: str):
     """Parse JSONC: comments and trailing commas allowed."""
     toks = _tokens(text)
-    kept = [t for k, t in enumerate(toks)
-            if not (t[0] == "," and k + 1 < len(toks) and toks[k + 1][0] in "}]")]
+    kept = [t for k, t in enumerate(toks) if not (t[0] == "," and k + 1 < len(toks) and toks[k + 1][0] in "}]")]
     return json.loads(" ".join(t[0] for t in kept))
 
 
@@ -92,7 +92,7 @@ def _cut_before(text: str, prev_end: int, key_start: int) -> int:
     if not gap.strip() and "\n" not in gap:
         return prev_end
     nl = text.rfind("\n", prev_end, key_start)
-    if nl != -1 and not text[nl + 1:key_start].strip():
+    if nl != -1 and not text[nl + 1 : key_start].strip():
         return nl
     line = nl + 1 if nl != -1 else prev_end
     return line + len(text[line:key_start].rstrip())  # after the comment before it, not its space
@@ -111,25 +111,25 @@ def _set_key(text: str, path: tuple[str, ...], value) -> tuple[str, tuple[int, i
     members, close = _members(toks, open_)
     found = [m for m in members if m[0] == key]
     brace = toks[open_][1]
-    indent = text[text.rfind("\n", 0, brace) + 1:brace]
-    indent = indent[:len(indent) - len(indent.lstrip())] + "  "
+    indent = text[text.rfind("\n", 0, brace) + 1 : brace]
+    indent = indent[: len(indent) - len(indent.lstrip())] + "  "
     if members:
         first = toks[members[0][1]][1]
-        lead = text[text.rfind("\n", 0, first) + 1:first]
+        lead = text[text.rfind("\n", 0, first) + 1 : first]
         indent = lead if lead and lead.isspace() else indent
     rendered = json.dumps(value, indent=2).replace("\n", "\n" + indent)
     if found:
         _, k, vs, ve = found[-1]
         if value is not None:
             span = (toks[vs][1], toks[ve][2])
-            return text[:span[0]] + rendered + text[span[1]:], span
+            return text[: span[0]] + rendered + text[span[1] :], span
         prev, after = toks[k - 1], ve + 1
         cut = _cut_before(text, prev[2], toks[k][1])
         if toks[after][0] == ",":
-            return text[:cut] + text[toks[after][2]:], (toks[k][1], toks[after][2])
+            return text[:cut] + text[toks[after][2] :], (toks[k][1], toks[after][2])
         if prev[0] == ",":  # the last member: its comma goes too
-            return text[:prev[1]] + text[prev[2]:cut] + text[toks[ve][2]:], (toks[k][1], toks[ve][2])
-        return text[:cut] + text[toks[ve][2]:], (toks[k][1], toks[ve][2])
+            return text[: prev[1]] + text[prev[2] : cut] + text[toks[ve][2] :], (toks[k][1], toks[ve][2])
+        return text[:cut] + text[toks[ve][2] :], (toks[k][1], toks[ve][2])
     if value is None:
         return text, (0, 0)
     last, end = toks[close - 1], toks[close][1]
@@ -139,7 +139,7 @@ def _set_key(text: str, path: tuple[str, ...], value) -> tuple[str, tuple[int, i
     if at == end:  # the brace shares a line with the last member: it moves to its own line
         entry += indent[:-2]
     sep = "" if last[0] in "{," else ","
-    return text[:last[2]] + sep + text[last[2]:at].rstrip(" \t") + entry + text[at:], (0, 0)
+    return text[: last[2]] + sep + text[last[2] : at].rstrip(" \t") + entry + text[at:], (0, 0)
 
 
 def set_key(text: str, key: str | tuple[str, ...], value, strict: bool = False) -> str:

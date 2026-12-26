@@ -5,6 +5,7 @@ named packs (or every git pack) at their `ref`, prints what changes before anyth
 or relocked (the commits between the old pin and the new one, and the installed files added,
 changed or removed), and tells apply which packs moved so it relocks them.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,7 +13,14 @@ from pathlib import Path
 from . import lock
 from .config import ConfigError
 from .packs import (
-    UPDATE_DEPTH, commits_between, describe, fetch_pack, git_packs, head, pinned, printable,
+    UPDATE_DEPTH,
+    commits_between,
+    describe,
+    fetch_pack,
+    git_packs,
+    head,
+    pinned,
+    printable,
 )
 from .project import MANIFEST, find_project, load, project_pack_files
 from .sources import load_pack
@@ -36,8 +44,9 @@ def _targets() -> list[tuple[str, str, dict, Path, dict | None, object]]:
             return found
         for p in proj_packs:
             if "git" in p.cfg:
-                found.append(("project", p.key, p.cfg, p.root, proj_lock,
-                              lambda src, proj=proj: project_pack_files(proj, src)))
+                found.append(
+                    ("project", p.key, p.cfg, p.root, proj_lock, lambda src, proj=proj: project_pack_files(proj, src))
+                )
     return found
 
 
@@ -92,8 +101,9 @@ def restore(user: frozenset[str], proj: frozenset[str]) -> None:
                 print(f"ERROR {e}")
 
 
-def report(scope: str, key: str, cfg: dict, root: Path, old: str | None, entry: dict | None, files_of,
-           repointed: bool = False) -> None:
+def report(
+    scope: str, key: str, cfg: dict, root: Path, old: str | None, entry: dict | None, files_of, repointed: bool = False
+) -> None:
     """The lines update prints for one pack before apply relocks it. repointed: the lock pins
     another `git` or `ref`, so there are no commits or files to compare with."""
     new = head(root) or "?"
@@ -109,8 +119,10 @@ def report(scope: str, key: str, cfg: dict, root: Path, old: str | None, entry: 
     print(f"{'MOVED':9} {key:9} {ref}: {old[:12]} -> {new[:12]}  {where}")
     commits = commits_between(root, old, new)
     if commits is None:
-        print(f"{'':9} {'commits':9} {old[:12]} isn't in the last {UPDATE_DEPTH} commits of {ref}: "
-              "its history was rewritten, or more than that moved")
+        print(
+            f"{'':9} {'commits':9} {old[:12]} isn't in the last {UPDATE_DEPTH} commits of {ref}: "
+            "its history was rewritten, or more than that moved"
+        )
     for line in commits or []:
         print(f"{'':9} {'commit':9} {line}")
     if entry is None:
@@ -128,4 +140,3 @@ def report(scope: str, key: str, cfg: dict, root: Path, old: str | None, entry: 
             print(f"{'':9} {'removed':9} {printable(rel)}")
         elif was[rel] != now[rel]:
             print(f"{'':9} {'changed':9} {printable(rel)}")
-

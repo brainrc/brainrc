@@ -1,4 +1,5 @@
 """Homebrew tap (#277): scripts/homebrew_formula.py and release.yml's `homebrew` job."""
+
 import contextlib
 import hashlib
 import importlib.util
@@ -15,6 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 spec = importlib.util.spec_from_file_location("homebrew_formula", REPO / "scripts" / "homebrew_formula.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 hf = importlib.util.module_from_spec(spec)
 sys.modules["homebrew_formula"] = hf
 spec.loader.exec_module(hf)
@@ -29,8 +31,12 @@ def job(text: str, name: str) -> str:
 
 
 def listing(sha256=SHA, url=URL):
-    return {"urls": [{"packagetype": "bdist_wheel", "url": "https://x/y.whl", "digests": {"sha256": "b" * 64}},
-                     {"packagetype": "sdist", "url": url, "digests": {"sha256": sha256}}]}
+    return {
+        "urls": [
+            {"packagetype": "bdist_wheel", "url": "https://x/y.whl", "digests": {"sha256": "b" * 64}},
+            {"packagetype": "sdist", "url": url, "digests": {"sha256": sha256}},
+        ]
+    }
 
 
 class RenderTest(unittest.TestCase):
@@ -46,9 +52,13 @@ class RenderTest(unittest.TestCase):
         self.assertIn("brainrc apply --repair", text)  # caveats: links break on upgrade
 
     def test_bad_inputs_are_refused(self):
-        for url, sha in (("http://x/brainrc-1.2.3.tar.gz", SHA), ('https://x/"brainrc-1.2.3.tar.gz', SHA),
-                         ("https://x/brainrc-9.9.9.tar.gz", SHA), (URL, "abc"),
-                         ("https://x/#{system('id')}/brainrc-1.2.3.tar.gz", SHA)):
+        for url, sha in (
+            ("http://x/brainrc-1.2.3.tar.gz", SHA),
+            ('https://x/"brainrc-1.2.3.tar.gz', SHA),
+            ("https://x/brainrc-9.9.9.tar.gz", SHA),
+            (URL, "abc"),
+            ("https://x/#{system('id')}/brainrc-1.2.3.tar.gz", SHA),
+        ):
             with self.assertRaises(hf.FormulaError, msg=url):
                 hf.render("1.2.3", url, sha)
 
@@ -75,8 +85,12 @@ class PypiUrlTest(unittest.TestCase):
             hf.pypi_url(listing(sha256="c" * 64), "1.2.3", SHA)
 
     def test_odd_json_shapes_are_format_errors(self):
-        for odd in ([], {"info": None, "urls": None}, {"urls": [{"packagetype": "sdist", "digests": None}]},
-                    {"urls": [{"packagetype": "sdist", "digests": {"sha256": SHA}}]}):
+        for odd in (
+            [],
+            {"info": None, "urls": None},
+            {"urls": [{"packagetype": "sdist", "digests": None}]},
+            {"urls": [{"packagetype": "sdist", "digests": {"sha256": SHA}}]},
+        ):
             with self.assertRaises(hf.FormulaError, msg=odd):
                 hf.pypi_url(odd, "1.2.3", SHA)
 
@@ -145,7 +159,7 @@ class HomebrewJobTest(unittest.TestCase):
         self.assertIn('GIT_CONFIG_KEY_0: credential.helper\n          GIT_CONFIG_VALUE_0: ""', self.brew)
         self.assertIn("GIT_CONFIG_KEY_1: credential.helper", self.brew)
         self.assertIn('test "$1" = get || exit 0', self.brew)
-        self.assertIn('password=${TAP_TOKEN}', self.brew)
+        self.assertIn("password=${TAP_TOKEN}", self.brew)
         self.assertNotRegex(self.brew, r"https://[^/\s\"]*@github\.com")  # no token in a URL
         self.assertNotIn("git config credential", self.brew)  # nothing written to .git/config
         self.assertNotIn("ssh", self.brew)

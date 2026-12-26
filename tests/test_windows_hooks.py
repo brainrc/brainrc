@@ -2,6 +2,7 @@
 `windows_hook`. Runs everywhere: the Windows form is switched on by patching
 hookcmd.windows_hooks, and each command line runs through every shell this machine has (sh here;
 cmd and PowerShell on Windows), so the same tests check the real thing on the Windows CI cell."""
+
 import json
 import os
 import shutil
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import home_env, restore_home, rmtree, saved_home  # noqa: E402
 from test_brainrc import REPO, TempRepoCase, brainrc, install_harnesses, quiet  # noqa: E402
 
-from brainrc import adapters, audit, hookcmd  # noqa: E402
+from brainrc import audit, hookcmd  # noqa: E402
 from brainrc.config import ConfigError  # noqa: E402
 from brainrc.plan import SettingsMerge  # noqa: E402
 from brainrc.settings import merge_settings  # noqa: E402
@@ -39,7 +40,9 @@ def shells() -> list:
 
 def windows(harness: str, hooks_dir: str) -> dict:
     """The hooks apply wants in harness's settings, in the Windows form."""
-    m = SettingsMerge(harness, Path("unused.json"), [(REPO / "overrides" / harness / "settings.fragment.json", hooks_dir)])
+    m = SettingsMerge(
+        harness, Path("unused.json"), [(REPO / "overrides" / harness / "settings.fragment.json", hooks_dir)]
+    )
     with mock.patch.object(hookcmd, "windows_hooks", return_value=True):
         return m.wanted()["hooks"]
 
@@ -96,8 +99,10 @@ class WindowsHookFormTest(unittest.TestCase):
 
     def run_line(self, source: str, payload: dict, cwd=None) -> list[subprocess.CompletedProcess]:
         line = hookcmd.line(sys.executable, hookcmd.FLAGS, source, None)
-        return [subprocess.run(shell(line), input=json.dumps(payload), capture_output=True, text=True,
-                               timeout=60, cwd=cwd) for shell in shells()]
+        return [
+            subprocess.run(shell(line), input=json.dumps(payload), capture_output=True, text=True, timeout=60, cwd=cwd)
+            for shell in shells()
+        ]
 
     def test_codex_guard_denies_when_present_and_passes_when_gone(self):
         d = self.hooks_dir("codex")
@@ -137,13 +142,20 @@ class WindowsHookFormTest(unittest.TestCase):
         for entry in entries(windows("claude", str(d))):
             if "guard_outward" not in json.dumps(entry):
                 continue
-            result = subprocess.run([sys.executable, *entry["args"][-2:]], input=json.dumps(RISKY),
-                                    capture_output=True, text=True, timeout=60)
+            result = subprocess.run(
+                [sys.executable, *entry["args"][-2:]],
+                input=json.dumps(RISKY),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
             self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 
     def test_the_program_is_quoted_only_when_it_must_be(self):
         with mock.patch.object(shutil, "which", return_value=None):
-            self.assertTrue(hookcmd.line("C:/Python312/python.exe", [], "x", "cmd").startswith("C:/Python312/python.exe -c"))
+            self.assertTrue(
+                hookcmd.line("C:/Python312/python.exe", [], "x", "cmd").startswith("C:/Python312/python.exe -c")
+            )
             spaced = "C:/Program Files/Python312/python.exe"
             self.assertTrue(hookcmd.line(spaced, [], "x", "powershell").startswith(f'& "{spaced}" -c'))
             self.assertTrue(hookcmd.line(spaced, [], "x", "cmd").startswith(f'call "{spaced}" -c'))
@@ -158,8 +170,10 @@ class WindowsHookFormTest(unittest.TestCase):
         hookcmd.python.cache_clear()
         self.addCleanup(hookcmd.python.cache_clear)
         where = {"py": "C:/Windows/py.exe", "python": "C:/Users/acme/AppData/Local/Microsoft/WindowsApps/python.exe"}
-        with mock.patch.object(shutil, "which", side_effect=where.get), \
-                mock.patch.object(hookcmd, "_usable", side_effect=lambda exe, args: False) as usable:
+        with (
+            mock.patch.object(shutil, "which", side_effect=where.get),
+            mock.patch.object(hookcmd, "_usable", side_effect=lambda exe, args: False) as usable,
+        ):
             self.assertEqual(hookcmd.python(), (sys.executable, []))  # py -3 is too old, python the stub
         self.assertEqual(usable.call_count, 2)
         self.assertFalse(hookcmd._usable(where["python"], []))
@@ -172,8 +186,13 @@ class WindowsHookFormTest(unittest.TestCase):
         self.assertEqual(entry["args"][-5:-2], ["-X", "utf8", "-I"])
         payload = dict(RISKY, cwd="/tmp/Łódź")
         env = dict(os.environ, PYTHONIOENCODING="cp1252")  # ignored under -I, as it is on Windows
-        result = subprocess.run([sys.executable, *entry["args"][-5:]], input=json.dumps(payload, ensure_ascii=False).encode(),
-                                capture_output=True, timeout=60, env=env)
+        result = subprocess.run(
+            [sys.executable, *entry["args"][-5:]],
+            input=json.dumps(payload, ensure_ascii=False).encode(),
+            capture_output=True,
+            timeout=60,
+            env=env,
+        )
         self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "ask", result.stderr)
 
     def test_a_hook_under_home_is_written_home_relative(self):
@@ -189,14 +208,17 @@ class WindowsHookFormTest(unittest.TestCase):
 
     def test_a_pack_command_in_another_form_is_left_alone(self):
         self.assertIsNone(hookcmd.parse('node "$HOME/.codex/hooks/brainrc-acme/check.js"'))
-        path, fallback, only_if_present = hookcmd.parse('python3 "$HOME/.codex/hooks/brainrc-acme/guard_acme.py"')
+        path, fallback, only_if_present = hookcmd.parse('python3 "$HOME/.codex/hooks/brainrc-acme/guard_acme.py"')  # pyright: ignore[reportGeneralTypeIssues] - test code: a wrong type fails the test
         self.assertEqual((fallback, only_if_present), (None, False))
 
     def test_a_merge_recognises_its_own_windows_hooks(self):
         """A second apply replaces brainrc's Windows groups, not adds to them, for every format."""
         for harness in HOOKED:
-            m = SettingsMerge(harness, Path("unused.json"),
-                              [(REPO / "overrides" / harness / "settings.fragment.json", "~/.x/hooks/brainrc")])
+            m = SettingsMerge(
+                harness,
+                Path("unused.json"),
+                [(REPO / "overrides" / harness / "settings.fragment.json", "~/.x/hooks/brainrc")],
+            )
             with mock.patch.object(hookcmd, "windows_hooks", return_value=True):
                 once = merge_settings({}, m.wanted(), m.markers())
                 twice = merge_settings(once, m.wanted(), m.markers())
@@ -224,17 +246,24 @@ class WindowsApplyTest(TempRepoCase):
     def test_apply_is_in_sync_after_and_uninstall_removes_the_hooks(self):
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
-        self.assertEqual(quiet(brainrc.cmd_sync, False), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))
+        self.assertEqual(
+            quiet(brainrc.cmd_sync, False), (0, "Guard mode: balanced (the default).\nEverything in sync.\n")
+        )
         codex = json.loads((self.home / ".codex/hooks.json").read_text())
         (entry,) = codex["hooks"]["PreToolUse"][0]["hooks"]
         self.assertIn("/.codex/hooks/brainrc/guard.py", entry["commandWindows"])
         findings = [f for f in brainrc.doctor_findings() if "hook" in f[1] and f[0] == "FAIL"]
         self.assertEqual(findings, [])
-        hooks = [(tool, e["name"]) for tool, found in audit.collect()["tools"].items() for e in found
-                 if e["kind"] == "hook"]
+        hooks = [
+            (tool, e["name"]) for tool, found in audit.collect()["tools"].items() for e in found if e["kind"] == "hook"
+        ]
         self.assertTrue(hooks)
-        installed = {(tool, e["name"]) for tool, found in audit.collect()["tools"].items() for e in found
-                     if e["kind"] == "hook" and e["installed"]}
+        installed = {
+            (tool, e["name"])
+            for tool, found in audit.collect()["tools"].items()
+            for e in found
+            if e["kind"] == "hook" and e["installed"]
+        }
         self.assertEqual([h for h in hooks if h not in installed], [])
         # cmd and PowerShell set no HOME: doctor reads the Windows line, not Codex's POSIX `command`.
         with mock.patch.dict(os.environ, {"HOME": "/nowhere"}):

@@ -6,6 +6,7 @@ CI's `lint and types` job installs 3.9 and 3.10 with uv and requires them
 (BRAINRC_REQUIRE_OLD_PYTHONS); elsewhere set BRAINRC_OLD_PYTHONS to their paths (os.pathsep between
 them), or the test is skipped.
 """
+
 from __future__ import annotations
 
 import json
@@ -27,8 +28,9 @@ def old_pythons() -> list[str]:
 
 def decide(python: str, hook: str, payload: dict, home: Path) -> tuple[int, str, str]:
     env = {**os.environ, "HOME": str(home), "BRAINRC_GUARD_LOG": "0"}
-    done = subprocess.run([python, str(HOOKS / hook)], input=json.dumps(payload), capture_output=True,
-                          text=True, timeout=60, env=env)
+    done = subprocess.run(
+        [python, str(HOOKS / hook)], input=json.dumps(payload), capture_output=True, text=True, timeout=60, env=env
+    )
     out = done.stdout.strip()
     decision = json.loads(out).get("hookSpecificOutput", {}).get("permissionDecision", "") if out else ""
     return done.returncode, decision, done.stderr.strip()
@@ -39,8 +41,10 @@ def repo(root: Path) -> Path:
     (root / ".git/refs/heads").mkdir(parents=True)
     (root / ".git/HEAD").write_text("ref: refs/heads/feat\n")
     (root / ".git/refs/heads/feat").write_text("0" * 40 + "\n")
-    (root / ".git/config").write_text('[remote "origin"]\n\turl = git@github.com:acme/app.git\n'
-                                      '[branch "feat"]\n\tremote = origin\n\tmerge = refs/heads/feat\n')
+    (root / ".git/config").write_text(
+        '[remote "origin"]\n\turl = git@github.com:acme/app.git\n'
+        '[branch "feat"]\n\tremote = origin\n\tmerge = refs/heads/feat\n'
+    )
     return root
 
 
@@ -57,14 +61,24 @@ class OlderPythonTest(unittest.TestCase):
         cases = [
             ("guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": cwd}),
             ("guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": "git push origin feat"}, "cwd": cwd}),
-            ("guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": "cd $HOME && git push origin feat"},
-                                  "cwd": cwd}),
-            ("guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"},
-                                  "cwd": cwd}),
+            (
+                "guard_outward.py",
+                {"tool_name": "Bash", "tool_input": {"command": "cd $HOME && git push origin feat"}, "cwd": cwd},
+            ),
+            (
+                "guard_outward.py",
+                {"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "cwd": cwd},
+            ),
             ("guard_outward.py", {"tool_name": "mcp__acme__create_issue", "tool_input": {"title": "x"}, "cwd": cwd}),
             ("guard_secrets.py", {"tool_name": "Bash", "tool_input": {"command": "cat .env"}, "cwd": cwd}),
-            ("guard_secrets.py", {"tool_name": "Write", "tool_input": {"file_path": f"{cwd}/.git/hooks/pre-commit",
-                                                                         "content": "x"}, "cwd": cwd}),
+            (
+                "guard_secrets.py",
+                {
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": f"{cwd}/.git/hooks/pre-commit", "content": "x"},
+                    "cwd": cwd,
+                },
+            ),
             ("guard_secrets.py", {"tool_name": "Read", "tool_input": {"file_path": f"{cwd}/README.md"}, "cwd": cwd}),
         ]
         for hook, payload in cases:

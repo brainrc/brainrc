@@ -13,6 +13,7 @@ Every value is a list of globs. The pack applies when any one of them matches; a
 this evaluator (overrides/claude/hooks/guard_outward.py), since it runs without brainrc installed;
 tests/test_scope.py keeps the two in step.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -21,8 +22,13 @@ import re
 from pathlib import Path
 
 KEYS = ("remotes", "paths", "kube_contexts", "aws_profiles", "tickets")
-LABELS = {"remotes": "git remote", "paths": "directory", "kube_contexts": "kube context",
-          "aws_profiles": "AWS profile", "tickets": "ticket"}
+LABELS = {
+    "remotes": "git remote",
+    "paths": "directory",
+    "kube_contexts": "kube context",
+    "aws_profiles": "AWS profile",
+    "tickets": "ticket",
+}
 TICKET = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![0-9])")
 REMOTE_URL = re.compile(r"^\s*url\s*=\s*(.+?)\s*$", re.I)  # git's variable names ignore case
 SECTION = re.compile(r"^\s*\[\s*([^\]\s\"]+)(?:\s+\"([^\"]*)\")?\s*\]")
@@ -35,7 +41,7 @@ def normalize_remote(url: str) -> str:
     m = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?([^/:]+)(?::\d+)?/?(.*)$", url)
     if m:
         host, path = m.groups()
-    elif (m := re.match(r"^(?:[^@/]+@)?([^/:]+):(.*)$", url)):  # scp-like: [user@]host:path
+    elif m := re.match(r"^(?:[^@/]+@)?([^/:]+):(.*)$", url):  # scp-like: [user@]host:path
         host, path = m.groups()
     else:
         return url.lower()
@@ -83,7 +89,7 @@ def git_remotes(start: Path) -> list[str]:
         return []
     urls, in_remote = [], False
     for line in lines:
-        if (s := SECTION.match(line)):
+        if s := SECTION.match(line):
             in_remote = s.group(1).lower() == "remote"
         elif in_remote and (u := REMOTE_URL.match(line)):
             urls.append(u.group(1).strip('"'))
@@ -96,7 +102,7 @@ def git_branch(start: Path) -> str:
         head = (git_dir / "HEAD").read_text(encoding="utf-8").strip() if git_dir else ""
     except OSError:
         return ""
-    return head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else ""
+    return head[len("ref: refs/heads/") :] if head.startswith("ref: refs/heads/") else ""
 
 
 def ticket_refs(text: str) -> list[str]:
@@ -206,12 +212,16 @@ def check(scope, where: str) -> list[str]:
     """Errors the schema can't express: a glob that is empty."""
     if not isinstance(scope, dict):
         return []
-    return [f"{where}: [scope] {k} has an empty glob" for k in KEYS
-            if isinstance(scope.get(k), list) and any(isinstance(g, str) and not g.strip() for g in scope[k])]
+    return [
+        f"{where}: [scope] {k} has an empty glob"
+        for k in KEYS
+        if isinstance(scope.get(k), list) and any(isinstance(g, str) and not g.strip() for g in scope[k])
+    ]
 
 
-def cmd_scope(cwd: str | None = None, tickets: list[str] | None = None, extensions: bool = False,
-              as_json: bool = False) -> int:
+def cmd_scope(
+    cwd: str | None = None, tickets: list[str] | None = None, extensions: bool = False, as_json: bool = False
+) -> int:
     """`brainrc scope`: which enabled packs apply in a directory, and why; with --extensions, the
     extensions.md a run there should read."""
     import json
@@ -242,9 +252,17 @@ def cmd_scope(cwd: str | None = None, tickets: list[str] | None = None, extensio
             continue
         s = of(src.meta)
         m = match(s, here)
-        rows.append({"pack": src.name, "applies": unscoped(s) or m is not None,
-                     "why": "no [scope]" if unscoped(s) else
-                     f"{LABELS[m[0]]} {m[2]} matches {m[1]}" if m else f"needs {describe(s)}"})
+        rows.append(
+            {
+                "pack": src.name,
+                "applies": unscoped(s) or m is not None,
+                "why": "no [scope]"
+                if unscoped(s)
+                else f"{LABELS[m[0]]} {m[2]} matches {m[1]}"
+                if m
+                else f"needs {describe(s)}",
+            }
+        )
     if as_json:
         print(json.dumps({"cwd": str(here.cwd), "packs": rows}, indent=2))
         return 0

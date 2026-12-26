@@ -4,6 +4,7 @@ links elsewhere in the pack (Gatework's roles -> ../../agents) then has a file w
 should be. In copy mode apply copies what each stand-in points to, and validate reads a Markdown
 link through one, so such a pack installs whole. Link mode leaves stand-ins as they are: a link to
 the checkout would still find a plain file there."""
+
 from __future__ import annotations
 
 import os
@@ -37,7 +38,7 @@ def _index(top: str) -> Path | None:
         return None
     if not line.startswith("gitdir:"):
         return None
-    folder = Path(line[len("gitdir:"):].strip())
+    folder = Path(line[len("gitdir:") :].strip())
     return (folder if folder.is_absolute() else Path(top, folder)) / "index"
 
 
@@ -60,9 +61,11 @@ def _read_links(top: str) -> tuple[Path, ...] | None:
         return None
     if r.returncode != 0:
         return None
-    return tuple(Path(top, os.fsdecode(name)) for meta, _, name in
-                 (e.partition(b"\t") for e in r.stdout.split(b"\0"))
-                 if meta.startswith(LINK.encode()))
+    return tuple(
+        Path(top, os.fsdecode(name))
+        for meta, _, name in (e.partition(b"\t") for e in r.stdout.split(b"\0"))
+        if meta.startswith(LINK.encode())
+    )
 
 
 _cache: dict[tuple, tuple[Path, ...]] = {}
@@ -135,8 +138,7 @@ def resolve(path: Path) -> Path:
         if top is None:
             return path
         here = Path(os.path.realpath(parent)) / path.relative_to(parent)
-        hit = next(((p, t) for p, t in _stand_ins(top).items()
-                    if p == here or p in here.parents), None)
+        hit = next(((p, t) for p, t in _stand_ins(top).items() if p == here or p in here.parents), None)
         if hit is None:
             return path
         path = hit[1] / here.relative_to(hit[0])

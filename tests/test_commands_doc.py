@@ -1,4 +1,5 @@
 """docs/commands.md lists every visible command and each of its options, as the parser defines them."""
+
 import argparse
 import re
 import unittest
@@ -41,10 +42,13 @@ class CommandsDocTest(unittest.TestCase):
                         continue
                     if action.option_strings:
                         for opt in action.option_strings:
-                            self.assertRegex(body, rf"`{re.escape(opt)}(?![\w-])", f"{name}: {opt} is not documented")
+                            self.assertRegex(body, rf"`{re.escape(opt)}(?![\w-])", f"{name}: {opt} is not documented")  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
                     else:
-                        self.assertIn(f"`{action.metavar or action.dest}", body,
-                                      f"{name}: argument {action.metavar or action.dest} is not documented")
+                        self.assertIn(
+                            f"`{action.metavar or action.dest}",
+                            body,  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
+                            f"{name}: argument {action.metavar or action.dest} is not documented",
+                        )
 
     def test_no_section_for_a_command_that_does_not_exist(self):
         documented = set(re.findall(r"(?m)^## brainrc ([a-z -]+)$", self.text))

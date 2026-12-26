@@ -12,6 +12,7 @@ prompts in charge. Anything this hook can't handle is allowed.
 The deny reply and the tool names come from Copilot's hooks reference and are untested against a
 live Copilot CLI.
 """
+
 from __future__ import annotations
 
 import json
@@ -67,8 +68,10 @@ def main() -> int:
     if found and found[0] == "allow":
         json.dump({"permissionDecision": "allow", "permissionDecisionReason": found[1]}, sys.stdout)
     elif found:
-        json.dump({"permissionDecision": "deny",
-                   "permissionDecisionReason": guard_bridge.blocked(*found, "Copilot")}, sys.stdout)
+        json.dump(
+            {"permissionDecision": "deny", "permissionDecisionReason": guard_bridge.blocked(*found, "Copilot")},
+            sys.stdout,
+        )
     return 0
 
 

@@ -3,6 +3,7 @@
 Runs `ccusage daily --json --since D --until D` (argument list, timeout, no shell) and returns
 period totals. Any failure yields an "unavailable" result; nothing is raised to the caller.
 """
+
 import json
 import shutil
 import subprocess
@@ -33,16 +34,14 @@ def _totals(data) -> tuple:
     daily = data["daily"]
     if not isinstance(daily, list):
         raise ValueError("daily is not a list")
-    return (sum(_num(d["totalTokens"]) for d in daily),
-            sum(_num(d["totalCost"]) for d in daily))
+    return (sum(_num(d["totalTokens"]) for d in daily), sum(_num(d["totalCost"]) for d in daily))
 
 
 def period_totals(since: date, until: date, timeout: float = 30) -> dict:
     exe = shutil.which("ccusage")  # also finds ccusage.cmd, the npm shim on Windows
     if exe is None:
         return _unavailable(since, until, "ccusage not found on PATH")
-    cmd = [exe, "daily", "--json",
-           "--since", since.strftime("%Y%m%d"), "--until", until.strftime("%Y%m%d")]
+    cmd = [exe, "daily", "--json", "--since", since.strftime("%Y%m%d"), "--until", until.strftime("%Y%m%d")]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     except FileNotFoundError:

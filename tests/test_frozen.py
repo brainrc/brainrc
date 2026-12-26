@@ -1,5 +1,6 @@
 """`install --frozen` (#284): exactly what brainrc.lock records, or fail, name the item and write
 nothing. Gatework, a default git pack, is the main case."""
+
 import os
 import re
 import shutil
@@ -92,7 +93,9 @@ class UserFrozenTest(FrozenCase):
         self.assertFalse((self.settings_home / "packs/gatework").exists())
 
     def test_an_extra_or_missing_file_fails(self):
-        text = self.text.replace('"pack.toml" = ', '"skills/brainrc-gone/SKILL.md" = "sha256:' + "1" * 64 + '"\n"pack.toml" = ')
+        text = self.text.replace(
+            '"pack.toml" = ', '"skills/brainrc-gone/SKILL.md" = "sha256:' + "1" * 64 + '"\n"pack.toml" = '
+        )
         out = self.install_elsewhere(text, code=1)
         self.assertIn("pack gatework: skills/brainrc-gone/SKILL.md is in brainrc.lock but not in the pack", out)
 
@@ -171,8 +174,10 @@ class ProjectFrozenTest(FrozenCase):
 
     def test_a_tampered_output_hash_fails_and_writes_nothing(self):
         other = self.second_checkout()
-        self.edit_lock(other / "brainrc.lock", lambda t: re.sub(
-            r'(".agents/skills/team-deploy/SKILL.md" = "sha256:)[0-9a-f]{64}', r"\g<1>" + "2" * 64, t))
+        self.edit_lock(
+            other / "brainrc.lock",
+            lambda t: re.sub(r'(".agents/skills/team-deploy/SKILL.md" = "sha256:)[0-9a-f]{64}', r"\g<1>" + "2" * 64, t),
+        )
         out = self.frozen(code=1)
         self.assertIn(".agents/skills/team-deploy/SKILL.md: the packs at their locked state don't produce", out)
         self.assertFalse((other / ".agents").exists())
@@ -180,7 +185,9 @@ class ProjectFrozenTest(FrozenCase):
 
     def test_a_pack_added_to_brainrc_toml_but_not_locked_fails(self):
         other = self.second_checkout()
-        (other / "brainrc.toml").write_text((other / "brainrc.toml").read_text() + '\n[packs.more]\npath = "tools/team-pack"\n')
+        (other / "brainrc.toml").write_text(
+            (other / "brainrc.toml").read_text() + '\n[packs.more]\npath = "tools/team-pack"\n'
+        )
         out = self.frozen(code=1)
         self.assertIn("pack more: in brainrc.toml but not in brainrc.lock (run apply to relock)", out)
         self.assertFalse((other / ".agents").exists())

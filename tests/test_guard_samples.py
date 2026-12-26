@@ -2,6 +2,7 @@
 it must leave alone, in tests/guard_samples.py. SharedGuardRuleCases runs the same samples through
 each harness's guard; this checks the table against the hook's own rules. MCP and SECRETS do the same
 for the MCP decisions and guard_secrets' Bash checks (#465)."""
+
 import ast
 import importlib.util
 import os
@@ -20,9 +21,11 @@ from guard_samples import BUILTIN, MCP, SECRETS  # noqa: E402
 from support import rmtree  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("guard_outward_samples", HOOKS / "guard_outward.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 hook = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hook)
 secrets_spec = importlib.util.spec_from_file_location("guard_secrets_samples", HOOKS / "guard_secrets.py")
+assert secrets_spec is not None and secrets_spec.loader is not None  # a .py path always gets a source loader
 secrets = importlib.util.module_from_spec(secrets_spec)
 secrets_spec.loader.exec_module(secrets)
 
@@ -52,11 +55,15 @@ def mcp_check_ids() -> set[str]:
     ids = set()
     for node in ast.walk(_function(HOOKS / "guard_outward.py", "_mcp_why")):
         for const in ast.walk(node) if isinstance(node, ast.Return) else ():
-            if isinstance(const, ast.Constant) and isinstance(const.value, str) and re.fullmatch(r"mcp-[a-z-]+", const.value):
+            if (
+                isinstance(const, ast.Constant)
+                and isinstance(const.value, str)
+                and re.fullmatch(r"mcp-[a-z-]+", const.value)
+            ):
                 ids.add(const.value)
     for node in ast.walk(_function(HOOKS / "guard_outward.py", "mcp_hard")):
         if isinstance(node, ast.Return) and isinstance(node.value, ast.JoinedStr):
-            text = "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.value.values)
+            text = "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.value.values)  # pyright: ignore[reportArgumentType, reportCallIssue] - test code: a wrong type fails the test
             found = [name for name, mark in HARD.items() if re.search(mark, text)]
             ids.add(f"mcp-hard:{found[0]}" if len(found) == 1 else f"mcp-hard:? {text}")
     return ids
@@ -69,7 +76,7 @@ def secrets_bash_ids() -> set[str]:
         if isinstance(node, ast.If) and "tool == 'Bash'" in ast.unparse(node.test):
             for ret in ast.walk(ast.Module(body=node.body, type_ignores=[])):
                 if isinstance(ret, ast.Return) and isinstance(ret.value, ast.Tuple) and len(ret.value.elts) > 2:
-                    ids.add(ret.value.elts[2].value)
+                    ids.add(ret.value.elts[2].value)  # pyright: ignore[reportAttributeAccessIssue] - test code: a wrong type fails the test
     return ids
 
 

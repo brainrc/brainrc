@@ -1,5 +1,6 @@
 """scripts/check_pr.py: release files, one changelog fragment, and reasons on silenced checks
 (#424, #428)."""
+
 import importlib.util
 import os
 import shutil
@@ -14,13 +15,15 @@ from support import rmtree
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "check_pr.py"
 spec = importlib.util.spec_from_file_location("check_pr", SCRIPT)
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 check_pr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_pr)
 
 
 def silence(*lines: str, path: str = "tests/test_x.py") -> list[str]:
-    return check_pr.silence_problems([(path, n, text) for n, text in enumerate(lines, 1)],
-                                     {path: "\n".join(lines) + "\n"})
+    return check_pr.silence_problems(
+        [(path, n, text) for n, text in enumerate(lines, 1)], {path: "\n".join(lines) + "\n"}
+    )
 
 
 class ReleaseFilesTest(unittest.TestCase):
@@ -47,41 +50,95 @@ class ReleaseFilesTest(unittest.TestCase):
 
 class SilencedChecksTest(unittest.TestCase):
     def test_bare_markers_fail_and_ones_with_a_reason_pass(self):
-        bare = silence("x = f()  # noqa", "y = g  # noqa: E731", "z = h()  # type: ignore[attr-defined]",
-                       "if win:  # pragma: no cover", "v = w.x  # pyright: ignore[reportOptionalMemberAccess]")
+        bare = silence(
+            "x = f()  # noqa",
+            "y = g  # noqa: E731",
+            "z = h()  # type: ignore[attr-defined]",
+            "if win:  # pragma: no cover",
+            "v = w.x  # pyright: ignore[reportOptionalMemberAccess]",
+        )
         self.assertEqual(len(bare), 5)
-        self.assertEqual(silence("x = f()  # noqa: E731  (a table of one-line handlers)",
-                                 "z = h()  # type: ignore[attr-defined]  (set by the loader at runtime)",
-                                 "if win:  # pragma: no cover - Windows only",
-                                 "v = w.x  # pyright: ignore[reportOptionalMemberAccess] - typed in #486",
-                                 "except Exception:  # noqa: BLE001: a hook that fails must fail open"), [])
+        self.assertEqual(
+            silence(
+                "x = f()  # noqa: E731  (a table of one-line handlers)",
+                "z = h()  # type: ignore[attr-defined]  (set by the loader at runtime)",
+                "if win:  # pragma: no cover - Windows only",
+                "v = w.x  # pyright: ignore[reportOptionalMemberAccess] - typed in #486",
+                "except Exception:  # noqa: BLE001: a hook that fails must fail open",
+            ),
+            [],
+        )
+
+    def test_a_wrapped_skip_reads_its_reason_from_the_next_lines(self):
+        # #427 part 2: ruff format wraps a long skipIf over several lines.
+        self.assertEqual(
+            silence("@unittest.skipIf(", '    sys.platform == "win32", "Windows has no POSIX shell"', ")"), []
+        )
+        self.assertEqual(silence("self.skipTest(", '    "the fixture needs git"', ")"), [])
+        self.assertEqual(len(silence("@unittest.skipIf(", '    sys.platform == "win32"', ")")), 1)
+
+    def test_an_indented_skip_reads_from_its_own_column(self):
+        # #501 review: the first line stays as written, so an indented skip reads from the right place.
+        self.assertEqual(silence('    @unittest.skipIf(sys.platform == "win32", "no symlinks on Windows")'), [])
+        self.assertEqual(silence("        self.skipTest(", '            "the fixture needs git"', "        )"), [])
+        self.assertEqual(len(silence("        self.skipTest(", "            reason", "        )")), 1)
+
+    def test_a_bracket_or_string_in_the_condition_is_not_the_reason(self):
+        self.assertEqual(
+            len(silence('@unittest.skipIf(x == "(",)', "def test_x(self):", '    """A body string."""')), 1
+        )
+        self.assertEqual(len(silence('@unittest.skipIf(name == "win32")')), 1)
+        self.assertEqual(len(silence("@unittest.skipIf(x)  # no Windows here")), 1)
+        self.assertEqual(silence('@unittest.skipIf(x == "(", "a bracket in the condition")'), [])
+        self.assertEqual(silence('@unittest.skipUnless(x, reason="needs a network")'), [])
+        self.assertEqual(silence('self.skipTest(f"needs {tool} on PATH")'), [])
 
     def test_an_import_after_a_path_insert_needs_no_reason(self):
         self.assertEqual(silence("import guard_gate  # noqa: E402"), [])
         self.assertEqual(len(silence("import guard_gate  # noqa: E402, F401")), 1)
 
     def test_skips_need_a_reason_string(self):
-        bare = silence("@unittest.skip", '@unittest.skip("")', "self.skipTest()", "raise unittest.SkipTest",
-                       '@unittest.skipIf(sys.platform == "win32")', "@unittest.skipUnless(HAVE_GIT, x)")
+        bare = silence(
+            "@unittest.skip",
+            '@unittest.skip("")',
+            "self.skipTest()",
+            "raise unittest.SkipTest",
+            '@unittest.skipIf(sys.platform == "win32")',
+            "@unittest.skipUnless(HAVE_GIT, x)",
+        )
         self.assertEqual(len(bare), 6, bare)
-        self.assertEqual(silence('@unittest.skip("needs a real Cursor install")',
-                                 "self.skipTest('git is not on PATH')",
-                                 'raise SkipTest("no symlinks without Developer Mode")',
-                                 '@unittest.skipIf(sys.platform == "win32", "POSIX file modes only")'), [])
+        self.assertEqual(
+            silence(
+                '@unittest.skip("needs a real Cursor install")',
+                "self.skipTest('git is not on PATH')",
+                'raise SkipTest("no symlinks without Developer Mode")',
+                '@unittest.skipIf(sys.platform == "win32", "POSIX file modes only")',
+            ),
+            [],
+        )
 
     def test_near_misses_are_not_skips(self):
-        self.assertEqual(silence("skip = True", "self.skip_rest()", "# skip the header row",
-                                 'help="skip the network"'), [])
+        self.assertEqual(
+            silence("skip = True", "self.skip_rest()", "# skip the header row", 'help="skip the network"'), []
+        )
 
     def test_markers_inside_strings_and_docstrings_dont_count(self):
-        self.assertEqual(silence('"""Checks `# noqa` and', "@unittest.skip with no reason fails.", '"""',
-                                 'BARE = ["x  # noqa", "@unittest.skip", f"{a} # type: ignore"]'), [])
+        self.assertEqual(
+            silence(
+                '"""Checks `# noqa` and',
+                "@unittest.skip with no reason fails.",
+                '"""',
+                'BARE = ["x  # noqa", "@unittest.skip", f"{a} # type: ignore"]',
+            ),
+            [],
+        )
 
     def test_only_python_outside_plugins_counts(self):
         self.assertEqual(silence("x  # noqa", path="docs/x.md"), [])
         self.assertEqual(silence("x  # noqa", path="plugins/brainrc/hooks/g.py"), [])
-        self.assertEqual(silence("x  # noqa", path="overrides/claude/hooks/g.py")[0][:31],
-                         "overrides/claude/hooks/g.py:1: ")
+        self.assertEqual(
+            silence("x  # noqa", path="overrides/claude/hooks/g.py")[0][:31], "overrides/claude/hooks/g.py:1: "
+        )
 
 
 class WorkflowTest(unittest.TestCase):
@@ -89,7 +146,9 @@ class WorkflowTest(unittest.TestCase):
         text = (REPO / ".github/workflows/validate.yml").read_text()
         self.assertIn('python3 scripts/check_pr.py --base "$BASE" --head "$HEAD" $flag', text)
         self.assertIn("needs: [validate, tripwires, lint, pr-files]", text)
-        self.assertIn('if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi', text)
+        self.assertIn(
+            'if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi', text
+        )
 
     def test_the_gate_step_fails_unless_every_job_passed(self):
         # Run the gate's own script the way GitHub runs a step (bash -e). A test inside an && list
@@ -104,12 +163,19 @@ class WorkflowTest(unittest.TestCase):
         ok = {"RESULT": "success", "TRIPWIRES": "success", "LINT": "success", "PR_FILES": "success", "IS_PR": "true"}
         cases = [(ok, 0), ({**ok, "IS_PR": "false", "PR_FILES": "skipped"}, 0)]
         for key in ("RESULT", "TRIPWIRES", "LINT", "PR_FILES"):
-            cases += [({**ok, key: "failure"}, 1), ({**ok, "IS_PR": "false", "PR_FILES": "skipped", key: "failure"}, 1)
-                      if key != "PR_FILES" else ({**ok, "IS_PR": "false"}, 1)]
+            cases += [
+                ({**ok, key: "failure"}, 1),
+                ({**ok, "IS_PR": "false", "PR_FILES": "skipped", key: "failure"}, 1)
+                if key != "PR_FILES"
+                else ({**ok, "IS_PR": "false"}, 1),
+            ]
         for env, want in cases:
             with self.subTest(env=env):
-                run = subprocess.run([bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
-                                     env={"PATH": os.environ.get("PATH", ""), **env}, capture_output=True)
+                run = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+                    env={"PATH": os.environ.get("PATH", ""), **env},
+                    capture_output=True,
+                )
                 self.assertEqual(run.returncode != 0, bool(want), env)
 
 
@@ -130,8 +196,9 @@ class EndToEndTest(unittest.TestCase):
         subprocess.run(["git", *args], cwd=self.tmp, check=True, capture_output=True)
 
     def run_check(self, *args):
-        out = subprocess.run([sys.executable, str(SCRIPT), "--base", "main", *args], cwd=self.tmp,
-                             capture_output=True, text=True)
+        out = subprocess.run(
+            [sys.executable, str(SCRIPT), "--base", "main", *args], cwd=self.tmp, capture_output=True, text=True
+        )
         return out.returncode, out.stdout
 
     def commit(self, files: dict[str, str]):

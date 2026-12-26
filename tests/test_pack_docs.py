@@ -17,6 +17,7 @@ def pack_pages() -> list[Path]:
 
 def load_reference():
     spec = importlib.util.spec_from_file_location("pack_reference", ROOT / "scripts" / "pack_reference.py")
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -72,7 +73,11 @@ class ReferenceTest(unittest.TestCase):
 
     def test_links_and_brackets(self):
         mod = load_reference()
-        schema = {"properties": {"a": {"type": "string", "description": "An <id> (docs/packs.md#naming), or (docs/formats.md#rules)."}}}
+        schema = {
+            "properties": {
+                "a": {"type": "string", "description": "An <id> (docs/packs.md#naming), or (docs/formats.md#rules)."}
+            }
+        }
         row = mod.table(schema, ("properties",)).splitlines()[-1]
         self.assertEqual(row, "| `a` | string | An &lt;id> ([naming](#naming)), or ([rules](formats.md#rules)). |")
 

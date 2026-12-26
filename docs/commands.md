@@ -356,13 +356,13 @@ loads on use. No options ([packs](packs.md#context-cost)).
 
 Run a pack's task cases, `evals/tasks.toml`, on a model command with and without the pack, and print
 each side's success, tokens and cost, and the deltas ([evals](evals.md#measure-a-pack)). The
-command reads the prompt on stdin; every case is two model calls per run. Nothing else in brainrc
-calls a model.
+command reads the prompt on stdin and runs in a fresh empty folder; every case is two model calls
+per run. It and `scripts/evals.py triggers --cmd` are the only places brainrc calls a model.
 
 | Option | Does |
 |---|---|
 | `--pack DIR` | the pack to measure (required) |
-| `--cmd CMD` | the model command (default: `$BRAINRC_EVAL_CMD`), for example `claude -p --output-format json` |
+| `--cmd CMD` | the model command (default: `$BRAINRC_EVAL_CMD`), for example `claude -p --output-format json --safe-mode --tools "" --no-session-persistence` |
 | `--runs N` | run every case N times (default 1) |
 | `--file TOML` | task cases to run instead of the pack's (repeat it) |
 | `--json` | print the report as JSON, for the pack registry |

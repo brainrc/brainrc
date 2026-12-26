@@ -94,9 +94,17 @@ absent = ':1\.4\.0\s*$'      # a regex it must not
 ```
 
 ```bash
-brainrc eval --pack examples/pack-acme --cmd "claude -p --output-format json"
+brainrc eval --pack examples/pack-acme \
+  --cmd 'claude -p --output-format json --safe-mode --tools "" --no-session-persistence'
 brainrc eval --pack examples/pack-acme --runs 5 --json      # the model command from $BRAINRC_EVAL_CMD
 ```
+
+Keep those flags with `claude -p`: without them it loads your own CLAUDE.md, skills and plugins on
+both sides, and has its tools while it reads a pack you haven't adopted. Add `--max-budget-usd` to
+cap what each call may spend. Each call runs in a fresh empty folder, not the one you ran `eval`
+from. If a call fails, `eval` stops, prints the totals for the calls that finished (in JSON,
+`complete` is false and `error` says which call) and exits 1; a JSON reply with `is_error` true counts
+as a failed call, not a wrong answer.
 
 The report gives each side's pass count and success rate, input and output tokens and cost, and
 the deltas. A command that prints JSON with `result`, `usage` and `total_cost_usd` (as
@@ -104,7 +112,7 @@ the deltas. A command that prints JSON with `result`, `usage` and `total_cost_us
 text, its tokens are estimated (`estimated_tokens` is true) and cost is `null`. `--json` prints, for example:
 
 ```json
-{"pack": "acme", "cases": 2, "runs": 1, "estimated_tokens": false,
+{"pack": "acme", "cases": 2, "runs": 1, "estimated_tokens": false, "complete": true, "error": null,
  "without": {"passed": 0, "total": 2, "success_rate": 0.0, "input_tokens": 2744, "output_tokens": 40, "cost_usd": 0.01},
  "with":    {"passed": 2, "total": 2, "success_rate": 1.0, "input_tokens": 4144, "output_tokens": 40, "cost_usd": 0.02},
  "delta":   {"success_rate": 1.0, "input_tokens": 1400, "output_tokens": 0, "cost_usd": 0.01}}

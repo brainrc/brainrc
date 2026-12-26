@@ -143,6 +143,71 @@ class PackEvalTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(out)["without"]["passed"], 0)
 
+    def test_a_copy_enabled_from_another_folder_stays_out_of_without(self):
+        copy = self.tmp / "elsewhere" / "acme-copy"
+        shutil.copytree(ACME, copy)
+        counter = """import json, sys
+prompt = sys.stdin.read()
+print(json.dumps({"result": str(prompt.count("Refs: ACME-123")), "usage": {"input_tokens": 1, "output_tokens": 1}}))
+"""
+        seen = self.tmp / "tasks.toml"
+        seen.write_text('[[case]]\nprompt = "x"\n[[case.check]]\nmatches = "^1$"\n')
+        enabled = packeval.load_pack(copy, "acme-elsewhere")
+        with mock.patch.object(packeval, "sources", lambda: [Source("core", REPO), enabled]):
+            code, out = quiet(packeval.cmd_eval, str(ACME), self.model(counter), 1, True, [str(seen)])
+        self.assertEqual(code, 0, out)
+        report = json.loads(out)
+        self.assertEqual((report["without"]["passed"], report["with"]["passed"]), (0, 1))  # 0 times, then once
+
+    def test_calls_run_in_a_fresh_empty_folder(self):
+        here = self.tmp / "caller"
+        here.mkdir()
+        snoop = """import os, sys
+sys.stdin.read()
+open("written.txt", "w").close()
+print("ls=" + ",".join(sorted(os.listdir("."))) + " cwd=" + os.getcwd())
+"""
+        with contextlib.chdir(here):
+            got = packeval.call(self.model(snoop), "hi")
+        self.assertIn("ls= cwd=", got["text"].replace("ls=written.txt", "ls="))
+        self.assertNotIn(str(here), got["text"])
+        self.assertEqual(list(here.iterdir()), [])
+
+    def test_is_error_replies_are_failed_calls(self):
+        model = 'import json, sys\nsys.stdin.read()\nprint(json.dumps({"is_error": True, "result": "overloaded"}))\n'
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model(model), 1, True)
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        self.assertFalse(report["complete"])
+        self.assertIn("overloaded", report["error"])
+        self.assertEqual(report["without"]["total"], 0)  # nothing graded
+
+    def test_a_later_failure_keeps_what_was_paid_for(self):
+        count = self.tmp / "count"
+        flaky = f"""import json, pathlib, sys
+sys.stdin.read()
+p = pathlib.Path({str(count)!r})
+n = int(p.read_text()) + 1 if p.exists() else 1
+p.write_text(str(n))
+if n == 3:
+    sys.exit(5)
+print(json.dumps({{"result": "Refs: ACME-42", "usage": {{"input_tokens": 10, "output_tokens": 1}}, "total_cost_usd": 0.5}}))
+"""
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model(flaky), 1, False)
+        self.assertEqual(code, 1)
+        self.assertIn("PASS case commit-trailer without acme", out)
+        self.assertIn("PASS case commit-trailer with acme", out)
+        self.assertIn("cost $0.5000", out)
+        self.assertIn("ERROR case prod-digest without: ", out)
+        self.assertIn("count only the calls that finished", out)
+
+    def test_windows_commands_keep_backslashes_and_find_cmd_files(self):
+        with mock.patch.object(packeval.os, "name", "nt"), \
+                mock.patch.object(packeval.shutil, "which", lambda w: f"C:\\npm\\{w}.cmd") as which:
+            words = packeval.argv('claude -p --tools "" --mcp-config C:\\cfg\\none.json')
+        self.assertEqual(words, ["C:\\npm\\claude.cmd", "-p", "--tools", "", "--mcp-config", "C:\\cfg\\none.json"])
+        self.assertEqual(packeval.argv('python3 -c "print(1)"')[1:], ["-c", "print(1)"])
+
 
 if __name__ == "__main__":
     unittest.main()

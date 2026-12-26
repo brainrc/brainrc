@@ -2109,7 +2109,7 @@ verifier ─► doc-writer ─► ⛔ DELIVER ─► push · PR · ticket update
 </code></pre></div>
 <p>At each ⛔ gate the run stops and shows you what it wants approved. Answer with
 <code>/brainrc-gatework-approve</code>, or ask for changes. To try it on a toy repo first, use the
-<a href="https://github.com/brainrc/brainrc/blob/v0.8.72/examples/sandbox/README.md">sandbox</a>.</p>
+<a href="https://github.com/brainrc/brainrc/blob/v0.8.73/examples/sandbox/README.md">sandbox</a>.</p>
 <h2 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2200,6 +2200,17 @@ unchanged), a live target is refused and the run continues offline, and PRs open
 a security finding, an injected instruction or a secret pushes nothing; any other stop opens a draft
 PR titled <code>[blocked] ...</code> that says what blocked it.</p>
 <p>Neither mode ever merges, changes a PR's base or closes an issue, and ticket comments stay drafts.</p>
+<p><strong><code>--budget tokens=N,usd=X,minutes=N</code></strong> caps a run (or, with <code>--campaign</code>, a whole campaign). Without
+it, a run gets this machine's <code>budget</code> (<code>[extensions.gatework]</code>), else the smallest of each limit
+across the enabled packs' <code>budget</code>, else 240 minutes.
+Minutes don't count time a gate waits for you; tokens and USD are checked only where the harness
+reports usage or <code>ccusage</code> is installed. Gatework checks before every stage and agent run, and a
+reached budget is a stop: <code>--oneshot</code> opens a draft <code>[blocked] ...: run budget reached</code> PR, other runs
+stop and say which limit was reached.</p>
+<p>Set a default budget per machine in <code>brainrc.local.toml</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="k">[extensions.gatework]</span>
+<span class="n">budget</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">minutes</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mi">120</span><span class="p">,</span><span class="w"> </span><span class="n">usd</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="mi">10</span><span class="w"> </span><span class="p">}</span>
+</code></pre></div>
 <h2 id="planning">Planning<a class="headerlink" href="#planning" title="Permanent link">&para;</a></h2>
 <p><code>/brainrc-plan &lt;topic&gt;</code> turns a topic into tickets. A researcher role reads the repo (the web only
 with <code>--web</code>) and proposes candidates, each with proof: a read-only command and its output, a
@@ -2218,7 +2229,9 @@ shapes from the tickets (<code>--shape</code> overrides):</p>
   predecessor merges) or <code>stacked</code> (all PRs at once, each based on the previous branch).</li>
 </ul>
 <p>Dependencies come from GitHub issue dependencies, a <code>Depends on #N</code> line, or, for local tickets,
-<code>depends_on:</code> in the frontmatter. Details:
+<code>depends_on:</code> in the frontmatter. A stacked PR body states the whole merge order; after each
+merge, Gatework merges <code>main</code> into the next branch and pushes it, never forced, and settles
+conflicts in run records by itself. Any other conflict stops for you. Details:
 <a href="https://github.com/brainrc/gatework/blob/main/skills/brainrc-gatework/references/campaign.md">campaign.md</a>.</p>
 <h2 id="after-delivery">After delivery<a class="headerlink" href="#after-delivery" title="Permanent link">&para;</a></h2>
 <p>A run doesn't end at the PR. Each time you run <code>/brainrc-gatework-resume</code>, the <code>watch</code> stage reads
@@ -2241,7 +2254,8 @@ retro proposes one for any correction you made during the run. Adapted from Curs
 <h2 id="where-a-run-keeps-its-state">Where a run keeps its state<a class="headerlink" href="#where-a-run-keeps-its-state" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>specs/&lt;slug&gt;/</code> in your repo</strong>: the ticket, spec, plan, log, handoffs and <code>state.json</code>. Any
-  session, in any tool, can resume from it.</li>
+  session, in any tool, can resume from it. The last checkpoint lands after the PR merges, so it
+  reaches <code>main</code> with the next open PR: a later campaign child's, else the next run's.</li>
 <li><strong>Its own git worktree</strong> at <code>&lt;repo parent&gt;/.brainrc-worktrees/&lt;repo-name&gt;/&lt;slug&gt;</code>, so your
   checkout is never touched. A run won't start while your checkout is on the run's branch. Remove
   a finished worktree with <code>git worktree remove &lt;path&gt;</code>. If your tool's sandbox blocks writes

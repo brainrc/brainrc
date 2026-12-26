@@ -1672,6 +1672,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-eval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc eval
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-pin-mcp" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2361,6 +2372,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brainrc-eval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        brainrc eval
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#brainrc-pin-mcp" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2424,7 +2446,7 @@ there is.</p>
 <a href="#brainrc-new-skill">new skill</a> · <a href="#brainrc-new-agent">new agent</a> · <a href="#brainrc-new-rule">new rule</a> ·
 <a href="#brainrc-new-command">new command</a> ·
 <strong>Install</strong>: <a href="#brainrc-status">status</a> · <a href="#brainrc-apply">apply</a> · <a href="#brainrc-update">update</a> · <a href="#brainrc-search">search</a> · <a href="#brainrc-add">add</a> · <a href="#brainrc-install">install</a> · <a href="#brainrc-uninstall">uninstall</a> ·
-<strong>Check</strong>: <a href="#brainrc-check">check</a> · <a href="#brainrc-audit">audit</a> · <a href="#brainrc-audit-facts">audit-facts</a> · <a href="#brainrc-scope">scope</a> · <a href="#brainrc-doctor">doctor</a> · <a href="#brainrc-validate">validate</a> · <a href="#brainrc-risk">risk</a> · <a href="#brainrc-tokens">tokens</a> ·
+<strong>Check</strong>: <a href="#brainrc-check">check</a> · <a href="#brainrc-audit">audit</a> · <a href="#brainrc-audit-facts">audit-facts</a> · <a href="#brainrc-scope">scope</a> · <a href="#brainrc-doctor">doctor</a> · <a href="#brainrc-validate">validate</a> · <a href="#brainrc-risk">risk</a> · <a href="#brainrc-tokens">tokens</a> · <a href="#brainrc-eval">eval</a> ·
 <strong>Other</strong>: <a href="#brainrc-pin-mcp">pin-mcp</a> · <a href="#brainrc-migrate">migrate</a></p>
 <h2 id="brainrc-init">brainrc init<a class="headerlink" href="#brainrc-init" title="Permanent link">&para;</a></h2>
 <p>First run: pick the tools to manage, adopt your existing instruction files, and choose how much
@@ -3135,6 +3157,41 @@ A new approval replaces the last one (<a href="../guardrails/#gate-approvals">ga
 <h2 id="brainrc-tokens">brainrc tokens<a class="headerlink" href="#brainrc-tokens" title="Permanent link">&para;</a></h2>
 <p>Estimate the context cost of each skill, agent and command: what loads in every session and what
 loads on use. No options (<a href="../packs/#context-cost">packs</a>).</p>
+<h2 id="brainrc-eval">brainrc eval<a class="headerlink" href="#brainrc-eval" title="Permanent link">&para;</a></h2>
+<p>Run a pack's task cases, <code>evals/tasks.toml</code>, on a model command with and without the pack, and print
+each side's success, tokens and cost, and the deltas (<a href="../evals/#measure-a-pack">evals</a>). The
+command reads the prompt on stdin and runs in a fresh empty folder, so give a script by absolute path; every case is two model calls
+per run. It and <code>scripts/evals.py triggers --cmd</code> are the only places brainrc calls a model.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--pack DIR</code></td>
+<td>the pack to measure (required)</td>
+</tr>
+<tr>
+<td><code>--cmd CMD</code></td>
+<td>the model command (default: <code>$BRAINRC_EVAL_CMD</code>), for example <code>claude -p --output-format json --safe-mode --tools "" --no-session-persistence</code></td>
+</tr>
+<tr>
+<td><code>--runs N</code></td>
+<td>run every case N times (default 1)</td>
+</tr>
+<tr>
+<td><code>--file TOML</code></td>
+<td>task cases to run instead of the pack's (repeat it)</td>
+</tr>
+<tr>
+<td><code>--json</code></td>
+<td>print the report as JSON, for the pack registry</td>
+</tr>
+</tbody>
+</table>
 <h2 id="brainrc-pin-mcp">brainrc pin-mcp<a class="headerlink" href="#brainrc-pin-mcp" title="Permanent link">&para;</a></h2>
 <p>Start each stdio MCP server brainrc installs for Claude Code, list its tools, and on your yes
 record a hash of each one. A hook then warns at session start when a pinned tool changes

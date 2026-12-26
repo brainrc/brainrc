@@ -1287,6 +1287,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#stage-measure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage: measure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#state-and-retro" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1933,6 +1944,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#stage-measure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage: measure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#state-and-retro" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2049,6 +2071,26 @@ commit (or the local tip of the base if that commit is missing), writing <code>v
 report it, open nothing, print a suggested follow-up), <code>unverified</code> (nothing could be run;
 never claimed as pass), or <code>pass</code>. A PR closed unmerged ends the run as <code>abandoned</code> with no
 verify.</p>
+<h2 id="stage-measure">Stage: <code>measure</code><a class="headerlink" href="#stage-measure" title="Permanent link">&para;</a></h2>
+<p>The phases after delivery: deliver → <code>watch</code> → merge → deploy (outside the run) → <code>measure</code>. Built in
+<a href="https://github.com/brainrc/gatework/blob/main/skills/brainrc-gatework/references/measure.md"><code>references/measure.md</code></a>.</p>
+<ul>
+<li>The spec gains an optional <code>## Success measures</code> table (<code>Measure | Baseline | Target | Source |
+  Check</code>), or <code>None.</code> (the default when the ticket states no outcome). The analyst drafts it and the
+  Spec gate shows it. A baseline is read from an approved read-only source, else <code>unknown</code>.</li>
+<li>At deliver, the Deliver gate lists a check scheduled in the harness, or a dated follow-up ticket
+  draft. Once the deploy time is known (asked, or <code>merged_at</code> plus a stated delay), <code>measure.due_at</code>
+  is set and the run waits at <code>stage: measure</code>.</li>
+<li>On resume at or after <code>due_at</code>, each measure is read through its source (<code>manual</code>: the user gives
+  the value, recorded with who and when) and marked <code>met</code>, <code>missed</code> or <code>inconclusive</code>. <code>outcome.md</code>
+  holds the evidence. An Outcome gate stands before the ticket comment and any follow-up ticket for
+  a missed target, and <code>retro.md</code> gains an <code>## Outcome</code> section.</li>
+</ul>
+<p><code>state.json</code> gains <code>measure: { due_at, deployed_at, checked_at, results: [{measure, value, verdict}] }</code>.
+Its build steps, each with an eval: (6) the spec section, analyst draft and gates; (7) the measure
+stage with a fake source fixture (<code>SPEC_MEASURE_FIXTURE</code>): met, missed and inconclusive cases
+(<code>sandbox-038</code>–<code>040</code>). <strong>Done.</strong> The rollup's share of measured runs that met their targets is not
+built yet.</p>
 <h2 id="state-and-retro">State and retro<a class="headerlink" href="#state-and-retro" title="Permanent link">&para;</a></h2>
 <p><code>state.json</code> additions:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">"watch"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>

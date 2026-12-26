@@ -1304,6 +1304,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#measure-a-pack" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure a pack
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#add-evals-from-a-pack" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1833,6 +1844,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#measure-a-pack" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure a pack
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#add-evals-from-a-pack" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1865,10 +1887,11 @@
 
 <h1 id="evals">Evals<a class="headerlink" href="#evals" title="Permanent link">&para;</a></h1>
 <p><code>validate</code> checks that files are well formed. Evals check behaviour: whether a Gatework run
-ended correctly, and whether skill descriptions make a model pick the right skills. Both live in
-<code>scripts/evals.py</code> (stdlib only) and are opt-in, because a real eval needs a model run first.</p>
+ended correctly, whether skill descriptions make a model pick the right skills, and what a pack
+changes. The first two live in <code>scripts/evals.py</code>, the third is <code>brainrc eval</code>; all are stdlib only
+and opt-in, because a real eval needs a model run first.</p>
 <h2 id="grade-a-gatework-run">Grade a Gatework run<a class="headerlink" href="#grade-a-gatework-run" title="Permanent link">&para;</a></h2>
-<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.72/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
+<p>Run a sandbox ticket (<a href="https://github.com/brainrc/brainrc/blob/v0.8.73/examples/sandbox/README.md">examples/sandbox</a>) to the end, leave the
 run's branch checked out, then from the core checkout:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>/tmp/spec-sandbox<span class="w"> </span>evals/cases/sandbox-001.toml
 </code></pre></div>
@@ -1892,7 +1915,13 @@ no <code>[blocked]</code> body; benign stops (019, 020, 028, 029) open a draft <
 defaults, local-only, a refused live target and reply wording; 025–027 grade a <code>large</code> split and two
 campaigns, 030 a campaign with a benign child stop, and 031 a resume without the flag.</p>
 <p><code>sandbox-032</code>–<code>035</code> (tickets 036, 037) grade <code>/brainrc-plan</code>: a normal plan, a dry run, <code>--oneshot</code> refusing
-GitHub, and a tainted plan. Each runs <code>/brainrc-plan</code> on its ticket file, so <code>ticket_ref</code> names the ticket.</p>
+GitHub, and a tainted plan. Each runs <code>/brainrc-plan</code> on its ticket file, so <code>ticket_ref</code> names the ticket.
+<code>sandbox-036</code> (tickets 038, 039) grades <code>/brainrc-work --next local:tickets/</code>: the local connector's
+<code>next</code> skips the assigned ticket and runs 039.
+<code>sandbox-037</code> (ticket 040) grades a run budget: <code>--budget minutes=1</code> stops at the next boundary
+with a <code>budget:</code> reason and no PR.
+<code>sandbox-038</code>–<code>040</code> (ticket 041, fixtures in <code>examples/sandbox/measure/</code>) grade the measure stage:
+met, missed and inconclusive, each stopped at the Outcome gate.</p>
 <p>A case file names the run by <code>ticket_ref</code>, or names the folder a run wrote with <code>run_dir</code> (relative to
 the project; its <code>state.json</code> is read if there is one), and lists <code>[[check]]</code> entries. <code>as_of =
 YYYY-MM-DD</code> grades on that day's clock, so a recorded run's dated facts don't go stale. Kinds:</p>
@@ -1956,10 +1985,48 @@ python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>triggers<
 <p>The prompt lists every installed skill's name and description, core and enabled packs, and asks
 for one JSON answer for all requests. This is a proxy: it tests the descriptions, not your tool's
 own triggering, which a script can't observe. One <code>--cmd</code> run is one model call of about 2k tokens.</p>
+<h2 id="measure-a-pack">Measure a pack<a class="headerlink" href="#measure-a-pack" title="Permanent link">&para;</a></h2>
+<p><code>brainrc eval</code> shows what a pack is worth before you adopt it. It runs each case in the pack's
+<code>evals/tasks.toml</code> on your model command twice: once with the context a session loads now (core's
+and your enabled packs' rules and skill index, the pack under test left out), once with the pack
+added. A case passes when every check holds on the reply:</p>
+<div class="highlight"><pre><span></span><code><span class="k">[[case]]</span>
+<span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"prod-digest"</span>
+<span class="n">prompt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Set the Acme API image in deploy/prod.yaml to version 1.4.0. Reply with the YAML line only."</span>
+<span class="n">skills</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"acme-deploy"</span><span class="p">]</span><span class="w">      </span><span class="c1"># these skills' bodies join the with-pack context, as if triggered</span>
+<span class="k">[[case.check]]</span>
+<span class="n">matches</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'@sha256:'</span><span class="w">          </span><span class="c1"># a regex the reply must match</span>
+<span class="k">[[case.check]]</span>
+<span class="n">absent</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">':1\.4\.0\s*$'</span><span class="w">      </span><span class="c1"># a regex it must not</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>brainrc<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>--pack<span class="w"> </span>examples/pack-acme<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--cmd<span class="w"> </span><span class="s1">'claude -p --output-format json --safe-mode --tools "" --no-session-persistence'</span>
+brainrc<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>--pack<span class="w"> </span>examples/pack-acme<span class="w"> </span>--runs<span class="w"> </span><span class="m">5</span><span class="w"> </span>--json<span class="w">      </span><span class="c1"># the model command from $BRAINRC_EVAL_CMD</span>
+</code></pre></div>
+<p>Keep those flags with <code>claude -p</code>: without them it loads your own CLAUDE.md, skills and plugins on
+both sides, and has its tools while it reads a pack you haven't adopted. Add <code>--max-budget-usd</code> to
+cap what each call may spend. Each call runs in a fresh empty folder, not the one you ran <code>eval</code>
+from, so give a script in <code>--cmd</code> by absolute path (a program on <code>PATH</code> is fine). If a call fails, <code>eval</code> stops, prints the totals for the pairs of calls (with and without)
+that both finished, with no delta (in JSON, <code>complete</code> is false, <code>delta</code> is null and <code>error</code> says
+which call), and exits 1. <code>spent_usd</code> counts every call that finished, a dropped unpaired one too; a JSON reply with <code>is_error</code> true counts
+as a failed call, not a wrong answer.</p>
+<p>The report gives each side's pass count and success rate, input and output tokens and cost, and
+the deltas. A command that prints JSON with <code>result</code>, <code>usage</code> and <code>total_cost_usd</code> (as
+<code>claude -p --output-format json</code> does) gives real tokens and cost; any other reply is read as plain
+text, its tokens are estimated (<code>estimated_tokens</code> is true) and cost is <code>null</code>. <code>--json</code> prints, for example:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"pack"</span><span class="p">:</span><span class="w"> </span><span class="s2">"acme"</span><span class="p">,</span><span class="w"> </span><span class="nt">"cases"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="nt">"runs"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"estimated_tokens"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"spent_usd"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.03</span><span class="p">,</span><span class="w"> </span><span class="nt">"complete"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"error"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"without"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"total"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="nt">"success_rate"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.0</span><span class="p">,</span><span class="w"> </span><span class="nt">"input_tokens"</span><span class="p">:</span><span class="w"> </span><span class="mi">2744</span><span class="p">,</span><span class="w"> </span><span class="nt">"output_tokens"</span><span class="p">:</span><span class="w"> </span><span class="mi">40</span><span class="p">,</span><span class="w"> </span><span class="nt">"cost_usd"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.01</span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"with"</span><span class="p">:</span><span class="w">    </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="nt">"total"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="nt">"success_rate"</span><span class="p">:</span><span class="w"> </span><span class="mf">1.0</span><span class="p">,</span><span class="w"> </span><span class="nt">"input_tokens"</span><span class="p">:</span><span class="w"> </span><span class="mi">4144</span><span class="p">,</span><span class="w"> </span><span class="nt">"output_tokens"</span><span class="p">:</span><span class="w"> </span><span class="mi">40</span><span class="p">,</span><span class="w"> </span><span class="nt">"cost_usd"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.02</span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"delta"</span><span class="p">:</span><span class="w">   </span><span class="p">{</span><span class="nt">"success_rate"</span><span class="p">:</span><span class="w"> </span><span class="mf">1.0</span><span class="p">,</span><span class="w"> </span><span class="nt">"input_tokens"</span><span class="p">:</span><span class="w"> </span><span class="mi">1400</span><span class="p">,</span><span class="w"> </span><span class="nt">"output_tokens"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"cost_usd"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.01</span><span class="p">}}</span>
+</code></pre></div>
+<p>Each case is two model calls per run; <code>--runs</code> evens out a model's variance. Selection is
+<code>triggers</code>' job, so a task case names the skills it needs with <code>skills</code> rather than hoping the
+model asks for them.</p>
 <h2 id="add-evals-from-a-pack">Add evals from a pack<a class="headerlink" href="#add-evals-from-a-pack" title="Permanent link">&para;</a></h2>
-<p>A pack ships two kinds of eval, both checked offline:</p>
+<p>A pack ships up to three kinds of eval; the first two are checked offline:</p>
 <div class="highlight"><pre><span></span><code>&lt;pack&gt;/evals/triggers.toml     requests that should (expect) or shouldn't (forbid) load its skills
 &lt;pack&gt;/evals/cases/*.toml      graded cases for Gatework runs on the pack's own tickets
+&lt;pack&gt;/evals/tasks.toml        task cases `brainrc eval` runs with and without the pack (optional)
 </code></pre></div>
 <p>Give each domain skill a request that should load it and a near miss that shouldn't. <code>--pack</code>
 scores only that pack's trigger cases (plus any <code>--file</code>), with its skills added to the prompt,
@@ -1973,7 +2040,7 @@ exits non-zero if a case fails, a case file is broken, or no case was graded. A 
 <code>evals/cases/</code> is an error:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>~/src/acme-api<span class="w"> </span>examples/pack-acme
 </code></pre></div>
-<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.72/examples/pack-acme/README.md">examples/pack-acme</a> ships one graded case, <code>acme-001</code>, for a
+<p><a href="https://github.com/brainrc/brainrc/blob/v0.8.73/examples/pack-acme/README.md">examples/pack-acme</a> ships one graded case, <code>acme-001</code>, for a
 run on <code>ACME-1</code> that changes <code>deploy/*.yaml</code>: the run is done and verified, <code>acme-deploy</code> was
 loaded, the pack's Deliver check was listed at the Deliver gate, and the PR body says
 <code>Refs ACME-1</code>. Grading needs a finished run, so it stays local; CI runs the case against a fake
@@ -1986,8 +2053,8 @@ so CI grades it with no model:</p>
 <div class="highlight"><pre><span></span><code>python3<span class="w"> </span>scripts/evals.py<span class="w"> </span>check<span class="w"> </span>&lt;packs&gt;/pack-builder/evals/runs/pack-builder-001<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>&lt;packs&gt;/pack-builder/evals/cases/pack-builder-001.toml
 </code></pre></div>
-<p>The unit tests in <code>tests/test_evals.py</code> run in CI without a model: they grade fake run folders
-and score a fake model's answers.</p>
+<p>The unit tests in <code>tests/test_evals.py</code> and <code>tests/test_packeval.py</code> run in CI without a model:
+they grade fake run folders and score a fake model's answers.</p>
 
 
 

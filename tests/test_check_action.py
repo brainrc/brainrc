@@ -153,7 +153,7 @@ case "$*" in *rev-parse*) echo "$FAKE_PREFIX" ;; *) exit 1 ;; esac
 """
 
 
-@unittest.skipIf(sys.platform == "win32", "the fakes are shebang scripts, which Windows can't run from PATH")
+@unittest.skipIf(sys.platform == "win32", "Windows runs no POSIX script from PATH, and the fake gh and git are POSIX scripts")
 class CommentStepTest(unittest.TestCase):
     """Runs the action's comment step in bash with a fake gh and git on PATH (#492 review)."""
 

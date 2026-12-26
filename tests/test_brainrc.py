@@ -639,6 +639,27 @@ class PackSyncTest(TempRepoCase):
         self.assertIn("skill `spec-agent` is defined in both gatework and acme", out)
         self.assertEqual(home_files(self.home), [])
 
+    def test_a_name_that_differs_only_in_case_writes_nothing(self):
+        # #211: apply refuses the pair before it links either
+        clash = self.pack / "skills/Spec-Agent"
+        clash.mkdir()
+        (clash / "SKILL.md").write_text("---\nname: Spec-Agent\ndescription: Clash.\n---\n")
+        code, out = quiet(brainrc.cmd_sync, True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("skill `spec-agent` (gatework) and `Spec-Agent` (acme) differ only in case", out)
+        self.assertEqual(home_files(self.home), [])
+
+    def test_names_that_differ_only_in_case_collide(self):
+        # #211: on macOS and Windows these two agents would overwrite each other's links
+        from brainrc.sources import Source, collisions
+        a, b = self.settings_home.parent / "a", self.settings_home.parent / "b"
+        for root, name in ((a, "acme-Reviewer"), (b, "acme-reviewer")):
+            (root / "agents").mkdir(parents=True)
+            (root / "agents" / f"{name}.md").write_text(f"---\nname: {name}\ndescription: x\n---\n")
+        self.assertEqual(collisions([Source("one", a, "acme-", {}), Source("two", b, "acme-", {})], []),
+                         ["agent `acme-Reviewer` (one) and `acme-reviewer` (two) differ only in case, "
+                          "so they overwrite each other on macOS and Windows"])
+
     def test_missing_pack_is_an_error(self):
         (self.repo / "packs.local.toml").write_text('[ghost]\npath = "/nonexistent/pack"\n')
         code, out = quiet(brainrc.cmd_sync, False)
@@ -2202,6 +2223,20 @@ class PackValidateTest(TempRepoCase):
             '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\n')
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 0, out)
+
+    def test_tripwire_allow_counts_only_in_the_hit_s_own_clause(self):
+        # #210: "never" elsewhere on the line no longer lets a recommendation through
+        (self.pack / "tripwires.toml").write_text(
+            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\n')
+        for line, trips in (("- Use the Acme rule; never hard-code secrets.", True),
+                            ("- Never hard-code secrets. Use the Acme rule.", True),
+                            ("- Use the Acme rule - never anything else.", True),
+                            ("- Never use the Acme rule; use the new one.", False),
+                            ("- Never use the Acme rule, e.g. in old docs.", False)):
+            with self.subTest(line=line):
+                (self.pack / "rules/50-acme.md").write_text(line + "\n")
+                code, out = quiet(brainrc.cmd_validate, str(self.pack))
+                self.assertEqual(code, 1 if trips else 0, out)
 
 
 class ChangelogCheckTest(TempRepoCase):

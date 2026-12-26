@@ -1,5 +1,5 @@
+// Pyright for the tests (#427): basic mode, as the main code, but a value that may be None is not a finding here. In a test, None there raises, and the test fails, which is the check. CI runs `pyright -p tests`.
 {
-  "//": "Pyright for the tests (#427): basic mode, as the main code, but a value that may be None is not a finding here. In a test, None there raises, and the test fails, which is the check. CI runs `pyright -p tests`.",
   "include": [
     "."
   ],

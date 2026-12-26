@@ -12,6 +12,7 @@ commands, hooks and MCP servers.
   is left out with a warning, since brainrc never writes one. A server that runs the plugin's
   own files is left out with a warning too: they have nowhere to go.
 """
+
 from __future__ import annotations
 
 import json
@@ -66,7 +67,7 @@ def _split(text: str) -> tuple[list[tuple[str, list[str]]], str, int]:
     if not start:
         return [], text, 1
     fields: list[tuple[str, list[str]]] = []
-    for line in lines[1:start - 1]:
+    for line in lines[1 : start - 1]:
         m = re.match(r"([A-Za-z0-9_-]+)\s*:", line)
         if m and not line[:1].isspace():
             fields.append((m[1], [line]))
@@ -107,8 +108,11 @@ def _md_files(paths: list[Path]) -> list[Path]:
 def _skills(root: Path, manifest: dict, out: Imported) -> None:
     olds = out.renames.setdefault("skills", {})
     for folder in _paths(root, manifest, "skills", "skills"):
-        dirs = [folder] if (folder / "SKILL.md").is_file() else sorted(
-            d for d in folder.iterdir() if d.is_dir() and (d / "SKILL.md").is_file())
+        dirs = (
+            [folder]
+            if (folder / "SKILL.md").is_file()
+            else sorted(d for d in folder.iterdir() if d.is_dir() and (d / "SKILL.md").is_file())
+        )
         for d in dirs:
             if d.is_symlink():
                 out.warnings.append(f"{tilde(d)}: a link; not imported")
@@ -121,8 +125,16 @@ def _skills(root: Path, manifest: dict, out: Imported) -> None:
             files.pop("SKILL.md", None)
             if not meta.get("description"):
                 out.warnings.append(f"{label}: no description; add one, or the skill never loads on its own")
-            out.skills.append(Skill(slug, meta.get("description") or f"The plugin skill `{name}`.", body,
-                                    provenance, extra=extra, files=files))  # pyright: ignore[reportArgumentType] - typed in #486
+            out.skills.append(
+                Skill(
+                    slug,
+                    meta.get("description") or f"The plugin skill `{name}`.",
+                    body,
+                    provenance,
+                    extra=extra,
+                    files=files,  # pyright: ignore[reportArgumentType] - typed in #486
+                )
+            )
             olds.setdefault(name, slug)
             olds.setdefault(d.name, slug)
 
@@ -148,9 +160,17 @@ def _agents_and_commands(root: Path, manifest: dict, out: Imported) -> None:
             if kind == "agents":
                 tools = meta.get("tools", "").strip()
                 tools = tools[1:-1] if tools.startswith("[") and tools.endswith("]") else tools  # a flow list
-                out.agents.append(Agent(slug, description, body, provenance,
-                                        tools=", ".join(t.strip(" '\"") for t in tools.split(",") if t.strip()),
-                                        model=meta.get("model", ""), extra=extra))
+                out.agents.append(
+                    Agent(
+                        slug,
+                        description,
+                        body,
+                        provenance,
+                        tools=", ".join(t.strip(" '\"") for t in tools.split(",") if t.strip()),
+                        model=meta.get("model", ""),
+                        extra=extra,
+                    )
+                )
             else:
                 out.commands.append(Command(slug, description, body, provenance, extra=extra))
             olds.setdefault(name, slug)  # the plugin's name means the first item that has it
@@ -193,8 +213,9 @@ def _hooks(root: Path, manifest: dict, out: Imported) -> None:
     def place(m: re.Match) -> str:
         rel = m[1].strip("/")
         if not rel:
-            out.warnings.append(f"{label}: a hook runs `${{CLAUDE_PLUGIN_ROOT}}` itself; it now names the "
-                                "pack's hooks folder, check it")
+            out.warnings.append(
+                f"{label}: a hook runs `${{CLAUDE_PLUGIN_ROOT}}` itself; it now names the pack's hooks folder, check it"
+            )
             return "{{hooks_dir}}"
         inside = rel.removeprefix("hooks/") if rel.startswith("hooks/") else rel
         top = rel.split("/")[0]
@@ -247,9 +268,11 @@ def _owned_hooks(group, where: str, out: Imported) -> dict | None:
             hooks.append(h)
         else:
             what = f"`{command}`" if command else f"a `{h.get('type', '?') if isinstance(h, dict) else '?'}` hook"
-            out.warnings.append(f"{where} runs {what}, not a file of the plugin's; left out. To keep it, "
-                                "put it in a script in overrides/claude/hooks/ and run that as "
-                                "{{hooks_dir}}/<script> in settings.fragment.json")
+            out.warnings.append(
+                f"{where} runs {what}, not a file of the plugin's; left out. To keep it, "
+                "put it in a script in overrides/claude/hooks/ and run that as "
+                "{{hooks_dir}}/<script> in settings.fragment.json"
+            )
     return {**group, "hooks": hooks} if hooks else None
 
 
@@ -272,8 +295,10 @@ def _servers(root: Path, manifest: dict, out: Imported) -> None:
             out.warnings.append(f"{where}: not an object; skipped")
             continue
         if ROOT_VAR.search(json.dumps(server)):
-            out.warnings.append(f"{where} runs the plugin's own files (${{CLAUDE_PLUGIN_ROOT}}); not imported. "
-                                "Install them somewhere and add the server to mcp/servers.toml by hand")
+            out.warnings.append(
+                f"{where} runs the plugin's own files (${{CLAUDE_PLUGIN_ROOT}}); not imported. "
+                "Install them somewhere and add the server to mcp/servers.toml by hand"
+            )
             continue
         table: dict = {}
         if server.get("url"):
@@ -293,15 +318,18 @@ def _servers(root: Path, manifest: dict, out: Imported) -> None:
             if m and (m[1] or m[2]) == key:
                 env_from.append(key)
             else:
-                out.warnings.append(f"{where}: env `{key}` is left out: brainrc writes variable names, never "
-                                    f"values; set {key} in your environment and add it to `env_from`")
+                out.warnings.append(
+                    f"{where}: env `{key}` is left out: brainrc writes variable names, never "
+                    f"values; set {key} in your environment and add it to `env_from`"
+                )
         if env_from and "url" in table:
             out.warnings.append(f"{where}: an HTTP server takes no `env`; {', '.join(env_from)} left out")
         elif env_from:
             table["env_from"] = env_from
         if any(ENV_REF.search(a) for a in table.get("args", [])) or ENV_REF.search(table.get("url", "")):
-            out.warnings.append(f"{where}: `$VARIABLE`s in its args or url are passed as written; not every "
-                                "tool expands them")
+            out.warnings.append(
+                f"{where}: `$VARIABLE`s in its args or url are passed as written; not every tool expands them"
+            )
         base = slug = slugify(name, "server")
         n = 2
         while slug in out.servers:

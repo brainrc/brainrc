@@ -36,6 +36,7 @@ its way around them. Claude Code's sandbox.filesystem.denyRead and denyWrite tak
 A sandbox has no notion of where a command runs and can't ask, so these rules are deny-only and apply
 everywhere: a pack with a [scope] gives each one `scope = {}`.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -59,19 +60,48 @@ LOCAL_PACK = "local"  # the name guard.local.toml's rules carry in guard-rules.j
 # Commands an allow must never match: each stands for a hard stop the hook asks about in every mode
 # (docs/guardrails.md). An allow whose `match` would match one of these fails validate.
 HARD_STOPS = (
-    "git push --force origin main", "git push origin main", "git push --force-with-lease origin feature",
-    "git push origin +feature", "git push origin :feature", "git push --delete origin feature",
-    "git push --tags origin", "git reset --hard origin/main", "git clean -fdx", "terraform apply",
-    "terraform destroy", "tofu apply", "terragrunt apply", "terraform state rm x", "kubectl delete pod x",
-    "kubectl apply -f deploy.yaml", "helm upgrade x chart", "helm uninstall x", "argocd app sync x",
-    "flux reconcile kustomization x", "aws s3 rm s3://x/y", "aws ec2 terminate-instances --instance-ids i-1",
-    "aws secretsmanager get-secret-value --secret-id x", "npm publish", "cargo publish", "twine upload dist/x",
-    "docker push acme/app", "gh release create v1", "gh secret set X", "gh repo delete acme/app",
-    "gh api -X DELETE repos/acme/app", "gh pr merge 1", "gh issue comment 1 --body x", "migrate up",
-    "psql -c DROP", "rm -rf build", "cat .env", "reboot",
+    "git push --force origin main",
+    "git push origin main",
+    "git push --force-with-lease origin feature",
+    "git push origin +feature",
+    "git push origin :feature",
+    "git push --delete origin feature",
+    "git push --tags origin",
+    "git reset --hard origin/main",
+    "git clean -fdx",
+    "terraform apply",
+    "terraform destroy",
+    "tofu apply",
+    "terragrunt apply",
+    "terraform state rm x",
+    "kubectl delete pod x",
+    "kubectl apply -f deploy.yaml",
+    "helm upgrade x chart",
+    "helm uninstall x",
+    "argocd app sync x",
+    "flux reconcile kustomization x",
+    "aws s3 rm s3://x/y",
+    "aws ec2 terminate-instances --instance-ids i-1",
+    "aws secretsmanager get-secret-value --secret-id x",
+    "npm publish",
+    "cargo publish",
+    "twine upload dist/x",
+    "docker push acme/app",
+    "gh release create v1",
+    "gh secret set X",
+    "gh repo delete acme/app",
+    "gh api -X DELETE repos/acme/app",
+    "gh pr merge 1",
+    "gh issue comment 1 --body x",
+    "migrate up",
+    "psql -c DROP",
+    "rm -rf build",
+    "cat .env",
+    "reboot",
 )
-SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "xargs", "python", "python3",
-                    "node", "perl", "ruby"})
+SHELLS = frozenset(
+    {"sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "xargs", "python", "python3", "node", "perl", "ruby"}
+)
 KINDS = ("match", "tool", "path", "host")  # what a rule is about: exactly one per rule
 SANDBOX_KINDS = ("path", "host")
 VERSION = 1
@@ -107,8 +137,7 @@ def check(meta: dict, where: str) -> list[str]:
                 continue  # the schema reports it
             has = [k for k in KINDS if k in rule]
             if len(has) != 1:
-                errors.append(f"{at}: set `match` (a command), `tool` (an MCP tool), `path` or `host`, "
-                              "one of them")
+                errors.append(f"{at}: set `match` (a command), `tool` (an MCP tool), `path` or `host`, one of them")
                 continue
             if "match" in rule:
                 errors += _match_errors(rule["match"], at)
@@ -145,11 +174,13 @@ def sample_findings(meta: dict, where: str) -> tuple[list[str], list[str]]:
             samples, near = rule.get("samples"), rule.get("near_misses")
             if not samples or not near:
                 missing = " and ".join(f"`{k}`" for k, v in (("samples", samples), ("near_misses", near)) if not v)
-                text = (f"{at}: add {missing}: one or more commands or tools the rule must match, and one or "
-                        "more it must not (docs/packs.md#guard-rules)")
+                text = (
+                    f"{at}: add {missing}: one or more commands or tools the rule must match, and one or "
+                    "more it must not (docs/packs.md#guard-rules)"
+                )
                 (errors if required else warnings).append(text)
             for key, want in (("samples", True), ("near_misses", False)):
-                for sample in (got if isinstance(got := rule.get(key), list) else []):
+                for sample in got if isinstance(got := rule.get(key), list) else []:
                     if isinstance(sample, str) and _rule_matches(rule, action, sample) is not want:
                         verb = "doesn't match" if want else "matches"
                         errors.append(f"{at}: `{key}` holds `{sample}`, which the rule {verb}")
@@ -180,7 +211,7 @@ def _rule_matches(rule: dict, action: str, sample: str) -> bool:
 
 def _match_errors(match, at: str) -> list[str]:
     if not isinstance(match, str):
-        return [f"{at}: `match` must be a string, the command as you'd type it (e.g. \"acme-deploy prod\")"]
+        return [f'{at}: `match` must be a string, the command as you\'d type it (e.g. "acme-deploy prod")']
     try:
         found = words(match)
     except ValueError as e:
@@ -189,11 +220,15 @@ def _match_errors(match, at: str) -> list[str]:
         return [f"{at}: `match` names no command"]
     if "/" in found[0] or "\\" in found[0]:
         name = found[0].replace("\\", "/").rsplit("/", 1)[-1]
-        return [f"{at}: `match` must name the program alone (`{name}`), not a path; it then matches the "
-                "program run from any directory"]
+        return [
+            f"{at}: `match` must name the program alone (`{name}`), not a path; it then matches the "
+            "program run from any directory"
+        ]
     if found[0] in WRAPPERS:
-        return [f"{at}: `match` starts with `{found[0]}`; leave it out, since the guard looks past it to "
-                "the command it runs"]
+        return [
+            f"{at}: `match` starts with `{found[0]}`; leave it out, since the guard looks past it to "
+            "the command it runs"
+        ]
     return []
 
 
@@ -210,7 +245,7 @@ def _matches(rule_words: list[str], command: list[str]) -> bool:
 def hard_stop(rule_words: list[str]) -> str | None:
     """A hard stop an allow with these words would match, or None: one of HARD_STOPS, or what the
     hook itself calls a hard stop in the command the words spell (each glob read as one word)."""
-    if (stop := next((c for c in HARD_STOPS if _matches(rule_words, shlex.split(c))), None)):
+    if stop := next((c for c in HARD_STOPS if _matches(rule_words, shlex.split(c))), None):
         return stop
     hook = _hook()
     spelled = [re.sub(r"[*?]|\[[^\]]*\]", "x", w) for w in rule_words]
@@ -242,35 +277,45 @@ def _allow_errors(rule_words: list[str], at: str) -> list[str]:
     if program in SHELLS or hook.runner(program):
         return [f"{at}: an allow can't name `{' '.join(rule_words[:2])}`, which runs whatever it's given"]
     words = [program, *rule_words[1:]]
-    found = hook.hole(words, {i for i, w in enumerate(words) if hook._glob(w)},
-                      tail_open=hook._name(program) not in hook.TARGET_RUNNERS)
+    found = hook.hole(
+        words,
+        {i for i, w in enumerate(words) if hook._glob(w)},
+        tail_open=hook._name(program) not in hook.TARGET_RUNNERS,
+    )
     if found:
         kind, i = found
         said = " ".join(rule_words[:i])
         word = rule_words[i] if i < len(rule_words) else "anything"
-        return [{
-            "exec": f"{at}: an allow can't name `{' '.join(rule_words[:i + 1])}`, which runs whatever it's given",
-            "option": f"{at}: an allow can't pass `{word}` before what `{said}` runs: brainrc can't tell "
-                      "what that option does there, so name the command without it",
-            "slot": f"{at}: an allow must name what `{said}` runs exactly, not `{word}`, which could run "
-                    "any file or program",
-            "install": f"{at}: an allow must name the packages `{' '.join(rule_words[:i + 1])}` installs, "
-                       "not a glob or nothing: their install scripts run as you",
-        }[kind]]
-    if (stop := hard_stop(rule_words)):
-        return [f"{at}: this allow would match `{stop}`, a hard stop the guard always asks about; "
-                "name the command more narrowly"]
+        return [
+            {
+                "exec": f"{at}: an allow can't name `{' '.join(rule_words[: i + 1])}`, which runs whatever it's given",
+                "option": f"{at}: an allow can't pass `{word}` before what `{said}` runs: brainrc can't tell "
+                "what that option does there, so name the command without it",
+                "slot": f"{at}: an allow must name what `{said}` runs exactly, not `{word}`, which could run "
+                "any file or program",
+                "install": f"{at}: an allow must name the packages `{' '.join(rule_words[: i + 1])}` installs, "
+                "not a glob or nothing: their install scripts run as you",
+            }[kind]
+        ]
+    if stop := hard_stop(rule_words):
+        return [
+            f"{at}: this allow would match `{stop}`, a hard stop the guard always asks about; "
+            "name the command more narrowly"
+        ]
     return []
 
 
 def _tool_allow_errors(tool, at: str) -> list[str]:
     hook = _hook()
     if not hook.one_server(str(tool)):
-        return [f"{at}: an allow's `tool` must name one MCP server exactly (mcp__acme-jira__get*), "
-                "not a glob over servers"]
+        return [
+            f"{at}: an allow's `tool` must name one MCP server exactly (mcp__acme-jira__get*), not a glob over servers"
+        ]
     if not hook.read_glob(str(tool)):
-        return [f"{at}: `{tool}` covers no tools: a tool glob covers only reads (mcp__acme__get_*), "
-                "so name each write tool exactly"]
+        return [
+            f"{at}: `{tool}` covers no tools: a tool glob covers only reads (mcp__acme__get_*), "
+            "so name each write tool exactly"
+        ]
     return []
 
 
@@ -278,20 +323,26 @@ def _sandbox_errors(rule: dict, kind: str, action: str, meta: dict, at: str) -> 
     """A path or host rule: deny-only, everywhere, and a value a sandbox setting takes."""
     errors = []
     if action != "deny":
-        errors.append(f"{at}: a `{kind}` rule goes under [[guard.deny]]: it compiles to the sandbox, "
-                      "which can refuse but not ask")
+        errors.append(
+            f"{at}: a `{kind}` rule goes under [[guard.deny]]: it compiles to the sandbox, which can refuse but not ask"
+        )
     value = rule[kind]
-    if kind == "path" and not (isinstance(value, str) and (value.startswith("~/") or value.startswith("/"))
-                               and value.strip("/~")):
-        errors.append(f"{at}: `path` must be a string that starts with ~/ or / (e.g. \"~/.acme/credentials\")")
+    if kind == "path" and not (
+        isinstance(value, str) and (value.startswith("~/") or value.startswith("/")) and value.strip("/~")
+    ):
+        errors.append(f'{at}: `path` must be a string that starts with ~/ or / (e.g. "~/.acme/credentials")')
     if kind == "host" and not (isinstance(value, str) and HOST.fullmatch(value)):
-        errors.append(f"{at}: `host` must be a domain name, optionally starting with *. (e.g. \"*.acme.example\"), "
-                      "with no scheme, port or path")
+        errors.append(
+            f'{at}: `host` must be a domain name, optionally starting with *. (e.g. "*.acme.example"), '
+            "with no scheme, port or path"
+        )
     own = rule.get("scope")
     effective = own if isinstance(own, dict) else pack_scope.of(meta)
     if not pack_scope.unscoped(effective):
-        errors.append(f"{at}: a `{kind}` rule compiles to sandbox settings, which apply everywhere; give it "
-                      "`scope = {}` to say so, since the pack's [scope] can't hold there")
+        errors.append(
+            f"{at}: a `{kind}` rule compiles to sandbox settings, which apply everywhere; give it "
+            "`scope = {}` to say so, since the pack's [scope] can't hold there"
+        )
     return errors
 
 
@@ -313,14 +364,16 @@ def rules(srcs: list[Source]) -> list[dict]:
                     continue  # compiled to the sandbox (sandbox()), not checked by the hook
                 if not check({"guard": {action: [rule]}}, ""):
                     own = rule.get("scope")
-                    found.append({
-                        "pack": src.name,
-                        "action": action,
-                        "match": words(rule["match"]) if "match" in rule else None,
-                        "tool": rule.get("tool"),
-                        "reason": rule["reason"],
-                        "scope": own if isinstance(own, dict) else default_scope,
-                    })
+                    found.append(
+                        {
+                            "pack": src.name,
+                            "action": action,
+                            "match": words(rule["match"]) if "match" in rule else None,
+                            "tool": rule.get("tool"),
+                            "reason": rule["reason"],
+                            "scope": own if isinstance(own, dict) else default_scope,
+                        }
+                    )
     return found
 
 
@@ -348,8 +401,9 @@ def local() -> dict | None:
         errors.append(f"{where}: guard.log must be true or false")
     for action in ACTIONS:
         entries = table.get(action, [])
-        if not isinstance(entries, list) or not all(isinstance(r, dict) and isinstance(r.get("reason"), str)
-                                                     for r in entries):
+        if not isinstance(entries, list) or not all(
+            isinstance(r, dict) and isinstance(r.get("reason"), str) for r in entries
+        ):
             errors.append(f"{where}: each [[guard.{action}]] needs a `reason` string")
         elif any(k in r for r in entries for k in SANDBOX_KINDS):
             errors.append(f"{where}: guard.{action}: `path` and `host` rules belong in a pack")
@@ -357,9 +411,18 @@ def local() -> dict | None:
         errors = check({"guard": {a: table.get(a, []) for a in ACTIONS}}, where)
     if errors:
         raise ConfigError("\n".join(errors))
-    found = [{"pack": LOCAL_PACK, "action": action, "match": words(r["match"]) if "match" in r else None,
-              "tool": r.get("tool"), "reason": r["reason"], "scope": r.get("scope")}
-             for action in ACTIONS for r in table.get(action, [])]
+    found = [
+        {
+            "pack": LOCAL_PACK,
+            "action": action,
+            "match": words(r["match"]) if "match" in r else None,
+            "tool": r.get("tool"),
+            "reason": r["reason"],
+            "scope": r.get("scope"),
+        }
+        for action in ACTIONS
+        for r in table.get(action, [])
+    ]
     return {"mode": mode, "log": table.get("log", True), "rules": found}
 
 
@@ -371,9 +434,19 @@ def render(srcs: list[Source]) -> str | None:
     found = rules(srcs) + (mine["rules"] if mine else [])
     if not found and mine is None:
         return None
-    return json.dumps({"version": VERSION, "generated_by": "brainrc apply from each pack's pack.toml and "
-                       f"{LOCAL_FILE}", "mode": mine["mode"] if mine else DEFAULT_MODE,
-                       "log": mine["log"] if mine else True, "rules": found}, indent=2) + "\n"
+    return (
+        json.dumps(
+            {
+                "version": VERSION,
+                "generated_by": f"brainrc apply from each pack's pack.toml and {LOCAL_FILE}",
+                "mode": mine["mode"] if mine else DEFAULT_MODE,
+                "log": mine["log"] if mine else True,
+                "rules": found,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 def sandbox(srcs: list[Source], harness: str) -> dict:
@@ -414,8 +487,11 @@ def current_mode() -> tuple[str, str]:
     except (OSError, ValueError):
         return "strict", f"{config.tilde(rules_file())} can't be read, so the hooks fall back to strict"
     mode = data.get("mode") if isinstance(data, dict) else None
-    return (mode, config.tilde(local_file()) if local_file().is_file() else "the default") \
-        if mode in MODES else (DEFAULT_MODE, "the default")
+    return (
+        (mode, config.tilde(local_file()) if local_file().is_file() else "the default")
+        if mode in MODES
+        else (DEFAULT_MODE, "the default")
+    )
 
 
 def _set_mode_text(text: str, mode: str) -> str:
@@ -462,8 +538,12 @@ def cmd_mode(mode: str | None) -> int:
     except (OSError, ValueError):
         data = None
     if data is None:  # no packs' rules yet: the file apply would write from guard.local.toml alone
-        data = {"version": VERSION, "generated_by": f"brainrc apply from each pack's pack.toml and {LOCAL_FILE}",
-                "log": mine["log"], "rules": mine["rules"]}  # pyright: ignore[reportOptionalSubscript] - typed in #486
+        data = {
+            "version": VERSION,
+            "generated_by": f"brainrc apply from each pack's pack.toml and {LOCAL_FILE}",
+            "log": mine["log"],  # pyright: ignore[reportOptionalSubscript] - typed in #486
+            "rules": mine["rules"],  # pyright: ignore[reportOptionalSubscript] - typed in #486
+        }
     data["mode"] = mode
     rules_file().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(f"Guard mode: {mode} (was {was}): {MODE_NOTES[mode]}. The hooks use it from their next call.")

@@ -1,12 +1,20 @@
 """README links the new project files, states privacy, and the files stay clean (AC9 to AC12)."""
+
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NEW_FILES = ["SECURITY.md", "GOVERNANCE.md", "CODE_OF_CONDUCT.md", ".github/CODEOWNERS",
-             ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug_report.yml",
-             ".github/ISSUE_TEMPLATE/feature_request.yml", ".github/ISSUE_TEMPLATE/config.yml"]
+NEW_FILES = [
+    "SECURITY.md",
+    "GOVERNANCE.md",
+    "CODE_OF_CONDUCT.md",
+    ".github/CODEOWNERS",
+    ".github/pull_request_template.md",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
+    ".github/ISSUE_TEMPLATE/config.yml",
+]
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 HOME_PATH = re.compile(r"/Users/|/home/")
 NETWORK = re.compile(r"^\s*(?:import|from)\s+(?:urllib|http|socket|requests|ssl|ftplib|smtplib)\b", re.M)

@@ -1,7 +1,7 @@
 """A pack from a folder of a git repo (#121): `subdir` next to `git` and `ref`, so one repo
 (brainrc/packs) can hold many packs. Local bare repos only, never github.com."""
+
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -39,7 +39,8 @@ def monorepo(tmp: Path) -> str:
     git("commit", "-qm", "v1", cwd=work)
     git("tag", "v1", cwd=work)
     (work / "python/skills/python-validate/SKILL.md").write_text(
-        "---\nname: python-validate\ndescription: python-validate for tests.\n---\nNew in v2.\n")
+        "---\nname: python-validate\ndescription: python-validate for tests.\n---\nNew in v2.\n"
+    )
     git("commit", "-qam", "v2", cwd=work)
     git("tag", "v2", cwd=work)
     git("clone", "-q", "--bare", str(work), str(tmp / "packs.git"))
@@ -54,8 +55,11 @@ class SubdirCase(FrozenCase):
 
     def use(self, **subdirs: str) -> None:
         """Enable each key from the monorepo at its folder, ref v1, in packs.local.toml."""
-        (self.repo / "packs.local.toml").write_text("".join(
-            f'[{key}]\ngit = "{self.packs_url}"\nref = "v1"\nsubdir = "{sub}"\n\n' for key, sub in subdirs.items()))
+        (self.repo / "packs.local.toml").write_text(
+            "".join(
+                f'[{key}]\ngit = "{self.packs_url}"\nref = "v1"\nsubdir = "{sub}"\n\n' for key, sub in subdirs.items()
+            )
+        )
 
 
 class SubdirValueTest(SubdirCase):
@@ -92,8 +96,10 @@ class SubdirApplyTest(SubdirCase):
         self.assertEqual(schema.errors(data, schema.load("brainrc.lock")), [])
         self.assertEqual(data["version"], 3)
         py = data["packs"]["python"]
-        self.assertEqual((py["git"], py["ref"], py["subdir"], py["commit"]),
-                         (self.packs_url, "v1", "python", rev(self.packs_bare, "v1")))
+        self.assertEqual(
+            (py["git"], py["ref"], py["subdir"], py["commit"]),
+            (self.packs_url, "v1", "python", rev(self.packs_bare, "v1")),
+        )
         self.assertEqual(sorted(py["files"]), ["pack.toml", "skills/python-validate/SKILL.md"])
         self.assertNotIn("README.md", py["files"])  # the repo's, not the pack's
         self.assertIn('subdir = "python"\ncommit = ', self.user_lock.read_text())
@@ -143,7 +149,8 @@ class SubdirApplyTest(SubdirCase):
         clone = self.settings_home / "packs/python"
         before = rev(clone, "HEAD")
         (self.repo / "packs.local.toml").write_text(
-            f'[python]\ngit = "{self.packs_url}"\nref = "v4"\nsubdir = "python"\n')
+            f'[python]\ngit = "{self.packs_url}"\nref = "v4"\nsubdir = "python"\n'
+        )
         self.assertIn("no folder `python`", self.apply(1))
         self.assertEqual(rev(clone, "HEAD"), before)  # still v1: its installed links still resolve
         self.assertTrue((self.home / ".claude/skills/python-validate/SKILL.md").is_file())
@@ -187,15 +194,17 @@ class TakeOverTest(SubdirCase):
         work = self.tmp / "packs-work"
         root = work / "kubernetes"
         root.mkdir()
-        (root / "pack.toml").write_text('name = "kubernetes"\nprefix = "brainrc-"\nid = "brainrc/kubernetes"\n'
-                                        'requires_core = ">=0.1"\n')
+        (root / "pack.toml").write_text(
+            'name = "kubernetes"\nprefix = "brainrc-"\nid = "brainrc/kubernetes"\nrequires_core = ">=0.1"\n'
+        )
         skill(root, "brainrc-kubernetes", "From the kubernetes pack.")
         git("add", "-A", cwd=work)
         git("commit", "-qm", "kubernetes", cwd=work)
         git("tag", "k1", cwd=work)
         git("push", "-q", str(self.packs_bare), "k1", cwd=work)
         (self.repo / "packs.local.toml").write_text(
-            f'[kubernetes]\ngit = "{self.packs_url}"\nref = "k1"\nsubdir = "kubernetes"\n')
+            f'[kubernetes]\ngit = "{self.packs_url}"\nref = "k1"\nsubdir = "kubernetes"\n'
+        )
 
     def test_both_copies_collide(self):
         self.assertIn("skill `brainrc-kubernetes` is defined in both gatework and kubernetes", self.apply(1))
@@ -211,8 +220,9 @@ class TakeOverTest(SubdirCase):
     def test_excluding_gateworks_copy_installs_the_packs(self):
         (self.repo / "brainrc.local.toml").write_text('exclude = ["gatework:skills/brainrc-kubernetes"]\n')
         self.apply()
-        self.assertIn("From the kubernetes pack.",
-                      (self.home / ".claude/skills/brainrc-kubernetes/SKILL.md").read_text())
+        self.assertIn(
+            "From the kubernetes pack.", (self.home / ".claude/skills/brainrc-kubernetes/SKILL.md").read_text()
+        )
         files = lock.read(self.user_lock)["packs"]
         self.assertNotIn("skills/brainrc-kubernetes/SKILL.md", files["gatework"]["files"])
         self.assertIn("skills/brainrc-kubernetes/SKILL.md", files["kubernetes"]["files"])
@@ -230,8 +240,10 @@ class SubdirFrozenTest(SubdirCase):
         self.frozen()
         self.assertEqual(tree(self.home / ".claude"), first)
         self.assertEqual(self.user_lock.read_text(), text)
-        self.assertIn("python-validate for tests.\n---\nBody.",
-                      (self.home / ".claude/skills/python-validate/SKILL.md").read_text())
+        self.assertIn(
+            "python-validate for tests.\n---\nBody.",
+            (self.home / ".claude/skills/python-validate/SKILL.md").read_text(),
+        )
 
     def move_packs_tag(self) -> None:
         git("tag", "-f", "v1", rev(self.packs_bare, "v2"), cwd=self.packs_bare)
@@ -253,7 +265,8 @@ class SubdirFrozenTest(SubdirCase):
 class SubdirProjectTest(SubdirCase):  # ProjectCase's repo (self.proj) is the current directory
     def test_a_project_pack_from_a_folder(self):
         (self.proj / "brainrc.toml").write_text(
-            f'[packs.python]\ngit = "{self.packs_url}"\nref = "v1"\nsubdir = "python"\n')
+            f'[packs.python]\ngit = "{self.packs_url}"\nref = "v1"\nsubdir = "python"\n'
+        )
         self.apply()
         self.assertTrue((self.proj / ".agents/skills/python-validate/SKILL.md").is_file())
         entry = lock.read(self.proj / "brainrc.lock")["packs"]["python"]
@@ -267,4 +280,5 @@ class SubdirProjectTest(SubdirCase):  # ProjectCase's repo (self.proj) is the cu
 
 if __name__ == "__main__":
     import unittest
+
     unittest.main()

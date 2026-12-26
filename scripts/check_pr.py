@@ -17,6 +17,7 @@ Usage: python3 scripts/check_pr.py --base REF [--head REF] [--no-changelog]
 Diffs are taken from the merge base of --base and --head, as GitHub shows a PR. Prints one ERROR
 line per problem, with its file and line; exits 1 on any.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,8 +30,9 @@ import tokenize
 RELEASE_FILES = ("VERSION", "CHANGELOG.md")
 BUILD_DIRS = ("dist/",)
 FRAGMENT = re.compile(r"^changelog\.d/(?!README\.md$)[^/]+\.md$")
-FSTRING_TOKENS = {getattr(tokenize, n) for n in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END")
-                  if hasattr(tokenize, n)}  # Python 3.12+ splits f-strings into these
+FSTRING_TOKENS = {
+    getattr(tokenize, n) for n in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END") if hasattr(tokenize, n)
+}  # Python 3.12+ splits f-strings into these
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 # A reason is a word of three or more letters left on the line once the marker and its codes go.
@@ -74,16 +76,20 @@ def added_lines(base: str, head: str) -> list[tuple[str, int, str]]:
 
 
 def release_problems(files: list[tuple[str, str]], no_changelog: bool) -> list[str]:
-    problems = [f"{path}: the release workflow writes this file; leave it to the release (AGENTS.md)"
-                for _, path in files if path in RELEASE_FILES]
-    problems += [f"{path}: dist/ is build output; don't commit it" for _, path in files
-                 if path.startswith(BUILD_DIRS)]
+    problems = [
+        f"{path}: the release workflow writes this file; leave it to the release (AGENTS.md)"
+        for _, path in files
+        if path in RELEASE_FILES
+    ]
+    problems += [f"{path}: dist/ is build output; don't commit it" for _, path in files if path.startswith(BUILD_DIRS)]
     fragments = [path for status, path in files if status == "A" and FRAGMENT.match(path)]
     if len(fragments) > 1:
         problems.append(f"changelog.d: add one fragment per PR, not {len(fragments)} ({', '.join(fragments)})")
     elif not fragments and not no_changelog:
-        problems.append("changelog.d: add one fragment, changelog.d/<branch>.md (see its README), or label "
-                        "a docs-only PR `no-changelog`")
+        problems.append(
+            "changelog.d: add one fragment, changelog.d/<branch>.md (see its README), or label "
+            "a docs-only PR `no-changelog`"
+        )
     return problems
 
 
@@ -103,7 +109,7 @@ def split_lines(source: str) -> dict[int, tuple[str, str]]:
             if tok.type == tokenize.COMMENT:
                 comments[tok.start[0]] = tok.string
                 text = code[tok.start[0]]
-                code[tok.start[0]] = text[:tok.start[1]]
+                code[tok.start[0]] = text[: tok.start[1]]
             elif tok.type == tokenize.STRING or tok.type in FSTRING_TOKENS:
                 for n in range(tok.start[0], tok.end[0] + 1):
                     text = code.get(n, "")
@@ -113,6 +119,21 @@ def split_lines(source: str) -> dict[int, tuple[str, str]]:
     except (tokenize.TokenError, SyntaxError, IndentationError):
         return {n: (text, text) for n, text in enumerate(lines, 1)}
     return {n: (comments.get(n, ""), code[n]) for n in code}
+
+
+def _call(source: str, number: int, text: str) -> str:
+    """The line at number joined with the lines after it until its brackets close, so a skip call
+    a formatter wrapped (`skipIf(\n    cond, "why"\n)`) reads as one line."""
+    lines = source.splitlines()
+    if not 0 < number <= len(lines) or lines[number - 1] != text:
+        return text
+    joined, depth = "", 0
+    for line in lines[number - 1 : number + 20]:
+        joined += (" " if joined else "") + line.strip()
+        depth += sum(line.count(c) for c in "([{") - sum(line.count(c) for c in ")]}")
+        if depth <= 0:
+            break
+    return joined
 
 
 def silence_problems(lines: list[tuple[str, int, str]], sources: dict[str, str]) -> list[str]:
@@ -129,25 +150,29 @@ def silence_problems(lines: list[tuple[str, int, str]], sources: dict[str, str])
             m = marker.search(comment)
             if m and set(re.findall(r"[A-Z]+\d+", m.group(0).upper())) == {"E402"}:
                 continue  # an import after `sys.path.insert`: this repo's idiom, not a silenced failure
-            if m and not _has_reason(comment[m.end():]):
-                problems.append(f"{where}: `{name}` needs a reason on the same line, e.g. "
-                                f"`{name}  (<why it can't be fixed>)`")
+            if m and not _has_reason(comment[m.end() :]):
+                problems.append(
+                    f"{where}: `{name}` needs a reason on the same line, e.g. `{name}  (<why it can't be fixed>)`"
+                )
         if m := SKIP_COND.search(code):
-            rest = text[m.end():]
+            rest = _call(sources.get(path, ""), number, text)[m.end() :]
             strings = [s.group("s") for s in STRING.finditer(rest)]
             if not (rest.lstrip().startswith("(") and "," in rest and strings and _has_reason(strings[-1])):
                 problems.append(f"{where}: `{m.group(1)}` needs a reason string after its condition")
         elif m := SKIP.search(code):
-            name, rest = next(g for g in m.groups() if g), text[m.end():]
+            name, rest = next(g for g in m.groups() if g), _call(sources.get(path, ""), number, text)[m.end() :]
             strings = [s.group("s") for s in STRING.finditer(rest)]
             if not (rest.lstrip().startswith("(") and strings and _has_reason(strings[0])):
-                problems.append(f"{where}: `{name}` needs a reason string, e.g. `{name}(\"<why>\")`")
+                problems.append(f'{where}: `{name}` needs a reason string, e.g. `{name}("<why>")`')
     return problems
 
 
 def head_sources(head: str, lines: list[tuple[str, int, str]]) -> dict[str, str]:
-    return {path: git("show", f"{head}:{path}") for path in sorted({p for p, _, _ in lines})
-            if path.endswith(".py") and not path.startswith("plugins/")}
+    return {
+        path: git("show", f"{head}:{path}")
+        for path in sorted({p for p, _, _ in lines})
+        if path.endswith(".py") and not path.startswith("plugins/")
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,8 +183,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         added = added_lines(args.base, args.head)
-        problems = (release_problems(changed(args.base, args.head), args.no_changelog)
-                    + silence_problems(added, head_sources(args.head, added)))
+        problems = release_problems(changed(args.base, args.head), args.no_changelog) + silence_problems(
+            added, head_sources(args.head, added)
+        )
     except subprocess.CalledProcessError as e:
         print(f"ERROR git {' '.join(e.cmd[1:])}: {e.stderr.strip()}")
         return 1

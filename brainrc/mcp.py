@@ -4,6 +4,7 @@ Formats were checked with the real CLIs (Claude Code 2.1.296, Codex 0.161.0, Ope
 Environment variables are written only as references the harness expands at launch, never as
 values. A server the user defined under the same name is left alone and reported.
 """
+
 from __future__ import annotations
 
 import json
@@ -87,8 +88,9 @@ def check_servers(srcs: list[Source]) -> list[str]:
                     bad(f"unknown harness `{h}` in `harnesses`")
     for name, h in load_harnesses(include_disabled=True).items():
         if "mcp" in h and not adapters.get(name).writes_mcp:
-            errors.append(f"harnesses.toml [{name}] sets `mcp`, but brainrc can only write MCP servers "
-                          f"for {', '.join(writers())}")
+            errors.append(
+                f"harnesses.toml [{name}] sets `mcp`, but brainrc can only write MCP servers for {', '.join(writers())}"
+            )
     return errors
 
 
@@ -121,8 +123,7 @@ def mcp_plan(srcs: list[Source]) -> list[McpSync]:
     for name, h in load_harnesses(include_disabled=True).items():
         if "mcp" not in h or not adapters.get(name).writes_mcp or not in_scope(name):
             continue
-        wanted = {n: s for n, s in servers.items()
-                  if name in enabled and name in s.get("harnesses", [name])}
+        wanted = {n: s for n, s in servers.items() if name in enabled and name in s.get("harnesses", [name])}
         syncs.append(McpSync(name, mcp_file(name, h), wanted))
     return syncs
 
@@ -249,4 +250,3 @@ def record_owned(m: McpSync, owned: list[str]) -> None:
     if data or _owned_file().exists():
         _owned_file().parent.mkdir(parents=True, exist_ok=True)
         _owned_file().write_text(json.dumps(data, indent=2) + "\n")
-

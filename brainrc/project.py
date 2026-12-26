@@ -4,6 +4,7 @@ The project's packs are core's default packs (unless brainrc.toml turns them off
 brainrc.toml adds. Nothing machine-local (packs.local.toml, brainrc.local.toml, *.local.md)
 reaches a project's files, so every machine writes the same bytes (docs/project.md).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -18,8 +19,18 @@ from . import config, lock, permissions, schema
 from .config import ConfigError, _read_toml, settings_home, tilde, toml_error
 from .packs import describe, fetch_pack, pinned, to_fetch
 from .sources import (
-    Source, check_packs, collisions, default_packs, duplicate_packs, excluded, items, load_pack,
-    markdown_files, rule_text, subdir, tree_files,
+    Source,
+    check_packs,
+    collisions,
+    default_packs,
+    duplicate_packs,
+    excluded,
+    items,
+    load_pack,
+    markdown_files,
+    rule_text,
+    subdir,
+    tree_files,
 )
 
 MANIFEST = "brainrc.toml"
@@ -49,8 +60,8 @@ def find_project(start: Path | None = None) -> Path | None:
 @dataclass
 class Pack:
     key: str
-    cfg: dict          # enabled, git/ref or path, as layered
-    root: Path         # where its files are (a fetched clone, or a directory)
+    cfg: dict  # enabled, git/ref or path, as layered
+    root: Path  # where its files are (a fetched clone, or a directory)
 
 
 @dataclass
@@ -71,8 +82,11 @@ class Project:
     def harnesses(self) -> dict[str, dict]:
         """The tools that get their own files (docs/project.md), from core's harnesses.toml only:
         the ones brainrc.toml names, else every enabled one, by name."""
-        names = self.manifest["harnesses"] if "harnesses" in self.manifest else \
-            [n for n, h in self.core.items() if h.get("enabled", True)]
+        names = (
+            self.manifest["harnesses"]
+            if "harnesses" in self.manifest
+            else [n for n, h in self.core.items() if h.get("enabled", True)]
+        )
         return {n: self.core[n] for n in sorted(names)}
 
     @property
@@ -92,7 +106,9 @@ class Project:
         AGENTS.md: a link to it, or a file whose own text imports it (`@AGENTS.md`)."""
         found = [INSTRUCTIONS]
         agents = (self.root / INSTRUCTIONS).resolve()
-        for rel in sorted({h.get("project_instructions", INSTRUCTIONS) for h in self.harnesses.values()} - {INSTRUCTIONS}):
+        for rel in sorted(
+            {h.get("project_instructions", INSTRUCTIONS) for h in self.harnesses.values()} - {INSTRUCTIONS}
+        ):
             path = self.root / rel
             if path.is_symlink() and path.resolve() == agents:
                 continue
@@ -162,8 +178,11 @@ def load(root: Path) -> Project:
             problems.append(f"packs.{key}: set `git` or `path` ({key} isn't a default pack)")
     core = core_harnesses()  # checks its project paths, so outputs() can't fail on them later
     if not problems and data.get("harnesses"):
-        problems += [f"harnesses: unknown harness `{n}` (one of: {', '.join(sorted(core))})"
-                     for n in data["harnesses"] if n not in core]
+        problems += [
+            f"harnesses: unknown harness `{n}` (one of: {', '.join(sorted(core))})"
+            for n in data["harnesses"]
+            if n not in core
+        ]
     if problems:
         raise ConfigError(f"{where}: " + "; ".join(problems))
     return Project(root, data, core)
@@ -204,11 +223,11 @@ def with_block(text: str | None, block: str | None) -> str | None:
     m = BLOCK.search(text)
     if block is not None:
         if m:
-            return text[:m.start()] + block + text[m.end():]
+            return text[: m.start()] + block + text[m.end() :]
         return (text.rstrip("\r\n") + "\n\n" if text.strip() else "") + block + "\n"
     if not m:
         return text or None
-    before, after = text[:m.start()].rstrip("\r\n"), text[m.end():].lstrip("\r\n")
+    before, after = text[: m.start()].rstrip("\r\n"), text[m.end() :].lstrip("\r\n")
     rest = before + ("\n\n" if before and after else "\n" if before else "") + after
     return rest if rest.strip() else None
 
@@ -252,13 +271,18 @@ def planned(project: Project, locked: dict) -> list[str]:
     errors = set()
     for rel in want ^ have:
         unit = _unit(rel, project.skill_tops)
-        errors.add(f"{unit}: {MANIFEST} asks for it, {lock.NAME} doesn't have it (run apply to relock)" if rel in want
-                   else f"{unit}: in {lock.NAME}, but {MANIFEST} no longer asks for it (run apply to relock)")
+        errors.add(
+            f"{unit}: {MANIFEST} asks for it, {lock.NAME} doesn't have it (run apply to relock)"
+            if rel in want
+            else f"{unit}: in {lock.NAME}, but {MANIFEST} no longer asks for it (run apply to relock)"
+        )
     blocks = set(project.instruction_files) if rules else set()
     for rel in blocks ^ set(locked.get("blocks", {})):
-        errors.add(f"{rel}: {MANIFEST} asks for brainrc's block, {lock.NAME} doesn't have it (run apply to relock)"
-                   if rel in blocks else
-                   f"{rel}: brainrc's block is in {lock.NAME}, but {MANIFEST} no longer asks for it (run apply to relock)")
+        errors.add(
+            f"{rel}: {MANIFEST} asks for brainrc's block, {lock.NAME} doesn't have it (run apply to relock)"
+            if rel in blocks
+            else f"{rel}: brainrc's block is in {lock.NAME}, but {MANIFEST} no longer asks for it (run apply to relock)"
+        )
     return sorted(errors)
 
 
@@ -275,8 +299,10 @@ def last_written(root: Path) -> dict[str, dict[str, str]]:
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {t: {k: v for k, v in data.get(t, {}).items() if isinstance(v, str)} if isinstance(data.get(t), dict)
-            else {} for t in ("outputs", "blocks")}
+    return {
+        t: {k: v for k, v in data.get(t, {}).items() if isinstance(v, str)} if isinstance(data.get(t), dict) else {}
+        for t in ("outputs", "blocks")
+    }
 
 
 def remember(root: Path, outputs: dict[str, str], blocks: dict[str, str]) -> None:
@@ -304,8 +330,10 @@ def foreign(root: Path, locked: dict, files: dict[str, bytes], blocks: dict[str,
     for rel in sorted(blocks):
         data = _read(root / rel)
         m = BLOCK.search(data.decode("utf-8")) if data is not None else None
-        if m and lock.digest(m.group(0).replace("\r\n", "\n").encode("utf-8")) not in (locked.get("blocks", {}).get(rel),
-                                                                mine["blocks"].get(rel)):
+        if m and lock.digest(m.group(0).replace("\r\n", "\n").encode("utf-8")) not in (
+            locked.get("blocks", {}).get(rel),
+            mine["blocks"].get(rel),
+        ):
             found.append(f"{rel}: brainrc's block was edited by hand")
     return found
 
@@ -328,8 +356,8 @@ def _linked(root: Path, rel: str) -> bool:
 def _unit(rel: str, tops: list[str]) -> str:
     """What a status line names: a skill's directory under one of tops, or the file itself."""
     for top in tops:
-        if rel.startswith(top + "/") and "/" in rel[len(top) + 1:]:
-            return f"{top}/{rel[len(top) + 1:].split('/')[0]}/"
+        if rel.startswith(top + "/") and "/" in rel[len(top) + 1 :]:
+            return f"{top}/{rel[len(top) + 1 :].split('/')[0]}/"
     return rel
 
 
@@ -356,10 +384,18 @@ def sync(root: Path, apply: bool, moved: frozenset[str] = frozenset(), yes: bool
             try:
                 fetch_pack(p.key, p.cfg, p.root, pins[p.key])
             except ConfigError as e:
-                gone = (f" If they're right, the locked commit may be gone from the remote: "
-                        f"`{config.command('update ' + p.key)}` moves the pin.") if pins[p.key] else ""
-                print(f"ERROR {e}\n\nNothing written in the project. Check the pack's `git` and `ref` "
-                      f"in {MANIFEST}, then re-run.{gone}")
+                gone = (
+                    (
+                        f" If they're right, the locked commit may be gone from the remote: "
+                        f"`{config.command('update ' + p.key)}` moves the pin."
+                    )
+                    if pins[p.key]
+                    else ""
+                )
+                print(
+                    f"ERROR {e}\n\nNothing written in the project. Check the pack's `git` and `ref` "
+                    f"in {MANIFEST}, then re-run.{gone}"
+                )
                 return 1
     if pending and not apply:
         print("\nDry run. Run `apply` to fetch, then `status` lists the project's files.")
@@ -382,23 +418,27 @@ def sync(root: Path, apply: bool, moved: frozenset[str] = frozenset(), yes: bool
         return 1
     files, blocks = outputs(project, srcs)
     try:
-        locked = {p.key: lock.pack_entry(p.cfg, p.root, project_pack_files(project, src),
-                                         project_permissions(project, src)) for p, src in zip(packs, srcs, strict=False)}
+        locked = {
+            p.key: lock.pack_entry(p.cfg, p.root, project_pack_files(project, src), project_permissions(project, src))
+            for p, src in zip(packs, srcs, strict=False)
+        }
     except ConfigError as e:
         print(f"ERROR {e}\n\nNothing written in the project.")
         return 1
     perms = permissions.diff(first, locked)
     if first is None:
-        permissions.first(locked, "first lock: recorded as the baseline" if apply
-                          else f"no {lock.NAME} yet: apply records these")
+        permissions.first(
+            locked, "first lock: recorded as the baseline" if apply else f"no {lock.NAME} yet: apply records these"
+        )
     permissions.report(perms)
     if apply and permissions.widens(perms) and not permissions.confirm(perms, yes, " in the project"):
         return 1
     return _write(project, old, files, blocks, apply, locked)
 
 
-def _write(project: Project, old: dict, files: dict[str, bytes], blocks: dict[str, str], apply: bool,
-           locked: dict[str, dict]) -> int:
+def _write(
+    project: Project, old: dict, files: dict[str, bytes], blocks: dict[str, str], apply: bool, locked: dict[str, dict]
+) -> int:
     owned = old.get("outputs", {})
     tops = project.skill_tops
     states: dict[str, str] = {}
@@ -412,8 +452,13 @@ def _write(project: Project, old: dict, files: dict[str, bytes], blocks: dict[st
         if now == data:
             written[rel] = lock.digest(data)
             continue
-        state = "create" if now is None and not os.path.lexists(project.root / rel) else \
-            "update" if rel in owned and now is not None else "conflict"
+        state = (
+            "create"
+            if now is None and not os.path.lexists(project.root / rel)
+            else "update"
+            if rel in owned and now is not None
+            else "conflict"
+        )
         states[_unit(rel, tops)] = max(states.get(_unit(rel, tops), state), state, key=RANK.get)  # pyright: ignore[reportArgumentType, reportCallIssue] - typed in #486
         if state != "conflict":
             actions.append((state, rel, data))
@@ -444,7 +489,9 @@ def _write(project: Project, old: dict, files: dict[str, bytes], blocks: dict[st
             states[rel] = "create" if current is None else "prune" if new is None else "update"
             actions.append((states[rel], rel, None if new is None else new.encode("utf-8")))
     for unit, state in sorted(states.items()):
-        detail = "  (changed since brainrc wrote it, or not brainrc's; move it, then re-run)" if state == "conflict" else ""
+        detail = (
+            "  (changed since brainrc wrote it, or not brainrc's; move it, then re-run)" if state == "conflict" else ""
+        )
         print(f"{state.upper():9} {'project':9} {unit}{detail}")
     new_lock = lock.new_lock("project", locked, outputs=written, blocks=block_hashes)
     current_lock = project.lock_path.read_bytes() if project.lock_path.is_file() else None
@@ -477,4 +524,3 @@ def _remove_empty_parents(d: Path, top: Path) -> None:
     while d != top and d.is_dir() and not any(d.iterdir()):
         d.rmdir()
         d = d.parent
-

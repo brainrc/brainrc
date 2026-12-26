@@ -1,4 +1,5 @@
 """Contract tests for the brainrc entry points and that the aicfg names are gone (specs 205, 238)."""
+
 import os
 import subprocess
 import sys
@@ -21,12 +22,18 @@ class EntryPointCase(unittest.TestCase):
 
     def run_py(self, *args):
         return subprocess.run(
-            [sys.executable, *args], cwd=REPO, env=self.env, capture_output=True, text=True, timeout=120,
+            [sys.executable, *args],
+            cwd=REPO,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
         )
 
     def assert_no_deprecation(self, proc):
         self.assertNotIn("deprecat", proc.stderr.lower())
         self.assertNotIn("0.5.0", proc.stderr)
+
 
 class TestScripts(EntryPointCase):
     def test_scripts_brainrc_validate_has_no_warning(self):
@@ -37,6 +44,7 @@ class TestScripts(EntryPointCase):
     def test_scripts_aicfg_is_gone(self):
         self.assertFalse((REPO / "scripts/aicfg.py").exists())
         self.assertFalse((REPO / "aicfg").exists())
+
 
 class TestModuleEntry(EntryPointCase):
     def test_python_m_brainrc_works_without_warning(self):
@@ -53,6 +61,7 @@ class TestModuleEntry(EntryPointCase):
         del self.env["BRAINRC_HOME"]
         proc = self.run_py("-m", "brainrc", "--version")
         self.assertEqual(proc.stderr, "")
+
 
 if __name__ == "__main__":
     unittest.main()

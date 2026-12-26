@@ -1,5 +1,6 @@
 """Doctor's copy-paste `rm` fixes quote the path but leave `~` for the shell to expand (#105).
 The old-home `rm -r` fix is tested in test_doctor_home.py."""
+
 import os
 import subprocess
 import tempfile
@@ -37,15 +38,16 @@ class ShellPathTest(unittest.TestCase):
         self.assertEqual(shell_path(Path("/opt/a b/c")), "'/opt/a b/c'")
 
     def test_a_sibling_of_home_is_not_shortened(self):
-        sibling = self.home.parent / (self.home.name + "e") / ".claude/x"   # "my homee" beside "my home"
+        sibling = self.home.parent / (self.home.name + "e") / ".claude/x"  # "my homee" beside "my home"
         self.assertEqual(shell_path(sibling), f"'{sibling.as_posix()}'")
-        nested = Path("/srv", *self.home.parts[1:], "old")                   # home's path inside another
+        nested = Path("/srv", *self.home.parts[1:], "old")  # home's path inside another
         self.assertEqual(shell_path(nested), f"'{nested.as_posix()}'")
 
     def test_the_shell_reads_back_the_same_path(self):
         for path in (self.home / "My Skills/it's", self.home / "a;rm -rf x", Path("/opt/a b/$HOME")):
-            out = subprocess.run(["sh", "-c", f"printf %s {shell_path(path)}"], capture_output=True,
-                                 text=True, env=bare_env(self.home))
+            out = subprocess.run(
+                ["sh", "-c", f"printf %s {shell_path(path)}"], capture_output=True, text=True, env=bare_env(self.home)
+            )
             self.assertEqual(out.stdout, sh_path(path))
 
 
@@ -64,7 +66,7 @@ class DoctorFixQuotingTest(unittest.TestCase):
         dest.parent.mkdir()
         symlink(dest, self.home / "gone repo" / "review")
         with self.env():
-            level, what, fix = _link_finding(Link("claude", dest, self.home / "repo/skills/review"), [])
+            level, what, fix = _link_finding(Link("claude", dest, self.home / "repo/skills/review"), [])  # pyright: ignore[reportGeneralTypeIssues] - test code: a wrong type fails the test
         self.assertEqual(level, "FAIL")
         self.assertTrue(fix.startswith("rm ~/'Skills Dir/review' && "), fix)
 

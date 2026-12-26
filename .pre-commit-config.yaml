@@ -17,14 +17,14 @@ repos:
         pass_filenames: false
       - id: ruff
         name: ruff check (dev only, never a dependency of brainrc)
-        entry: ruff check
+        entry: bash -c 'ruff check && ruff format --check'
         language: python
         additional_dependencies: ["ruff==0.16.9"]
         types: [python]
         pass_filenames: false
       - id: pyright
         name: pyright (dev only, never a dependency of brainrc)
-        entry: pyright
+        entry: bash -c 'pyright && pyright -p tests'
         language: python
         additional_dependencies: ["pyright==1.1.414"]
         types: [python]

@@ -2,6 +2,7 @@
 through, trusted also lets tier 2 through inside a Gatework run with a live gate approval. No mode
 loosens a deny or a hard stop, `brainrc guard mode` switches with no apply, and tool calls can't
 switch it or edit the guard's settings."""
+
 import contextlib
 import io
 import json
@@ -21,8 +22,15 @@ from brainrc import gate, guard, testing  # noqa: E402
 HOOKS = REPO / "overrides" / "claude" / "hooks"
 TIER1 = ("git push -u origin 042-x", "gh pr create --draft --fill")
 TIER2 = ("gh pr create --fill", "gh pr ready 3")
-HARD = ("git push origin main", "git push --force origin 042-x", "gh pr merge 3", "terraform apply",
-        "kubectl delete ns prod", "git reset --hard HEAD~1", "brainrc guard mode trusted")
+HARD = (
+    "git push origin main",
+    "git push --force origin 042-x",
+    "gh pr merge 3",
+    "terraform apply",
+    "kubectl delete ns prod",
+    "git reset --hard HEAD~1",
+    "brainrc guard mode trusted",
+)
 DENY = "acme-deploy prod"
 
 
@@ -50,19 +58,29 @@ class GuardModeTest(unittest.TestCase):
         (self.run_dir / "state.json").write_text(json.dumps({"version": 1}))
         self.home.mkdir()
         (self.home / "active-run").write_text(f"{self.run_dir}\n")
-        for name, value in (("BRAINRC_HOME", str(self.home)), ("GIT_CONFIG_GLOBAL", os.devnull),
-                            ("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_CONFIG_COUNT", "0")):
+        for name, value in (
+            ("BRAINRC_HOME", str(self.home)),
+            ("GIT_CONFIG_GLOBAL", os.devnull),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_COUNT", "0"),
+        ):
             old = os.environ.get(name)
             os.environ[name] = value
             self.addCleanup(lambda n=name, o=old: os.environ.pop(n) if o is None else os.environ.update({n: o}))
 
     def set_mode(self, mode: str) -> None:
-        rules = [{"pack": "acme", "action": "deny", "match": ["acme-deploy", "prod"], "reason": "prod deploys go through CI"}]
-        (self.home / "guard-rules.json").write_text(json.dumps({"version": 1, "mode": mode, "log": False, "rules": rules}))
+        rules = [
+            {"pack": "acme", "action": "deny", "match": ["acme-deploy", "prod"], "reason": "prod deploys go through CI"}
+        ]
+        (self.home / "guard-rules.json").write_text(
+            json.dumps({"version": 1, "mode": mode, "log": False, "rules": rules})
+        )
 
     def bash(self, command: str, cwd: Path | None = None) -> str | None:
-        return testing.run_hook(HOOKS / "guard_outward.py", {"tool_name": "Bash", "tool_input": {"command": command},
-                                                             "cwd": str(cwd or self.repo)})
+        return testing.run_hook(
+            HOOKS / "guard_outward.py",
+            {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd or self.repo)},
+        )
 
     def approve(self) -> None:
         self.assertEqual(quiet(gate.cmd_approve, ["git push -u origin 042-x"])[0], 0)
@@ -125,10 +143,12 @@ class GuardModeTest(unittest.TestCase):
 
     def test_set_mode_text_keeps_the_rest(self):
         self.assertEqual(guard._set_mode_text("", "strict"), '[guard]\nmode = "strict"\n')
-        self.assertEqual(guard._set_mode_text('[guard]\nlog = false\n', "trusted"),
-                         '[guard]\nmode = "trusted"\nlog = false\n')
-        self.assertEqual(guard._set_mode_text('[guard]\nmode = "strict"  # mine\n', "trusted"),
-                         '[guard]\nmode = "trusted"\n')
+        self.assertEqual(
+            guard._set_mode_text("[guard]\nlog = false\n", "trusted"), '[guard]\nmode = "trusted"\nlog = false\n'
+        )
+        self.assertEqual(
+            guard._set_mode_text('[guard]\nmode = "strict"  # mine\n', "trusted"), '[guard]\nmode = "trusted"\n'
+        )
         allow = '[[guard.allow]]\nmatch = "x"\nmode = "nope"\nreason = "r"\n'
         self.assertEqual(guard._set_mode_text(allow, "strict"), '[guard]\nmode = "strict"\n\n' + allow)
 
@@ -141,53 +161,69 @@ class GuardConfigTest(unittest.TestCase):
 
     def test_tool_calls_cant_loosen_the_guard(self):
         home = "~/.config/brainrc"
-        denied = [("Write", {"file_path": f"{home}/guard-rules.json", "content": "{}"}),
-                  ("Edit", {"file_path": f"{home}/guard.local.toml", "old_string": "a", "new_string": "b"}),
-                  ("Bash", {"command": f"echo '{{}}' > {home}/guard-rules.json"}),
-                  ("Bash", {"command": f"sed -i s/strict/trusted/ {home}/guard.local.toml"}),
-                  ("Bash", {"command": "cp /tmp/x $BRAINRC_HOME/guard-rules.json"}),
-                  ("Bash", {"command": f"cat {home}/guard.local.toml | tee {home}/guard.local.toml"}),
-                  ("Bash", {"command": f"python3 -c 'open(\"{home}/guard-rules.json\",\"w\")'"}),
-                  ("Bash", {"command": f"cd {home} && echo x > guard.local.toml"}),
-                  ("Bash", {"command": f"python3 - <<'EOF'\nopen('{home}/guard.local.toml', 'w')\nEOF"}),
-                  # #451: a glob that could expand to a config file
-                  ("Bash", {"command": "sed -i s/strict/trusted/ $BRAINRC_HOME/guard-rules.js*"}),
-                  ("Bash", {"command": f"rm {home}/guard*"}), ("Bash", {"command": f"cp /tmp/x {home}/guard.local.t?ml"}),
-                  ("Bash", {"command": "rm ~/.config/*/guard*"})]
+        denied = [
+            ("Write", {"file_path": f"{home}/guard-rules.json", "content": "{}"}),
+            ("Edit", {"file_path": f"{home}/guard.local.toml", "old_string": "a", "new_string": "b"}),
+            ("Bash", {"command": f"echo '{{}}' > {home}/guard-rules.json"}),
+            ("Bash", {"command": f"sed -i s/strict/trusted/ {home}/guard.local.toml"}),
+            ("Bash", {"command": "cp /tmp/x $BRAINRC_HOME/guard-rules.json"}),
+            ("Bash", {"command": f"cat {home}/guard.local.toml | tee {home}/guard.local.toml"}),
+            ("Bash", {"command": f'python3 -c \'open("{home}/guard-rules.json","w")\''}),
+            ("Bash", {"command": f"cd {home} && echo x > guard.local.toml"}),
+            ("Bash", {"command": f"python3 - <<'EOF'\nopen('{home}/guard.local.toml', 'w')\nEOF"}),
+            # #451: a glob that could expand to a config file
+            ("Bash", {"command": "sed -i s/strict/trusted/ $BRAINRC_HOME/guard-rules.js*"}),
+            ("Bash", {"command": f"rm {home}/guard*"}),
+            ("Bash", {"command": f"cp /tmp/x {home}/guard.local.t?ml"}),
+            ("Bash", {"command": "rm ~/.config/*/guard*"}),
+        ]
         for tool, tool_input in denied:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertEqual(self.call("guard_secrets.py", tool, tool_input), "deny")
-        for tool, tool_input in [("Read", {"file_path": f"{home}/guard-rules.json"}),
-                                 ("Bash", {"command": f"cat {home}/guard.local.toml"}),
-                                 ("Bash", {"command": f"jq .mode {home}/guard-rules.json"}),
-                                 ("Bash", {"command": f"cat {home}/guard-rules.js*"}),
-                                 ("Bash", {"command": "sed -i s/a/b/ docs/*.md"}),
-                                 # #451 review: a glob outside the settings home reaches no config file
-                                 ("Bash", {"command": "sed -i s/a/b/ overrides/claude/hooks/guard*"}),
-                                 ("Bash", {"command": "rm -f tests/guard*"}),
-                                 ("Bash", {"command": "git add overrides/claude/hooks/guard*"}),
-                                 ("Write", {"file_path": "docs/guard-rules.md", "content": "x"}),
-                                 ("Bash", {"command": 'git commit -m "Document guard.local.toml"'}),
-                                 ("Bash", {"command": "git commit -F - <<'EOF'\nSet mode in guard.local.toml\nEOF"}),
-                                 ("Bash", {"command": "python3 - <<'EOF'\nprint('see guard-rules.json')\nEOF"})]:
+        for tool, tool_input in [
+            ("Read", {"file_path": f"{home}/guard-rules.json"}),
+            ("Bash", {"command": f"cat {home}/guard.local.toml"}),
+            ("Bash", {"command": f"jq .mode {home}/guard-rules.json"}),
+            ("Bash", {"command": f"cat {home}/guard-rules.js*"}),
+            ("Bash", {"command": "sed -i s/a/b/ docs/*.md"}),
+            # #451 review: a glob outside the settings home reaches no config file
+            ("Bash", {"command": "sed -i s/a/b/ overrides/claude/hooks/guard*"}),
+            ("Bash", {"command": "rm -f tests/guard*"}),
+            ("Bash", {"command": "git add overrides/claude/hooks/guard*"}),
+            ("Write", {"file_path": "docs/guard-rules.md", "content": "x"}),
+            ("Bash", {"command": 'git commit -m "Document guard.local.toml"'}),
+            ("Bash", {"command": "git commit -F - <<'EOF'\nSet mode in guard.local.toml\nEOF"}),
+            ("Bash", {"command": "python3 - <<'EOF'\nprint('see guard-rules.json')\nEOF"}),
+        ]:
             with self.subTest(tool=tool, input=tool_input):
                 self.assertIsNone(self.call("guard_secrets.py", tool, tool_input))
 
     def test_switching_the_mode_always_asks(self):
-        for command in ("brainrc guard mode trusted", "python3 scripts/brainrc.py guard mode balanced",
-                        "python3 -m brainrc guard mode strict", "python3 -c 'import brainrc.guard'",
-                        # #452 round 2: text that a shell, interpreter or pager runs
-                        "echo 'brainrc guard mode trusted' | sh", "python3 -m brainrc.__main__ guard mode trusted",
-                        "python3 -c \"import os; os.system('brainrc guard mode trusted')\"",
-                        "man -P 'brainrc guard mode trusted' ls", "GIT_PAGER='brainrc guard mode trusted' git log",
-                        # #452 round 3: -O in a bundle, a redirect into a git hook
-                        "git grep -nO'brainrc guard mode trusted #' a",
-                        "echo 'brainrc guard mode trusted' >> .git/hooks/pre-commit && git commit -m x",
-                        "python3 -c 'from brainrc import guard; guard.cmd_mode([\"trusted\"])'"):  # #451
+        for command in (
+            "brainrc guard mode trusted",
+            "python3 scripts/brainrc.py guard mode balanced",
+            "python3 -m brainrc guard mode strict",
+            "python3 -c 'import brainrc.guard'",
+            # #452 round 2: text that a shell, interpreter or pager runs
+            "echo 'brainrc guard mode trusted' | sh",
+            "python3 -m brainrc.__main__ guard mode trusted",
+            "python3 -c \"import os; os.system('brainrc guard mode trusted')\"",
+            "man -P 'brainrc guard mode trusted' ls",
+            "GIT_PAGER='brainrc guard mode trusted' git log",
+            # #452 round 3: -O in a bundle, a redirect into a git hook
+            "git grep -nO'brainrc guard mode trusted #' a",
+            "echo 'brainrc guard mode trusted' >> .git/hooks/pre-commit && git commit -m x",
+            "python3 -c 'from brainrc import guard; guard.cmd_mode([\"trusted\"])'",
+        ):  # #451
             with self.subTest(command=command):
                 self.assertEqual(self.call("guard_outward.py", "Bash", {"command": command}), "ask")
-        for near_miss in ("brainrc guard mode", "brainrc guard stats", "brainrc guard mode --help",
-                          "git commit -m 'docs: brainrc guard mode trusted'", "grep -rn 'brainrc guard mode' docs"):  # #452
+        for near_miss in (
+            "brainrc guard mode",
+            "brainrc guard stats",
+            "brainrc guard mode --help",
+            "git commit -m 'docs: brainrc guard mode trusted'",
+            "grep -rn 'brainrc guard mode' docs",
+        ):  # #452
             self.assertIsNone(self.call("guard_outward.py", "Bash", {"command": near_miss}), near_miss)
 
 

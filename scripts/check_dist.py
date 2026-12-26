@@ -7,6 +7,7 @@ sdist carries only what the wheel is built from (no dev/specs/, tests/ or evals/
 core under brainrc/_core/ and declares no dependencies (brainrc is stdlib-only). Prints one
 PASS/FAIL line per check and each file's sha256; exits 1 on any FAIL.
 """
+
 import hashlib
 import sys
 import tarfile
@@ -27,8 +28,9 @@ def force_include(repo: Path = REPO) -> dict[str, str]:
 def templates(repo: Path = REPO) -> list[str]:
     """The files under brainrc/_templates that `brainrc new pack` and `new <item>` read, as wheel paths."""
     root = repo / "brainrc" / "_templates"
-    return sorted(p.relative_to(repo).as_posix() for p in root.rglob("*")
-                  if p.is_file() and "__pycache__" not in p.parts)
+    return sorted(
+        p.relative_to(repo).as_posix() for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+    )
 
 
 def has(names: list[str], path: str) -> bool:
@@ -50,8 +52,9 @@ def check(dist: Path, version: str, core: dict[str, str] | None = None) -> list[
     results = []
     sdist, wheel = dist / f"brainrc-{version}.tar.gz", dist / f"brainrc-{version}-py3-none-any.whl"
     names = sorted(p.name for p in dist.iterdir() if p.is_file())
-    results.append(("files", names == sorted([sdist.name, wheel.name]),
-                    f"expected {sdist.name} and {wheel.name}, found {names}"))
+    results.append(
+        ("files", names == sorted([sdist.name, wheel.name]), f"expected {sdist.name} and {wheel.name}, found {names}")
+    )
     if sdist.is_file():
         with tarfile.open(sdist) as tf:
             members = [m.name.split("/", 1)[1] for m in tf.getmembers() if "/" in m.name]
@@ -66,8 +69,13 @@ def check(dist: Path, version: str, core: dict[str, str] | None = None) -> list[
             info = f"brainrc-{version}.dist-info/METADATA"
             meta = Parser().parsestr(zf.read(info).decode() if info in files else "")
         results.append(("wheel version", meta["Version"] == version, f"METADATA says {meta['Version']}"))
-        results.append(("wheel needs Python 3.11+", meta["Requires-Python"] == ">=3.11",
-                        f"Requires-Python {meta['Requires-Python']}"))
+        results.append(
+            (
+                "wheel needs Python 3.11+",
+                meta["Requires-Python"] == ">=3.11",
+                f"Requires-Python {meta['Requires-Python']}",
+            )
+        )
         deps = meta.get_all("Requires-Dist") or []
         results.append(("wheel has no dependencies", not deps, f"Requires-Dist {deps}"))
         missing = [dest for dest in core.values() if not has(files, dest)]

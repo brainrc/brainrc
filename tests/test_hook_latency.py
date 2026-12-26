@@ -1,4 +1,5 @@
 """scripts/hook_latency.py measures the hooks each tool call fires (#299)."""
+
 import importlib.util
 import io
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("hook_latency", REPO / "scripts" / "hook_latency.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 hook_latency = importlib.util.module_from_spec(spec)
 sys.modules["hook_latency"] = hook_latency
 spec.loader.exec_module(hook_latency)
@@ -29,7 +31,7 @@ class HookLatencyTest(unittest.TestCase):
         self.assertFalse(hook_latency.matches("Bash", "BashOutput"))
 
     def test_each_tool_fires_the_hooks_its_matchers_name(self):
-        names = lambda tool: [c.rsplit("/", 1)[1].split('"')[0] for c in hook_latency.hook_commands("PreToolUse", tool)]  # noqa: E731
+        names = lambda tool: [c.rsplit("/", 1)[1].split('"')[0] for c in hook_latency.hook_commands("PreToolUse", tool)]
         self.assertEqual(names("Bash"), ["guard_outward.py", "guard_secrets.py"])
         self.assertEqual(names("Read"), ["guard_secrets.py"])
         self.assertEqual(names("mcp__github__get_issue"), ["guard_outward.py"])

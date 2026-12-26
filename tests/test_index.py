@@ -1,6 +1,7 @@
 """The pack index (#187): `brainrc search` and `brainrc add <pack>` read packs.json; add pins the
 pack's tag (and apply records its commit), honours `subdir` and `requires_api`, shows what moves on
 an update, and validates before anything is linked. Local bare repos and a local packs.json only."""
+
 import json
 import os
 import re
@@ -12,7 +13,6 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from support import rmtree  # noqa: E402
 from test_brainrc import REPO, git, quiet  # noqa: E402
 from test_lock import GitLockCase, rev  # noqa: E402
 
@@ -43,7 +43,8 @@ class IndexCase(GitLockCase):
         shutil.copytree(ACME, root)
         text = (root / "pack.toml").read_text(encoding="utf-8")
         text = text.replace('name = "acme"', 'name = "acme-example"').replace(
-            'id = "acme/acme-ai-pack"', 'id = "acme/acme-example"')
+            'id = "acme/acme-ai-pack"', 'id = "acme/acme-example"'
+        )
         (root / "pack.toml").write_text(text, encoding="utf-8")
         git("init", "-q", "-b", "main", cwd=work)
         git("add", "-A", cwd=work)
@@ -56,8 +57,14 @@ class IndexCase(GitLockCase):
         git("tag", "v1.1.0", cwd=work)
 
     def entry(self, **over) -> dict:
-        found = {"name": "acme-example", "id": "acme/acme-example", "description": "Acme deploy config",
-                 "git": self.pack_url, "tag": "v1.0.0", "requires_api": "^1"}
+        found = {
+            "name": "acme-example",
+            "id": "acme/acme-example",
+            "description": "Acme deploy config",
+            "git": self.pack_url,
+            "tag": "v1.0.0",
+            "requires_api": "^1",
+        }
         found.update(over)
         return {k: v for k, v in found.items() if v is not None}
 
@@ -122,11 +129,18 @@ class SearchTest(IndexCase):
             "tag": json.dumps({"version": 1, "packs": [{"name": "a", "git": "x"}]}),
             "isn't a pack name": json.dumps({"version": 1, "packs": [{"name": "a\n", "git": "x", "tag": "v1"}]}),
             "must be one word": json.dumps({"version": 1, "packs": [{"name": "a", "git": "x\n", "tag": "v1"}]}),
-            "lists `a` twice": json.dumps({"version": 1, "packs": [{"name": "a", "git": "x", "tag": "v1"},
-                                                                    {"name": "a", "git": "y", "tag": "v1"}]}),
-            "`subdir` must be a folder": json.dumps({"version": 1, "packs": [
-                {"name": "a", "git": "x", "tag": "v1", "subdir": "../up"}]}),
-            "has a control character": json.dumps({"version": 1, "packs": [{"name": "a", "git": "x\x01y", "tag": "v1"}]}),
+            "lists `a` twice": json.dumps(
+                {
+                    "version": 1,
+                    "packs": [{"name": "a", "git": "x", "tag": "v1"}, {"name": "a", "git": "y", "tag": "v1"}],
+                }
+            ),
+            "`subdir` must be a folder": json.dumps(
+                {"version": 1, "packs": [{"name": "a", "git": "x", "tag": "v1", "subdir": "../up"}]}
+            ),
+            "has a control character": json.dumps(
+                {"version": 1, "packs": [{"name": "a", "git": "x\x01y", "tag": "v1"}]}
+            ),
         }
         for want, text in cases.items():
             with self.subTest(want=want):
@@ -149,8 +163,10 @@ class AddTest(IndexCase):
         self.assertIn(f"ADD       acme-example {self.pack_url} (v1.0.0, community)", out)
         self.assertIn("OK:", out)  # the validation ran before the apply
         self.assertLess(out.index("OK:"), out.index("ADDED"))
-        self.assertIn('[acme-example]\ngit = "' + self.pack_url + '"\nref = "v1.0.0"\n',
-                      self.packs_local.read_text(encoding="utf-8"))
+        self.assertIn(
+            '[acme-example]\ngit = "' + self.pack_url + '"\nref = "v1.0.0"\n',
+            self.packs_local.read_text(encoding="utf-8"),
+        )
         self.assertEqual(self.locked()["commit"], rev(self.pack_bare, "v1.0.0"))
         self.assertEqual(self.locked()["ref"], "v1.0.0")
         self.assertTrue(self.linked("acme-deploy"))
@@ -197,8 +213,9 @@ class AddTest(IndexCase):
 
     def test_a_pack_that_fails_validation_is_never_linked(self):
         bad = self.pack_work / "skills/acme-deploy/SKILL.md"
-        bad.write_text(bad.read_text(encoding="utf-8").replace("name: acme-deploy", "name: acme-wrong"),
-                       encoding="utf-8")
+        bad.write_text(
+            bad.read_text(encoding="utf-8").replace("name: acme-deploy", "name: acme-wrong"), encoding="utf-8"
+        )
         git("commit", "-qam", "Break a skill", cwd=self.pack_work)
         git("tag", "v-bad", cwd=self.pack_work)
         git("push", "-q", str(self.pack_bare), "v-bad", cwd=self.pack_work)
@@ -277,12 +294,16 @@ class UpdateTest(IndexCase):
         self.assertFalse(self.linked("acme-new"))
 
     def test_a_typed_no_writes_nothing_and_yes_moves_the_pin(self):
-        with mock.patch.object(cli.permissions, "interactive", return_value=True), \
-                mock.patch("builtins.input", return_value="n"):
+        with (
+            mock.patch.object(cli.permissions, "interactive", return_value=True),
+            mock.patch("builtins.input", return_value="n"),
+        ):
             self.add(code=1, yes=False)
         self.assertEqual(self.locked()["commit"], self.old)
-        with mock.patch.object(cli.permissions, "interactive", return_value=True), \
-                mock.patch("builtins.input", return_value="y"):
+        with (
+            mock.patch.object(cli.permissions, "interactive", return_value=True),
+            mock.patch("builtins.input", return_value="y"),
+        ):
             self.add(yes=False)
         self.assertEqual(self.locked()["commit"], self.new)
         self.assertEqual(self.locked()["ref"], "v1.1.0")
@@ -297,7 +318,6 @@ class UpdateTest(IndexCase):
         self.assertEqual(self.packs_local.read_text(encoding="utf-8"), before)
         self.assertEqual(rev(self.settings_home / "packs/acme-example", "HEAD"), self.old)
         self.assertFalse((self.settings_home / "packs/.acme-example.before-add").exists())
-
 
     def test_local_changes_in_the_clone_are_never_replaced(self):
         edited = self.settings_home / "packs/acme-example/skills/acme-deploy/SKILL.md"
@@ -346,8 +366,9 @@ class UpdateTest(IndexCase):
 
     def test_adding_a_disabled_pack_turns_it_back_on(self):
         self.write_index(self.entry())
-        self.packs_local.write_text(self.packs_local.read_text(encoding="utf-8") + "enabled = false\n",
-                                    encoding="utf-8")
+        self.packs_local.write_text(
+            self.packs_local.read_text(encoding="utf-8") + "enabled = false\n", encoding="utf-8"
+        )
         self.apply()
         self.assertFalse(self.linked("acme-deploy"))
         out = self.add()
@@ -360,16 +381,30 @@ class IndexPiecesTest(unittest.TestCase):
     def test_set_pack_git_replaces_only_the_origin_keys(self):
         text = '[gatework]\nenabled = false\n\n[acme-example]\npath = "~/src/acme"\nrun_validator = true\n'
         out = index.set_pack_git(text, "acme-example", {"git": "https://x/acme.git", "ref": "v1"})
-        self.assertIn('[gatework]\nenabled = false\n', out)
+        self.assertIn("[gatework]\nenabled = false\n", out)
         self.assertIn('[acme-example]\ngit = "https://x/acme.git"\nref = "v1"\nrun_validator = true\n', out)
         self.assertNotIn("path", out)
-        self.assertEqual(index.set_pack_git("", "a", {"git": "g", "ref": "r", "subdir": "s"}),
-                         '[a]\ngit = "g"\nref = "r"\nsubdir = "s"\n')
+        self.assertEqual(
+            index.set_pack_git("", "a", {"git": "g", "ref": "r", "subdir": "s"}),
+            '[a]\ngit = "g"\nref = "r"\nsubdir = "s"\n',
+        )
 
     def test_the_schema_accepts_a_full_entry_and_refuses_a_missing_tag(self):
-        good = {"version": 1, "packs": [{"name": "go", "id": "brainrc/go", "git": "https://x/packs.git",
-                                         "tag": "go-v1.0.0", "subdir": "go", "commit": "a" * 40,
-                                         "requires_api": "^1", "description": "Go"}]}
+        good = {
+            "version": 1,
+            "packs": [
+                {
+                    "name": "go",
+                    "id": "brainrc/go",
+                    "git": "https://x/packs.git",
+                    "tag": "go-v1.0.0",
+                    "subdir": "go",
+                    "commit": "a" * 40,
+                    "requires_api": "^1",
+                    "description": "Go",
+                }
+            ],
+        }
         self.assertEqual(schema.errors(good, schema.load("packs.json")), [])
         bad = {"version": 1, "packs": [{"name": "go", "git": "https://x/packs.git"}]}
         self.assertTrue(any(re.search("tag", e) for e in schema.errors(bad, schema.load("packs.json"))))
@@ -377,6 +412,7 @@ class IndexPiecesTest(unittest.TestCase):
     def test_the_default_index_is_brainrc_index_and_not_a_default_pack(self):
         self.assertEqual(index.DEFAULT_INDEX, "https://github.com/brainrc/index.git")
         self.assertNotIn("brainrc/index", (REPO / "packs.toml").read_text(encoding="utf-8"))
+
 
 FAKE_COSIGN = """import json, os, sys
 args = sys.argv[1:]
@@ -402,11 +438,14 @@ class SignedTest(IndexCase):
         bare = self.tmp / "github" / "acme" / "acme-example.git"
         bare.parent.mkdir(parents=True)
         shutil.move(str(self.pack_bare), str(bare))
-        env = {"GIT_CONFIG_COUNT": "2",
-               "GIT_CONFIG_KEY_0": f"url.{bare.parent.as_uri()}/.insteadOf",
-               "GIT_CONFIG_VALUE_0": "https://github.com/acme/",
-               "GIT_CONFIG_KEY_1": "protocol.https.allow", "GIT_CONFIG_VALUE_1": "never",
-               "FAKE_COSIGN_LOG": str(self.tmp / "cosign.json")}
+        env = {
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": f"url.{bare.parent.as_uri()}/.insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://github.com/acme/",
+            "GIT_CONFIG_KEY_1": "protocol.https.allow",
+            "GIT_CONFIG_VALUE_1": "never",
+            "FAKE_COSIGN_LOG": str(self.tmp / "cosign.json"),
+        }
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -418,8 +457,12 @@ class SignedTest(IndexCase):
         (self.index_file.parent / "sigs/acme-example-v1.0.0.sigstore.json").write_text("{}", encoding="utf-8")
 
     def verified(self, **over) -> dict:
-        fields = {"git": self.github_url, "tier": "verified", "signer": SIGNER,
-                  "bundle": "sigs/acme-example-v1.0.0.sigstore.json"}
+        fields = {
+            "git": self.github_url,
+            "tier": "verified",
+            "signer": SIGNER,
+            "bundle": "sigs/acme-example-v1.0.0.sigstore.json",
+        }
         return self.entry(**{**fields, **over})
 
     def cosign_call(self) -> dict:
@@ -434,18 +477,25 @@ class SignedTest(IndexCase):
         args = call["args"]
         self.assertEqual(args[0], "verify-blob")
         self.assertEqual(args[args.index("--certificate-identity") + 1], f"{SIGNER}@refs/tags/v1.0.0")
-        self.assertEqual(args[args.index("--certificate-oidc-issuer") + 1], "https://token.actions.githubusercontent.com")
-        self.assertEqual(Path(args[args.index("--bundle") + 1]),
-                         (self.index_file.parent / "sigs/acme-example-v1.0.0.sigstore.json").resolve())
-        tree = subprocess.run(["git", "rev-parse", "v1.0.0^{tree}"], cwd=self.pack_work, capture_output=True,
-                              text=True, check=True).stdout.strip()
+        self.assertEqual(
+            args[args.index("--certificate-oidc-issuer") + 1], "https://token.actions.githubusercontent.com"
+        )
+        self.assertEqual(
+            Path(args[args.index("--bundle") + 1]),
+            (self.index_file.parent / "sigs/acme-example-v1.0.0.sigstore.json").resolve(),
+        )
+        tree = subprocess.run(
+            ["git", "rev-parse", "v1.0.0^{tree}"], cwd=self.pack_work, capture_output=True, text=True, check=True
+        ).stdout.strip()
         self.assertEqual(call["blob"], signing.statement("acme-example", rev(self.pack_work, "v1.0.0"), tree))
         self.assertTrue(self.linked("acme-deploy"))
 
     def test_a_bad_signature_adds_nothing(self):
         self.write_index(self.verified())
-        with mock.patch.object(signing, "cosign", return_value=self.fake), \
-                mock.patch.dict(os.environ, {"FAKE_COSIGN_FAIL": "1"}):
+        with (
+            mock.patch.object(signing, "cosign", return_value=self.fake),
+            mock.patch.dict(os.environ, {"FAKE_COSIGN_FAIL": "1"}),
+        ):
             out = self.add(code=1)
         self.assertIn("its signature doesn't check out", out)
         self.assertIn("none of the expected identities matched", out)
@@ -461,14 +511,18 @@ class SignedTest(IndexCase):
             self.assertIn("--no-verify", out)
             self.assertFalse(self.packs_local.exists())
             out = self.add(no_verify=True)
-        self.assertIn("WARN      acme-example is verified, but its signature isn't checked: "
-                      "cosign isn't installed (--no-verify)", out)
+        self.assertIn(
+            "WARN      acme-example is verified, but its signature isn't checked: cosign isn't installed (--no-verify)",
+            out,
+        )
         self.assertTrue(self.linked("acme-deploy"))
 
     def test_no_verify_never_skips_a_check_that_can_run(self):
         self.write_index(self.verified())
-        with mock.patch.object(signing, "cosign", return_value=self.fake), \
-                mock.patch.dict(os.environ, {"FAKE_COSIGN_FAIL": "1"}):
+        with (
+            mock.patch.object(signing, "cosign", return_value=self.fake),
+            mock.patch.dict(os.environ, {"FAKE_COSIGN_FAIL": "1"}),
+        ):
             out = self.add(code=1, no_verify=True)
         self.assertIn("its signature doesn't check out", out)
         self.assertFalse(self.packs_local.exists())
@@ -489,8 +543,10 @@ class SignedTest(IndexCase):
 
     def test_an_official_pack_toml_id_under_a_community_entry_is_refused(self):
         toml = self.pack_work / "pack.toml"
-        toml.write_text(toml.read_text(encoding="utf-8").replace('id = "acme/acme-example"', 'id = "brainrc/python"'),
-                        encoding="utf-8")
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace('id = "acme/acme-example"', 'id = "brainrc/python"'),
+            encoding="utf-8",
+        )
         git("commit", "-qam", "claim official", cwd=self.pack_work)
         git("tag", "v1.0.1", cwd=self.pack_work)
         git("push", "-q", str(self.tmp / "github/acme/acme-example.git"), "v1.0.1", cwd=self.pack_work)
@@ -511,15 +567,16 @@ class SignedTest(IndexCase):
         self.make_pack(work, "acme-example")
         git("clone", "-q", "--bare", str(work), str(self.tmp / "github/acme/acme-packs.git"))
         signer = "https://github.com/acme/acme-packs/.github/workflows/sign.yml"
-        self.write_index(self.verified(git="https://github.com/acme/acme-packs.git", subdir="acme-example",
-                                       signer=signer))
+        self.write_index(
+            self.verified(git="https://github.com/acme/acme-packs.git", subdir="acme-example", signer=signer)
+        )
         with mock.patch.object(signing, "cosign", return_value=self.fake):
             out = self.add()
         self.assertIn(f"signed by {signer}@refs/tags/v1.0.0", out)
-        tree = subprocess.run(["git", "rev-parse", "v1.0.0:acme-example"], cwd=work, capture_output=True,
-                              text=True, check=True).stdout.strip()
-        self.assertEqual(self.cosign_call()["blob"],
-                         signing.statement("acme-example", rev(work, "v1.0.0"), tree))
+        tree = subprocess.run(
+            ["git", "rev-parse", "v1.0.0:acme-example"], cwd=work, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertEqual(self.cosign_call()["blob"], signing.statement("acme-example", rev(work, "v1.0.0"), tree))
 
     @unittest.skipIf(os.name == "nt", "git on Windows may check links out as files")
     def test_a_folder_that_is_a_link_in_git_has_no_tree(self):
@@ -565,15 +622,19 @@ class TierRulesTest(IndexCase):
         self.assert_refused(self.entry(id="brainrc/python", tier="official"), "isn't a github.com/brainrc repo")
         self.assert_refused(self.entry(id="brainrc/python", tier="community"), "lists it as community")
         self.assert_refused(self.entry(git=gh, tier="verified"), "`signer` must be its signing workflow")
-        self.assert_refused(self.entry(git=gh, tier="verified",
-                                       signer="https://github.com/other/repo/.github/workflows/sign.yml"),
-                            "isn't in its own repo")
+        self.assert_refused(
+            self.entry(git=gh, tier="verified", signer="https://github.com/other/repo/.github/workflows/sign.yml"),
+            "isn't in its own repo",
+        )
         self.assert_refused(self.entry(git=gh, tier="verified", signer=SIGNER, id=None), "needs its `id`")
-        self.assert_unreadable(self.entry(git=gh, tier="verified", signer=SIGNER, bundle="../outside.json"),
-                               "must be a path inside the index")
-        self.assert_unreadable(self.entry(git=gh, tier="verified", signer=SIGNER,
-                                          bundle=str((self.tmp / "abs.json").resolve())),
-                               "must be a path inside the index")
+        self.assert_unreadable(
+            self.entry(git=gh, tier="verified", signer=SIGNER, bundle="../outside.json"),
+            "must be a path inside the index",
+        )
+        self.assert_unreadable(
+            self.entry(git=gh, tier="verified", signer=SIGNER, bundle=str((self.tmp / "abs.json").resolve())),
+            "must be a path inside the index",
+        )
         self.assert_unreadable(self.entry(tier="trusted"), "packs.json")
         self.assert_unreadable(self.entry(tag="v1;x"), "`tag` may hold only")
 
@@ -585,17 +646,33 @@ class TierRulesTest(IndexCase):
         self.assertIn("acme-other", out)
 
     def test_official_pack_identity_is_its_repos_sign_workflow(self):
-        e = index.Entry(name="python", id="brainrc/python", git="https://github.com/brainrc/packs.git",
-                        tag="v0.2.0", subdir="python", tier="official")
+        e = index.Entry(
+            name="python",
+            id="brainrc/python",
+            git="https://github.com/brainrc/packs.git",
+            tag="v0.2.0",
+            subdir="python",
+            tier="official",
+        )
         self.assertEqual(e.identity(), "https://github.com/brainrc/packs/.github/workflows/sign.yml")
         self.assertEqual(index.Entry(name="x", git="file:///x", tag="v1").tier, "community")
-        self.assertEqual(index.Entry(name="go", id="brainrc/go", git="https://github.com/BrainRC/Packs",
-                                     tag="go-v1", subdir="go", tier="official").identity(),
-                         "https://github.com/brainrc/packs/.github/workflows/sign.yml")
+        self.assertEqual(
+            index.Entry(
+                name="go",
+                id="brainrc/go",
+                git="https://github.com/BrainRC/Packs",
+                tag="go-v1",
+                subdir="go",
+                tier="official",
+            ).identity(),
+            "https://github.com/brainrc/packs/.github/workflows/sign.yml",
+        )
 
     def test_statement_is_four_lines(self):
-        self.assertEqual(signing.statement("python", "a" * 40, "b" * 40),
-                         f"brainrc-pack v1\npack python\ncommit {'a' * 40}\ntree {'b' * 40}\n")
+        self.assertEqual(
+            signing.statement("python", "a" * 40, "b" * 40),
+            f"brainrc-pack v1\npack python\ncommit {'a' * 40}\ntree {'b' * 40}\n",
+        )
 
 
 if __name__ == "__main__":

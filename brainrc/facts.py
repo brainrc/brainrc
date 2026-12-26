@@ -5,6 +5,7 @@ A facts reference is a Markdown file under a skill's `references/` whose frontma
 `owner:` (who checks it next). `validate` warns, and never fails, once one is older than the
 pack's `max_fact_age_days` (DEFAULT_MAX_AGE_DAYS without it). docs/packs.md#facts.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -27,7 +28,7 @@ def today() -> datetime.date:
 class Fact:
     path: Path
     verified: datetime.date | None  # None when `verified` isn't a date
-    raw: str                        # `verified` as written
+    raw: str  # `verified` as written
     owner: str
 
 
@@ -70,9 +71,11 @@ def findings(src: Source, now: datetime.date | None = None) -> tuple[list[str], 
         age = (now - f.verified).days
         if age > limit:
             who = f"with its owner, {f.owner}, " if f.owner else ""
-            warnings.append(f"{rel}: fact verified {f.verified.isoformat()}, {age} days ago, past the "
-                            f"{limit}-day limit (max_fact_age_days); check it {who}against its source "
-                            "and update `verified`")
+            warnings.append(
+                f"{rel}: fact verified {f.verified.isoformat()}, {age} days ago, past the "
+                f"{limit}-day limit (max_fact_age_days); check it {who}against its source "
+                "and update `verified`"
+            )
         elif age < -1:  # a day's grace for time zones ahead of UTC
             warnings.append(f"{rel}: `verified` {f.verified.isoformat()} is in the future")
     return errors, warnings

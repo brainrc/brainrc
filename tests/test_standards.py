@@ -1,6 +1,7 @@
 """Standards-first project output (#286): .agents/skills/ and AGENTS.md for every tool, and a
 tool's own files only where harnesses.toml says it can't read those. Golden trees in
 tests/fixtures/project-golden/; BRAINRC_REGOLDEN=1 rewrites them (then read the diff)."""
+
 import os
 import sys
 from pathlib import Path
@@ -21,8 +22,11 @@ class StandardsTest(ProjectCase):
 
     def generated(self) -> dict[str, bytes]:
         """What brainrc wrote: everything but the pack, the manifest and the lock (it names the version)."""
-        return {k: v for k, v in self.project_files().items()
-                if not k.startswith("tools/") and k not in ("brainrc.toml", "brainrc.lock")}
+        return {
+            k: v
+            for k, v in self.project_files().items()
+            if not k.startswith("tools/") and k not in ("brainrc.toml", "brainrc.lock")
+        }
 
     def assert_golden(self, name: str) -> None:
         want = GOLDEN / name
@@ -51,7 +55,7 @@ class StandardsTest(ProjectCase):
         self.assertFalse((self.proj / "CLAUDE.md").exists())
 
     def test_an_empty_list_means_the_standard_files_only(self):
-        self.manifest('harnesses = []\n\n' + TEAM)
+        self.manifest("harnesses = []\n\n" + TEAM)
         self.apply()
         self.assert_golden("standard-only")
 
@@ -84,8 +88,9 @@ class StandardsTest(ProjectCase):
         text = (self.repo / "harnesses.toml").read_text()
         self.manifest(TEAM)
         for bad in ("../elsewhere", ".agents/skills/", "./x", ".git/hooks", "a//b", "/abs", "~/x"):
-            (self.repo / "harnesses.toml").write_text(text.replace('project_skills = ".claude/skills"',
-                                                                   f'project_skills = "{bad}"'))
+            (self.repo / "harnesses.toml").write_text(
+                text.replace('project_skills = ".claude/skills"', f'project_skills = "{bad}"')
+            )
             self.assertIn("[claude] project_skills must be a path inside the repo", self.apply(code=1), bad)
 
     def test_a_claude_md_that_already_reads_agents_md_gets_no_block(self):
@@ -102,8 +107,9 @@ class StandardsTest(ProjectCase):
 
     def test_a_deeper_skills_directory_is_grouped_by_skill(self):
         text = (self.repo / "harnesses.toml").read_text()
-        (self.repo / "harnesses.toml").write_text(text.replace('project_skills = ".claude/skills"',
-                                                               'project_skills = ".github/copilot/skills"'))
+        (self.repo / "harnesses.toml").write_text(
+            text.replace('project_skills = ".claude/skills"', 'project_skills = ".github/copilot/skills"')
+        )
         self.manifest(TEAM)
         out = self.apply()
         self.assertIn("CREATE    project   .github/copilot/skills/team-deploy/\n", out)

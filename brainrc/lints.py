@@ -1,6 +1,7 @@
 """Review habits as `validate` warnings (#426): size caps on rule and skill files, the headings a
 domain skill keeps, and agents granted write or shell tools their prompt never uses. The caps and
 lists live here, and only here."""
+
 from __future__ import annotations
 
 import re
@@ -8,8 +9,8 @@ import re
 from .sources import Source, markdown_files, parse_frontmatter, rule_text, skills
 from .tokens import estimate_tokens
 
-RULE_WARN_TOKENS = 400      # one rule file; rules load in every session (core's biggest is ~190)
-SKILL_WARN_TOKENS = 5000    # one SKILL.md; past this, move detail into references/ (Gatework's ~4,200)
+RULE_WARN_TOKENS = 400  # one rule file; rules load in every session (core's biggest is ~190)
+SKILL_WARN_TOKENS = 5000  # one SKILL.md; past this, move detail into references/ (Gatework's ~4,200)
 
 # A domain skill's sections; a heading matches when it starts with a name's first two words
 # ("Validate (offline)", "Never without explicit approval").
@@ -27,25 +28,65 @@ WRITE_TOOLS = {
     "NotebookEdit": ("notebook", "notebooks"),
     "Bash": ("run", "runs", "execute", "executes", "command", "commands", "shell"),
 }
-NOUNS_TOO = {"change", "changes", "update", "updates", "run", "runs", "command", "commands", "edit", "edits",
-             "fix", "fixes", "save", "saves", "shell", "notebook", "notebooks"}
-ACT_AFTER = {"and", "or", "then", "to", "also", "it", "you", "we", "i", "they", "must", "may", "can", "should",
-             "will", "please", "you'll", "we'll", "i'll", "they'll", "let's"}
+NOUNS_TOO = {
+    "change",
+    "changes",
+    "update",
+    "updates",
+    "run",
+    "runs",
+    "command",
+    "commands",
+    "edit",
+    "edits",
+    "fix",
+    "fixes",
+    "save",
+    "saves",
+    "shell",
+    "notebook",
+    "notebooks",
+}
+ACT_AFTER = {
+    "and",
+    "or",
+    "then",
+    "to",
+    "also",
+    "it",
+    "you",
+    "we",
+    "i",
+    "they",
+    "must",
+    "may",
+    "can",
+    "should",
+    "will",
+    "please",
+    "you'll",
+    "we'll",
+    "i'll",
+    "they'll",
+    "let's",
+}
 BAN_HEADING = re.compile(r"^(must not|never|don.t|do not)\b", re.I)
 # Where a ban starts in a sentence; the rest of the sentence is banned ("You must never edit files").
 BAN = re.compile(r"\b(never|don'?t|do not|must not|mustn'?t)\b", re.I)
 # Where a ban ends: a comma before and, but, then, so or instead, or before the clause that says
 # instead; a dash between spaces; but, until, unless, before or always. A bare comma doesn't end
 # one, so "Never write, edit or run commands" bans all three.
-BAN_END = re.compile(r",\s*(?:and|but|then|so|instead)\b|,(?=[^,]*\binstead\b)|\s+[\u2013\u2014-]{1,2}\s+"
-                     r"|\b(?:but|until|unless|before|always)\b", re.I)
+BAN_END = re.compile(
+    r",\s*(?:and|but|then|so|instead)\b|,(?=[^,]*\binstead\b)|\s+[\u2013\u2014-]{1,2}\s+"
+    r"|\b(?:but|until|unless|before|always)\b",
+    re.I,
+)
 # A clause that opens with one of these is a condition: "If the tests never pass, fix them" bans nothing.
 CONDITION = re.compile(r"(if|when|while|once|until|unless)\b", re.I)
 
 HEADING = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.M)
 LEVEL_HEADING = re.compile(r"^(#{2,6})\s+(.+?)\s*$")
-SHELLS = ("bash", "sh", "shell", "console", "zsh", "shell-session", "sh-session", "shellsession",
-          "shellscript")
+SHELLS = ("bash", "sh", "shell", "console", "zsh", "shell-session", "sh-session", "shellsession", "shellscript")
 SHELL_BLOCK = re.compile(rf"^(```|~~~)[ \t]*({'|'.join(SHELLS)})(?![\w-])", re.M)
 FENCE = re.compile(r"^(```|~~~)[ \t]*([\w+-]*).*?^\1", re.S | re.M)
 
@@ -124,13 +165,13 @@ def _unbanned_parts(sentence: str) -> list[str]:
     while True:
         ban, at = None, pos
         while m := BAN.search(sentence, at):
-            if not CONDITION.match(sentence[pos:m.start()].split(",")[-1].strip()):
+            if not CONDITION.match(sentence[pos : m.start()].split(",")[-1].strip()):
                 ban = m
                 break
             at = m.end()
         if ban is None:
             return parts + [sentence[pos:]]
-        parts.append(sentence[pos:ban.start()])
+        parts.append(sentence[pos : ban.start()])
         end = BAN_END.search(sentence, ban.end())
         if end is None:
             return parts
@@ -163,8 +204,11 @@ def unused_tools(text: str) -> list[str]:
     words = _acting_words(meta.get("description", "") + "\n\n" + body)
     if SHELL_BLOCK.search(body):
         words.add("shell")  # a shell code block is commands it runs
-    return [t for t in granted_tools(meta) or [] if t in WRITE_TOOLS and not _named(t, body)
-            and not words.intersection(WRITE_TOOLS[t])]
+    return [
+        t
+        for t in granted_tools(meta) or []
+        if t in WRITE_TOOLS and not _named(t, body) and not words.intersection(WRITE_TOOLS[t])
+    ]
 
 
 def findings(src: Source) -> list[str]:
@@ -173,25 +217,30 @@ def findings(src: Source) -> list[str]:
     for f in markdown_files("rules", src):
         n = estimate_tokens(rule_text(f))
         if n > RULE_WARN_TOKENS:
-            warnings.append(f"{src.rel(f)}: ~{n} tokens, over the {RULE_WARN_TOKENS} a rule file may hold "
-                            "(rules load in every session); move detail into a skill")
+            warnings.append(
+                f"{src.rel(f)}: ~{n} tokens, over the {RULE_WARN_TOKENS} a rule file may hold "
+                "(rules load in every session); move detail into a skill"
+            )
     domains = domain_skills(src)
     for s in skills(src):
         text = (s / "SKILL.md").read_text()
         n = estimate_tokens(text)
         if n > SKILL_WARN_TOKENS:
-            warnings.append(f"{src.rel(s)}: SKILL.md is ~{n} tokens, over {SKILL_WARN_TOKENS}; "
-                            "move detail into references/")
+            warnings.append(
+                f"{src.rel(s)}: SKILL.md is ~{n} tokens, over {SKILL_WARN_TOKENS}; move detail into references/"
+            )
         missing = missing_headings(text) if s.name in domains else []
         if missing:
-            warnings.append(f"{src.rel(s)}: domain skill missing "
-                            f"{', '.join(f'`## {h}`' for h in missing)} ({' / '.join(DOMAIN_HEADINGS)})")
+            warnings.append(
+                f"{src.rel(s)}: domain skill missing "
+                f"{', '.join(f'`## {h}`' for h in missing)} ({' / '.join(DOMAIN_HEADINGS)})"
+            )
     for f in markdown_files("agents", src):
         text = f.read_text()
         if granted_tools(_split(text)[0]) is None:
             warnings.append(f"{src.rel(f)}: has no `tools`, so it gets every tool; list the ones it needs")
         for tool in unused_tools(text):
-            warnings.append(f"{src.rel(f)}: grants `{tool}`, which its prompt never names or uses; "
-                            "drop it from `tools`")
+            warnings.append(
+                f"{src.rel(f)}: grants `{tool}`, which its prompt never names or uses; drop it from `tools`"
+            )
     return warnings
-

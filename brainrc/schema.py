@@ -4,6 +4,7 @@ Supported keywords: type, const, enum, pattern, minLength, minimum, minItems, it
 additionalProperties, propertyNames, $ref (to #/$defs/<name>), not, oneOf, anyOf. Anything else
 in a schema is ignored, so a schema that needs more must grow this file first.
 """
+
 from __future__ import annotations
 
 import json
@@ -35,8 +36,9 @@ def _where(path: tuple) -> str:
     return out or "the file"
 
 
-def errors(value, schema: dict, root: dict | None = None, path: tuple = (),
-           unknown: list[tuple[tuple, str]] | None = None) -> list[str]:
+def errors(
+    value, schema: dict, root: dict | None = None, path: tuple = (), unknown: list[tuple[tuple, str]] | None = None
+) -> list[str]:
     """Every way value fails schema, as `<where>: <what>`; [] when it conforms. With unknown, a key
     that additionalProperties: false refuses goes there instead, as (path of its table, key), so a
     caller can warn about it (a typo) rather than fail."""
@@ -58,8 +60,12 @@ def errors(value, schema: dict, root: dict | None = None, path: tuple = (),
             found.append(f"{where}: must not be empty")
         if "pattern" in schema and not re.search(schema["pattern"], value):
             found.append(f"{where}: {json.dumps(value)} is not allowed here")
-    if "minimum" in schema and isinstance(value, (int, float)) and not isinstance(value, bool) \
-            and value < schema["minimum"]:
+    if (
+        "minimum" in schema
+        and isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and value < schema["minimum"]
+    ):
         found.append(f"{where}: must be at least {schema['minimum']}")
     if isinstance(value, list) and len(value) < schema.get("minItems", 0):
         found.append(f"{where}: must not be empty")

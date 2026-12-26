@@ -1,5 +1,6 @@
 """The guard decision log and `brainrc guard stats` (#408): what a decision writes, what it never
 writes (the whole command, a secret), rotation, turning it off, and the counts."""
+
 import io
 import json
 import os
@@ -34,8 +35,14 @@ class LogCase(unittest.TestCase):
         rmtree(self.home)
 
     def hook(self, script: str, payload: dict, guard: Path | None = None) -> str:
-        run = subprocess.run([sys.executable, str(guard or HOOKS / script)], input=json.dumps(payload),
-                             capture_output=True, text=True, timeout=30, env=self.env)
+        run = subprocess.run(
+            [sys.executable, str(guard or HOOKS / script)],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=self.env,
+        )
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout
 
@@ -68,8 +75,10 @@ class HookLogTest(LogCase):
         self.assertEqual((entry["decision"], entry["rule"], entry["match"]), ("ask", "secret-file-read", ".env"))
 
     def test_secret_content_logs_the_kind_never_the_value(self):
-        self.hook("guard_secrets.py", {"tool_name": "Write", "tool_input": {"file_path": "notes.md",
-                                                                             "content": f"token = {TOKEN}"}})
+        self.hook(
+            "guard_secrets.py",
+            {"tool_name": "Write", "tool_input": {"file_path": "notes.md", "content": f"token = {TOKEN}"}},
+        )
         (entry,) = self.entries()
         self.assertEqual(entry["rule"], "secret-content")
         self.assertNotIn(TOKEN, json.dumps(entry))
@@ -99,8 +108,11 @@ class HookLogTest(LogCase):
         self.assertIn('"ask"', out)
 
     def test_another_harness_is_named_by_its_adapter(self):
-        self.hook("", {"hook_event_name": "beforeShellExecution", "command": "git push origin x",
-                       "cwd": str(self.home)}, guard=CURSOR_GUARD)
+        self.hook(
+            "",
+            {"hook_event_name": "beforeShellExecution", "command": "git push origin x", "cwd": str(self.home)},
+            guard=CURSOR_GUARD,
+        )
         (entry,) = self.entries()
         self.assertEqual((entry["harness"], entry["rule"]), ("cursor", "git-push"))
 
@@ -137,23 +149,32 @@ class StatsTest(unittest.TestCase):
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days_ago * 86400))
 
     def test_counts_by_rule_decision_and_harness(self):
-        self.write("guard-log.jsonl.1", [{"time": self.stamp(1), "harness": "codex", "rule": "git-push",
-                                          "decision": "ask"}])
-        self.write("guard-log.jsonl", [
-            {"time": self.stamp(0), "harness": "claude", "rule": "git-push", "decision": "ask"},
-            {"time": self.stamp(0), "harness": "claude", "rule": "secret-file-read", "decision": "deny"},
-            {"time": self.stamp(30), "harness": "claude", "rule": "git-push", "decision": "ask"},  # too old
-            "not json", {"time": self.stamp(0), "decision": "maybe"}])
+        self.write(
+            "guard-log.jsonl.1", [{"time": self.stamp(1), "harness": "codex", "rule": "git-push", "decision": "ask"}]
+        )
+        self.write(
+            "guard-log.jsonl",
+            [
+                {"time": self.stamp(0), "harness": "claude", "rule": "git-push", "decision": "ask"},
+                {"time": self.stamp(0), "harness": "claude", "rule": "secret-file-read", "decision": "deny"},
+                {"time": self.stamp(30), "harness": "claude", "rule": "git-push", "decision": "ask"},  # too old
+                "not json",
+                {"time": self.stamp(0), "decision": "maybe"},
+            ],
+        )
         report = guardlog.summary(guardlog.entries(7))
         self.assertEqual(report["total"], 3)
         self.assertEqual(report["decisions"], {"deny": 1, "ask": 2, "allow": 0})
         self.assertEqual(report["rules"][0]["rule"], "secret-file-read")  # denies first
-        self.assertEqual(report["rules"][1], {"rule": "git-push", "decision": "ask", "count": 2,
-                                              "harnesses": {"codex": 1, "claude": 1}})
+        self.assertEqual(
+            report["rules"][1],
+            {"rule": "git-push", "decision": "ask", "count": 2, "harnesses": {"codex": 1, "claude": 1}},
+        )
 
     def test_the_command_prints_a_table_or_json(self):
-        self.write("guard-log.jsonl", [{"time": self.stamp(0), "harness": "claude", "rule": "gh-pr",
-                                        "decision": "ask"}])
+        self.write(
+            "guard-log.jsonl", [{"time": self.stamp(0), "harness": "claude", "rule": "gh-pr", "decision": "ask"}]
+        )
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(guardlog.cmd_stats(7), 0)

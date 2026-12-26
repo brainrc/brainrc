@@ -9,6 +9,7 @@ until PACK_API moves: MINOR when every old entry is still there, MAJOR otherwise
     python3 scripts/pack_api.py            # print the live contract
     python3 scripts/pack_api.py --write    # freeze it as docs/schemas/pack-api/<PACK_API>.json
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -76,8 +77,11 @@ def _schema_entries(label: str, node: dict, root: dict, where: str = "") -> set[
     if "$ref" in node:
         node = {**root["$defs"][node["$ref"].split("/")[-1]], **{k: v for k, v in node.items() if k != "$ref"}}
     head = f"{label} {where or '.'}"
-    out = {f"{head}: {key} {json.dumps(_plain(value), sort_keys=True)}"
-           for key, value in node.items() if key not in WALKED | PROSE}
+    out = {
+        f"{head}: {key} {json.dumps(_plain(value), sort_keys=True)}"
+        for key, value in node.items()
+        if key not in WALKED | PROSE
+    }
     for name in node.get("required", ()):
         out.add(f"{head}: requires {name}")
     for name, sub in node.get("properties", {}).items():
@@ -101,7 +105,7 @@ def _validator_entries(text: str) -> set[str]:
     at = text.find(PLUGIN_CALL)
     while at != -1:
         name_end = text.index('"', at + len(PLUGIN_CALL))
-        name, depth, args, i = text[at + len(PLUGIN_CALL):name_end], 1, 0, name_end + 1
+        name, depth, args, i = text[at + len(PLUGIN_CALL) : name_end], 1, 0, name_end + 1
         while depth:  # count the top-level commas after the name, up to the call's closing paren
             c = text[i]
             depth += (c in "([{") - (c in ")]}")
@@ -115,6 +119,7 @@ def _validator_entries(text: str) -> set[str]:
 def contract() -> list[str]:
     """What pack API PACK_API promises packs, one sorted line per thing a pack can rely on."""
     from . import naming  # naming imports sources, which imports this module
+
     out = set()
     for label, file in SCHEMAS.items():
         schema = json.loads((config.REPO / "docs" / "schemas" / file).read_text(encoding="utf-8"))
@@ -122,8 +127,11 @@ def contract() -> list[str]:
     out |= {f"layout {line}" for line in LAYOUT}
     out |= {f"kind {kind}" for kind in config.KINDS}
     out |= {f"agent model {model}" for model in config.KNOWN_MODELS}
-    out |= {f"naming name {naming.NAME.pattern}", f"naming id {naming.PACK_ID.pattern}",
-            f"naming item {config.SKILL_NAME.pattern}"}
+    out |= {
+        f"naming name {naming.NAME.pattern}",
+        f"naming id {naming.PACK_ID.pattern}",
+        f"naming item {config.SKILL_NAME.pattern}",
+    }
     plugins = (Path(__file__).parent / "plugins.py").read_text(encoding="utf-8")
     out |= _validator_entries(plugins)
     return sorted(out)
@@ -154,8 +162,10 @@ def _frozen(version: str) -> list[str]:
 def check() -> list[str]:
     """Problems with the frozen contracts: [] while the live contract is PACK_API's, every frozen
     file is unchanged, and each MINOR bump keeps every entry of the version before it."""
-    fix = ("bump PACK_API (MINOR if nothing was removed, MAJOR otherwise), run "
-           "`python3 scripts/pack_api.py --write` and add the digest it prints to FROZEN")
+    fix = (
+        "bump PACK_API (MINOR if nothing was removed, MAJOR otherwise), run "
+        "`python3 scripts/pack_api.py --write` and add the digest it prints to FROZEN"
+    )
     files = {p.stem for p in frozen_path(PACK_API).parent.glob("*.json")}
     problems = []
     for version in sorted(set(FROZEN) | files, key=version_tuple):
@@ -177,8 +187,10 @@ def check() -> list[str]:
             problems.append(f"pack API {new} drops what {old} promised, so it needs a MAJOR bump: {gone}")
     live, frozen = set(contract()), set(_frozen(PACK_API))
     if live != frozen:
-        problems.append(f"the pack contract changed but PACK_API is still {PACK_API} "
-                        f"(added {sorted(live - frozen)}, removed {sorted(frozen - live)}): {fix}")
+        problems.append(
+            f"the pack contract changed but PACK_API is still {PACK_API} "
+            f"(added {sorted(live - frozen)}, removed {sorted(frozen - live)}): {fix}"
+        )
     return problems
 
 
@@ -187,8 +199,10 @@ def main(argv: list[str]) -> int:
     if argv == ["--write"]:
         path = frozen_path(PACK_API)
         if PACK_API in FROZEN or path.exists():  # rewriting a released version would hide the change
-            print(f"pack API {PACK_API} is already frozen; bump PACK_API first (MINOR if nothing was "
-                  "removed, MAJOR otherwise), then run --write again")
+            print(
+                f"pack API {PACK_API} is already frozen; bump PACK_API first (MINOR if nothing was "
+                "removed, MAJOR otherwise), then run --write again"
+            )
             return 1
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")

@@ -1,6 +1,7 @@
 """Connector config schema (#136): a connector skill declares its config keys and types in SKILL.md
 `metadata`, validate checks every pack table that names it, and `instructions` is a defined field
 the pack's tripwires check."""
+
 import shutil
 import sys
 import tempfile
@@ -37,19 +38,32 @@ class DeclarationTest(unittest.TestCase):
         return self.dir / "s"
 
     def test_metadata_reads_plain_and_quoted_values_and_stops_at_the_next_key(self):
-        s = self.skill('metadata:\n  brainrc-config: "a: string; b: list required"  # c\n'
-                       "  other: plain value # comment\nlicense: MIT\n  stray: x\n")
-        self.assertEqual(connectors.metadata(s / "SKILL.md"),
-                         {"brainrc-config": "a: string; b: list required", "other": "plain value"})
+        s = self.skill(
+            'metadata:\n  brainrc-config: "a: string; b: list required"  # c\n'
+            "  other: plain value # comment\nlicense: MIT\n  stray: x\n"
+        )
+        self.assertEqual(
+            connectors.metadata(s / "SKILL.md"),
+            {"brainrc-config": "a: string; b: list required", "other": "plain value"},
+        )
         self.assertEqual(connectors.declared(s), {"a": Field("string"), "b": Field("list", True)})
 
     def test_metadata_reads_wrapped_and_block_values_and_skips_nested_maps(self):
-        s = self.skill('metadata:\n  brainrc-config: "refs: list required;\n    host: string required"\n'
-                       "  folded: >-\n    one\n    two\n  kept: |\n    a\n    b\n"
-                       "  owner:\n    brainrc-config: nested\n  plain: wraps\n    on\n")
-        self.assertEqual(connectors.metadata(s / "SKILL.md"), {
-            "brainrc-config": "refs: list required; host: string required", "folded": "one two",
-            "kept": "a\nb", "owner": "brainrc-config: nested", "plain": "wraps on"})
+        s = self.skill(
+            'metadata:\n  brainrc-config: "refs: list required;\n    host: string required"\n'
+            "  folded: >-\n    one\n    two\n  kept: |\n    a\n    b\n"
+            "  owner:\n    brainrc-config: nested\n  plain: wraps\n    on\n"
+        )
+        self.assertEqual(
+            connectors.metadata(s / "SKILL.md"),
+            {
+                "brainrc-config": "refs: list required; host: string required",
+                "folded": "one two",
+                "kept": "a\nb",
+                "owner": "brainrc-config: nested",
+                "plain": "wraps on",
+            },
+        )
         self.assertEqual(connectors.declared(s), {"refs": Field("list", True), "host": Field("string", True)})
 
     def test_a_broken_declaration_declares_nothing(self):
@@ -69,21 +83,34 @@ class DeclarationTest(unittest.TestCase):
         self.assertIn("`connector` is set for every connector", problems[3])
 
     def test_tables_finds_namespaced_and_legacy_connector_tables(self):
-        meta = {"extensions": {"gatework": {"ticket": {"connector": "x"}, "domains": [{"connector": "no"}]},
-                               "ticket": {"connector": "y"}, "deliver_checks": ["z"]}}
-        self.assertEqual(connectors.tables(meta), [("extensions.gatework.ticket", {"connector": "x"}),
-                                                   ("extensions.ticket", {"connector": "y"})])
+        meta = {
+            "extensions": {
+                "gatework": {"ticket": {"connector": "x"}, "domains": [{"connector": "no"}]},
+                "ticket": {"connector": "y"},
+                "deliver_checks": ["z"],
+            }
+        }
+        self.assertEqual(
+            connectors.tables(meta),
+            [("extensions.gatework.ticket", {"connector": "x"}), ("extensions.ticket", {"connector": "y"})],
+        )
         self.assertEqual(connectors.tables({"extensions": "x"}), [])
 
 
 class KeyLineTest(unittest.TestCase):
-    TEXT = ('#:schema x\nname = "acme"\nmax_always_token = 4\n[extensions.gatework]\nticket.host = "h"\n'
-            "ticket.blocked_stat = 1\n[[extension.gatework.domains]]\nfiles = 1\n[extensions.gatework.other]\nkey = 2\n")
+    TEXT = (
+        '#:schema x\nname = "acme"\nmax_always_token = 4\n[extensions.gatework]\nticket.host = "h"\n'
+        "ticket.blocked_stat = 1\n[[extension.gatework.domains]]\nfiles = 1\n[extensions.gatework.other]\nkey = 2\n"
+    )
 
     def test_each_form_of_key(self):
-        for path, line in [(("max_always_token",), 3), (("extensions", "gatework", "ticket", "blocked_stat"), 6),
-                           (("extension",), 7), (("extensions", "gatework", "other", "key"), 10),
-                           (("missing",), 1)]:
+        for path, line in [
+            (("max_always_token",), 3),
+            (("extensions", "gatework", "ticket", "blocked_stat"), 6),
+            (("extension",), 7),
+            (("extensions", "gatework", "other", "key"), 10),
+            (("missing",), 1),
+        ]:
             with self.subTest(path=path):
                 self.assertEqual(config.key_line(self.TEXT, path), line)
 
@@ -113,8 +140,10 @@ class ValidateTest(TempRepoCase):
         self.edit('host = "acme.example.net"', "host = 3")
         code, out = self.validate()
         self.assertEqual(code, 1, out)
-        self.assertIn("ERROR acme:pack.toml: [extensions.gatework.ticket] `host` must be a string "
-                      "(brainrc-ticket-jira's config)", out)
+        self.assertIn(
+            "ERROR acme:pack.toml: [extensions.gatework.ticket] `host` must be a string (brainrc-ticket-jira's config)",
+            out,
+        )
 
     def test_a_missing_required_key_and_a_list_of_numbers_fail(self):
         self.edit('host = "acme.example.net"\n', "")
@@ -134,8 +163,11 @@ class ValidateTest(TempRepoCase):
         self.edit('review_status = "In Review"', 'review_status = "In Review"\nblocked_stat = "Blocked"')
         code, out = self.validate()
         self.assertEqual(code, 0, out)
-        self.assertRegex(out, r"WARN acme:pack\.toml:\d+: \[extensions\.gatework\.ticket\] unknown key "
-                              r"`blocked_stat` for brainrc-ticket-jira \(did you mean `blocked_status`\?\)")
+        self.assertRegex(
+            out,
+            r"WARN acme:pack\.toml:\d+: \[extensions\.gatework\.ticket\] unknown key "
+            r"`blocked_stat` for brainrc-ticket-jira \(did you mean `blocked_status`\?\)",
+        )
 
     def test_notes_warns_that_it_is_now_instructions(self):
         self.edit('review_status = "In Review"', 'review_status = "In Review"\nnotes = "Use the API"')
@@ -154,18 +186,26 @@ class ValidateTest(TempRepoCase):
 
     def test_tripwires_check_instructions(self):
         self.edit(EXAMPLE_INSTRUCTIONS, 'instructions = """\nLink the PR.\nPage on-call with pagerbot.\n"""')
-        write(self.pack / "tripwires.toml", '[[tripwire]]\nid = "old-pager"\npattern = "(?i)pagerbot"\n'
-                                            'message = "pagerbot was replaced"\n')
+        write(
+            self.pack / "tripwires.toml",
+            '[[tripwire]]\nid = "old-pager"\npattern = "(?i)pagerbot"\nmessage = "pagerbot was replaced"\n',
+        )
         code, out = self.validate()
         self.assertEqual(code, 1, out)
-        self.assertRegex(out, r"ERROR acme:pack\.toml:\d+: \[extensions\.gatework\.ticket\] instructions: "
-                              r"tripwire old-pager: pagerbot was replaced")
+        self.assertRegex(
+            out,
+            r"ERROR acme:pack\.toml:\d+: \[extensions\.gatework\.ticket\] instructions: "
+            r"tripwire old-pager: pagerbot was replaced",
+        )
 
     def test_the_instructions_tripwire_follows_paths_and_exclude(self):
         self.edit(EXAMPLE_INSTRUCTIONS, 'instructions = "Page on-call with pagerbot."')
         base = '[[tripwire]]\nid = "old-pager"\npattern = "(?i)pagerbot"\nmessage = "gone"\n'
-        for extra, count in (('paths = ["*.toml"]\n', 1), ('paths = ["skills/*"]\n', 0),
-                             ('exclude = ["pack.toml"]\n', 0)):
+        for extra, count in (
+            ('paths = ["*.toml"]\n', 1),
+            ('paths = ["skills/*"]\n', 0),
+            ('exclude = ["pack.toml"]\n', 0),
+        ):
             with self.subTest(extra=extra):
                 write(self.pack / "tripwires.toml", base + extra)
                 _, out = self.validate()
@@ -178,9 +218,11 @@ class ValidateTest(TempRepoCase):
         self.assertEqual(code, 0, out)
 
     def test_the_packs_own_connector_and_its_declaration(self):
-        write(self.pack / "skills/acme-ticket-desk/SKILL.md",
-              "---\nname: acme-ticket-desk\ndescription: Ticket connector for the desk. Use for DESK refs.\n"
-              'metadata:\n  brainrc-config: "refs: list required; queue: integer; tier: colour"\n---\nBody.\n')
+        write(
+            self.pack / "skills/acme-ticket-desk/SKILL.md",
+            "---\nname: acme-ticket-desk\ndescription: Ticket connector for the desk. Use for DESK refs.\n"
+            'metadata:\n  brainrc-config: "refs: list required; queue: integer; tier: colour"\n---\nBody.\n',
+        )
         self.edit('connector = "brainrc-ticket-jira"', 'connector = "acme-ticket-desk"')
         self.edit('host = "acme.example.net"', 'queue = "7"')
         code, out = self.validate()

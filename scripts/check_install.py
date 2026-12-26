@@ -6,6 +6,7 @@ Run it from a directory outside the checkout, with the install's bin dir on PATH
 Prints one PASS/FAIL line per check; exits 1 on any FAIL, 2 if brainrc isn't the installed copy.
 The `brainrc` on PATH must live in this interpreter's scripts dir.
 """
+
 import importlib.metadata as md
 import importlib.util
 import os
@@ -39,6 +40,7 @@ def lines(text: str) -> list[str]:
 
 def checks(work: str, env: dict[str, str], scripts: dict[str, str]) -> None:
     import brainrc
+
     py = sys.executable
 
     def sh(name: str, *args: str) -> subprocess.CompletedProcess:
@@ -54,43 +56,58 @@ def checks(work: str, env: dict[str, str], scripts: dict[str, str]) -> None:
         version = ""
 
     r = sh("brainrc", "--version")
-    report("AC1 brainrc --version", r.returncode == 0 and r.stdout.strip() == f"brainrc {version}",
-           f"exit {r.returncode}, stdout {r.stdout!r}, expected 'brainrc {version}'")
+    report(
+        "AC1 brainrc --version",
+        r.returncode == 0 and r.stdout.strip() == f"brainrc {version}",
+        f"exit {r.returncode}, stdout {r.stdout!r}, expected 'brainrc {version}'",
+    )
 
     core = Path(brainrc.__file__).parent / "_core"
     needed = ["rules", "harnesses.toml", "packs.toml", "VERSION", "CHANGELOG.md"]  # Gatework is fetched, not bundled
     absent = [n for n in needed if not (core / n).exists()]
     from brainrc import config
+
     r = sh("brainrc", "validate")
-    report("AC8 brainrc validate outside a checkout, bundled _core",
-           r.returncode == 0 and core.is_dir() and not absent and config.installed(),
-           f"exit {r.returncode}; _core dir {core.is_dir()}, missing {absent}, installed() {config.installed()}\n"
-           f"{r.stdout[-500:]}{r.stderr[-500:]}")
+    report(
+        "AC8 brainrc validate outside a checkout, bundled _core",
+        r.returncode == 0 and core.is_dir() and not absent and config.installed(),
+        f"exit {r.returncode}; _core dir {core.is_dir()}, missing {absent}, installed() {config.installed()}\n"
+        f"{r.stdout[-500:]}{r.stderr[-500:]}",
+    )
 
     # What the pre-commit hook runs (.pre-commit-hooks.yaml): a pack's own tests import
     # brainrc.testing from the installed package.
     pack = Path(work) / "pack-homelab"
     shutil.copytree(REPO / "examples" / "pack-homelab", pack)
     r = run([scripts["brainrc"], "validate", "--pack", "."], env, str(pack))
-    report("AC9 brainrc validate --pack runs a pack's tests from the installed package",
-           r.returncode == 0, f"exit {r.returncode}\n{r.stdout[-800:]}{r.stderr[-500:]}")
+    report(
+        "AC9 brainrc validate --pack runs a pack's tests from the installed package",
+        r.returncode == 0,
+        f"exit {r.returncode}\n{r.stdout[-800:]}{r.stderr[-500:]}",
+    )
 
     # `new pack` writes its files from the templates the wheel carries (brainrc/_templates).
     r = sh("brainrc", "new", "pack", "smoke", "--yes")
     made = Path(work) / "smoke"
-    report("AC10 brainrc new pack writes a pack from the installed templates, and it validates",
-           r.returncode == 0 and (made / ".github/workflows/validate.yml").is_file(),
-           f"exit {r.returncode}\n{r.stdout[-800:]}{r.stderr[-500:]}")
+    report(
+        "AC10 brainrc new pack writes a pack from the installed templates, and it validates",
+        r.returncode == 0 and (made / ".github/workflows/validate.yml").is_file(),
+        f"exit {r.returncode}\n{r.stdout[-800:]}{r.stderr[-500:]}",
+    )
 
     new = sh("brainrc", "status")
-    report("AC3 brainrc status",
-           new.returncode == 0 and bool(new.stdout.strip()) and not new.stderr.strip(),
-           f"exit {new.returncode}; stdout empty: {not new.stdout.strip()}; stderr {new.stderr!r}")
+    report(
+        "AC3 brainrc status",
+        new.returncode == 0 and bool(new.stdout.strip()) and not new.stderr.strip(),
+        f"exit {new.returncode}; stdout empty: {not new.stdout.strip()}; stderr {new.stderr!r}",
+    )
 
     a = run([py, "-m", "brainrc", "status"], env, work)
-    report("AC6 python -m brainrc status matches the script",
-           (a.returncode, a.stdout) == (new.returncode, new.stdout) and not a.stderr.strip(),
-           f"exit {a.returncode} vs {new.returncode}; stderr {a.stderr!r}")
+    report(
+        "AC6 python -m brainrc status matches the script",
+        (a.returncode, a.stdout) == (new.returncode, new.stdout) and not a.stderr.strip(),
+        f"exit {a.returncode} vs {new.returncode}; stderr {a.stderr!r}",
+    )
 
     gone = importlib.util.find_spec("aicfg") is None
     report("AC1 no aicfg package installed", gone)
@@ -103,8 +120,10 @@ def main() -> int:
         print("REFUSE brainrc is not importable; use the python of the environment it was installed into")
         return 2
     if Path(brainrc.__file__).resolve().is_relative_to(REPO):
-        print(f"REFUSE brainrc resolves inside the checkout ({brainrc.__file__}); "
-              "test the installed copy: cd outside the repo and use the install's python")
+        print(
+            f"REFUSE brainrc resolves inside the checkout ({brainrc.__file__}); "
+            "test the installed copy: cd outside the repo and use the install's python"
+        )
         return 2
 
     bindir = Path(sysconfig.get_path("scripts")).resolve()

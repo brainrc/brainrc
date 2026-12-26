@@ -1,4 +1,5 @@
 """Pack naming rules (docs/packs.md#naming), checked by validate and before apply links a pack."""
+
 from __future__ import annotations
 
 import re
@@ -11,17 +12,46 @@ NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # rule 5; use fullmatch (`$` wou
 PACK_ID = re.compile(r"([a-z0-9]+(?:-[a-z0-9]+)*)/([a-z0-9]+(?:-[a-z0-9]+)*)")
 OFFICIAL = "brainrc"
 # The official pack IDs, as listed in docs/packs.md § Naming.
-OFFICIAL_PACK_IDS = frozenset({
-    "brainrc/starter", "brainrc/review", "brainrc/go", "brainrc/terraform-aws",
-    "brainrc/kubernetes", "brainrc/security-baseline", "brainrc/gatework",
-    "brainrc/python", "brainrc/node-ts", "brainrc/rust", "brainrc/pack-builder",
-})
+OFFICIAL_PACK_IDS = frozenset(
+    {
+        "brainrc/starter",
+        "brainrc/review",
+        "brainrc/go",
+        "brainrc/terraform-aws",
+        "brainrc/kubernetes",
+        "brainrc/security-baseline",
+        "brainrc/gatework",
+        "brainrc/python",
+        "brainrc/node-ts",
+        "brainrc/rust",
+        "brainrc/pack-builder",
+    }
+)
 # Rule 3: names only a verified vendor's own packs may use.
-VENDOR_NAMES = frozenset({
-    "amazon", "anthropic", "atlassian", "aws", "azure", "chatgpt", "claude", "copilot", "cursor",
-    "docker", "gemini", "github", "gitlab", "google", "hashicorp", "jetbrains", "microsoft",
-    "openai", "slack", "windsurf",
-})
+VENDOR_NAMES = frozenset(
+    {
+        "amazon",
+        "anthropic",
+        "atlassian",
+        "aws",
+        "azure",
+        "chatgpt",
+        "claude",
+        "copilot",
+        "cursor",
+        "docker",
+        "gemini",
+        "github",
+        "gitlab",
+        "google",
+        "hashicorp",
+        "jetbrains",
+        "microsoft",
+        "openai",
+        "slack",
+        "windsurf",
+    }
+)
 # Owner handle -> the vendor names its packs may use. Filled by the verified vendor program (#333).
 VERIFIED_VENDORS: dict[str, frozenset[str]] = {}
 PREFIX_MIN, PREFIX_MAX = 2, 24  # rule 6, not counting the trailing hyphen
@@ -56,12 +86,15 @@ def name_errors(name: str, prefix: str, pack_id: object = None, where: str = "pa
     if not NAME.fullmatch(name):
         errors.append(f"{where}: `name` `{name}` must be ASCII lowercase letters, digits and hyphens")
     if not prefix.endswith("-") or not NAME.fullmatch(stem):
-        errors.append(f"{where}: `prefix` `{prefix}` must be ASCII lowercase letters, digits and hyphens, ending with '-'")
+        errors.append(
+            f"{where}: `prefix` `{prefix}` must be ASCII lowercase letters, digits and hyphens, ending with '-'"
+        )
     elif not PREFIX_MIN <= len(stem) <= PREFIX_MAX:
-        errors.append(f"{where}: `prefix` `{prefix}` must be {PREFIX_MIN} to {PREFIX_MAX} characters "
-                      "before its '-'")
+        errors.append(f"{where}: `prefix` `{prefix}` must be {PREFIX_MIN} to {PREFIX_MAX} characters before its '-'")
     if pack_id is not None and not (isinstance(pack_id, str) and PACK_ID.fullmatch(pack_id)):
-        errors.append(f"{where}: `id` `{pack_id}` must be `<owner>/<pack>` in ASCII lowercase letters, digits and hyphens")
+        errors.append(
+            f"{where}: `id` `{pack_id}` must be `<owner>/<pack>` in ASCII lowercase letters, digits and hyphens"
+        )
         pack_id = None
     owner = pack_id.split("/")[0] if pack_id else ""
     if owner and not prefix.startswith(f"{owner}-"):
@@ -74,46 +107,93 @@ def name_errors(name: str, prefix: str, pack_id: object = None, where: str = "pa
         if _reserved(value):
             errors.append(f"{where}: `{key}` `{value}`: `brainrc-` and `brainrc/` are reserved for official packs")
         for vendor in sorted(set(re.split(r"[-/]", value)) & vendors):
-            errors.append(f"{where}: `{key}` `{value}` uses the vendor name `{vendor}`; only that vendor's "
-                          "verified packs may")
+            errors.append(
+                f"{where}: `{key}` `{value}` uses the vendor name `{vendor}`; only that vendor's verified packs may"
+            )
     # Rule 4: the whole name and its first word, so `brainrx-tools` is caught as well as `brainrx`.
     looks = {name, stem, name.split("-")[0], stem.split("-")[0], owner} - {""}
-    errors += [f"{where}: `{n}` is one or two edits from the official name `{OFFICIAL}`"
-               for n in sorted(looks) if 1 <= edits(n, OFFICIAL) <= 2]
-    errors += [f"{where}: `id` `{pack_id}` is one or two edits from the official pack `{o}`"
-               for o in sorted(OFFICIAL_PACK_IDS) if pack_id and 1 <= edits(pack_id, o) <= 2]
+    errors += [
+        f"{where}: `{n}` is one or two edits from the official name `{OFFICIAL}`"
+        for n in sorted(looks)
+        if 1 <= edits(n, OFFICIAL) <= 2
+    ]
+    errors += [
+        f"{where}: `id` `{pack_id}` is one or two edits from the official pack `{o}`"
+        for o in sorted(OFFICIAL_PACK_IDS)
+        if pack_id and 1 <= edits(pack_id, o) <= 2
+    ]
     return errors
 
 
 def _item_names(src: Source) -> list[str]:
     """Rule 5 for agents, commands and MCP servers (skills already have their own name check)."""
-    errors = [f"{src.rel(p)}: name must be ASCII lowercase letters, digits and hyphens"
-              for kind in KINDS if kind != "skills" for p in items(src, kind) if not NAME.fullmatch(item_name(p))]
+    errors = [
+        f"{src.rel(p)}: name must be ASCII lowercase letters, digits and hyphens"
+        for kind in KINDS
+        if kind != "skills"
+        for p in items(src, kind)
+        if not NAME.fullmatch(item_name(p))
+    ]
     try:
         servers = _registry(src)
     except ConfigError:
         return errors  # check_servers reports it
-    errors += [f"{src.rel(src.root / REGISTRY)}: server `{n}`: name must be ASCII lowercase letters, digits "
-               "and hyphens" for n in servers if not NAME.fullmatch(n)]
+    errors += [
+        f"{src.rel(src.root / REGISTRY)}: server `{n}`: name must be ASCII lowercase letters, digits and hyphens"
+        for n in servers
+        if not NAME.fullmatch(n)
+    ]
     return errors
 
 
 # Core agents moved under `brainrc-` (gh:295); the old names stay as aliases for one minor release.
-AGENT_ALIASES = {n: f"brainrc-{n}" for n in (
-    "analyst", "architect", "code-reviewer", "doc-writer", "implementer", "infra-reviewer",
-    "researcher", "security-reviewer", "test-writer", "verifier")}
+AGENT_ALIASES = {
+    n: f"brainrc-{n}"
+    for n in (
+        "analyst",
+        "architect",
+        "code-reviewer",
+        "doc-writer",
+        "implementer",
+        "infra-reviewer",
+        "researcher",
+        "security-reviewer",
+        "test-writer",
+        "verifier",
+    )
+}
 AGENT_ALIAS_REMOVED_IN = "0.8.0"  # was 0.7.0; kept one more minor release with the spec-agent alias (#172)
 
 
 # Gatework's skills core shipped without a prefix moved under `brainrc-` (#172); the old names stay
 # as deprecated aliases until the agent aliases go.
-SKILL_ALIASES = {"spec-agent": "brainrc-gatework",
-                 **{f"spec-{n}": f"brainrc-gatework-{n}" for n in ("approve", "resume", "status")},
-                 **{n: f"brainrc-{n}" for n in (
-                     "ci-pipelines", "commit-message", "containers", "db-migrations", "doc-types", "gitops",
-                     "go-service", "kubernetes", "observability", "pr-description", "project-commands",
-                     "runbook", "scripting", "security-checklist", "ticket-github", "ticket-jira",
-                     "ticket-local", "unslop")}}
+SKILL_ALIASES = {
+    "spec-agent": "brainrc-gatework",
+    **{f"spec-{n}": f"brainrc-gatework-{n}" for n in ("approve", "resume", "status")},
+    **{
+        n: f"brainrc-{n}"
+        for n in (
+            "ci-pipelines",
+            "commit-message",
+            "containers",
+            "db-migrations",
+            "doc-types",
+            "gitops",
+            "go-service",
+            "kubernetes",
+            "observability",
+            "pr-description",
+            "project-commands",
+            "runbook",
+            "scripting",
+            "security-checklist",
+            "ticket-github",
+            "ticket-jira",
+            "ticket-local",
+            "unslop",
+        )
+    },
+}
 ALIAS_REMOVED_IN = AGENT_ALIAS_REMOVED_IN
 
 

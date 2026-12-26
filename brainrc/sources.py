@@ -1,4 +1,5 @@
 """Sources (core and packs), their items, and the rule and extension renders."""
+
 from __future__ import annotations
 
 import fnmatch
@@ -29,11 +30,11 @@ from .config import (
 
 @dataclass
 class Source:
-    name: str             # "core" or the pack name
+    name: str  # "core" or the pack name
     root: Path
-    prefix: str = ""      # required name prefix for a pack's skills, agents, commands
+    prefix: str = ""  # required name prefix for a pack's skills, agents, commands
     meta: dict = field(default_factory=dict)  # pack.toml
-    key: str = ""         # the pack's table in packs.toml ("" for core and validate --pack)
+    key: str = ""  # the pack's table in packs.toml ("" for core and validate --pack)
 
     @property
     def is_core(self) -> bool:
@@ -92,8 +93,10 @@ def check_changelog(core: tuple[int, ...]) -> list[str]:
     if not m:
         errors.append(f"CHANGELOG.md: no `## X.Y.Z` heading (expected `## {version}`)")
     elif m.group(1) != version:
-        errors.append(f"CHANGELOG.md: newest version {m.group(1)} doesn't match VERSION {version}. "
-                      "`brainrc.py release` updates both.")
+        errors.append(
+            f"CHANGELOG.md: newest version {m.group(1)} doesn't match VERSION {version}. "
+            "`brainrc.py release` updates both."
+        )
     return errors
 
 
@@ -130,19 +133,24 @@ def pack_compat(src: Source, core: tuple[int, ...]) -> tuple[list[str], list[str
     api_text, core_text = src.meta.get("requires_api"), src.meta.get("requires_core")
     pin = _api_pin()
     if api_text is not None:  # requires_core is left for older cores, which don't read requires_api
-        return _pin_errors(where, "requires_api", api_text, packapi.version_tuple(packapi.PACK_API),
-                           f"pack API {packapi.PACK_API}"), []
+        return _pin_errors(
+            where, "requires_api", api_text, packapi.version_tuple(packapi.PACK_API), f"pack API {packapi.PACK_API}"
+        ), []
     if core_text is None:
-        return [], [f"{where}: no `requires_api`; add {pin} so incompatible core changes are caught "
-                    "(docs/packs.md#compatibility)"]
+        return [], [
+            f"{where}: no `requires_api`; add {pin} so incompatible core changes are caught "
+            "(docs/packs.md#compatibility)"
+        ]
     return _pin_errors(where, "requires_core", core_text, core, f"core {'.'.join(map(str, core))}"), []
 
 
 def compat_deprecations(src: Source) -> list[str]:
     """`validate --pack` warnings for what the pack's own author should move off: its users can't."""
     if "requires_core" in src.meta and "requires_api" not in src.meta:
-        return [f"{src.name}:pack.toml: `requires_core` is deprecated; add {_api_pin()}, which core "
-                "content releases never break (docs/packs.md#compatibility)"]
+        return [
+            f"{src.name}:pack.toml: `requires_core` is deprecated; add {_api_pin()}, which core "
+            "content releases never break (docs/packs.md#compatibility)"
+        ]
     return []
 
 
@@ -193,10 +201,16 @@ def subdir(cfg: dict, where: str = "packs.toml", key: str = "") -> str:
         raise ConfigError(f"{label}: `subdir` goes with `git`; a `path` pack names its folder in `path`")
     text = cfg["subdir"]
     parts = text.rstrip("/").split("/") if isinstance(text, str) else []
-    if not parts or text.startswith(("/", "-")) or "\\" in text or ":" in text \
-            or any(p in ("", ".", "..") for p in parts):
-        raise ConfigError(f"{label}: `subdir` must be a folder inside the repo, like `python` or "
-                          f"`packs/python` (got `{text}`)")
+    if (
+        not parts
+        or text.startswith(("/", "-"))
+        or "\\" in text
+        or ":" in text
+        or any(p in ("", ".", "..") for p in parts)
+    ):
+        raise ConfigError(
+            f"{label}: `subdir` must be a folder inside the repo, like `python` or `packs/python` (got `{text}`)"
+        )
     return "/".join(parts)
 
 
@@ -267,12 +281,15 @@ def default_sources(skip: str = "") -> tuple[list[Source], list[str]]:
             if src.name != skip:
                 found.append(src)
         elif "path" in cfg:
-            warnings.append(f"default pack `{key}`: no directory at {tilde(root)} (its `path`), so this "
-                            "pack is checked without it")
+            warnings.append(
+                f"default pack `{key}`: no directory at {tilde(root)} (its `path`), so this pack is checked without it"
+            )
         else:
-            warnings.append(f"default pack `{key}` isn't fetched yet, so this pack is checked without it; "
-                            f"run `{config.command('apply')}` first, or set `path` for [{key}] in "
-                            "packs.local.toml to a clone")
+            warnings.append(
+                f"default pack `{key}` isn't fetched yet, so this pack is checked without it; "
+                f"run `{config.command('apply')}` first, or set `path` for [{key}] in "
+                "packs.local.toml to a clone"
+            )
     return found, warnings
 
 
@@ -335,8 +352,10 @@ def item_name(path: Path) -> str:
 def duplicate_packs(srcs: list[Source]) -> list[str]:
     """A name two sources share (a pack named `core` included): they'd share a hooks dir, a
     rules label, and owned hook entries, and overwrite each other on every apply."""
+
     def label(src: Source) -> str:  # a pack has no key under validate --pack: name its dir
         return f"[{src.key}]" if src.key else "core" if src.root == config.REPO else tilde(src.root)
+
     errors, seen = [], {}
     for src in srcs:
         if src.name in seen:
@@ -368,8 +387,10 @@ def collisions(srcs: list[Source], exclude: list[str] | None = None) -> list[str
                 if first == name:
                     errors.append(f"{kind[:-1]} `{name}` is defined in both {where} and {src.name}")
                 else:
-                    errors.append(f"{kind[:-1]} `{first}` ({where}) and `{name}` ({src.name}) differ only in case, "
-                                  "so they overwrite each other on macOS and Windows")
+                    errors.append(
+                        f"{kind[:-1]} `{first}` ({where}) and `{name}` ({src.name}) differ only in case, "
+                        "so they overwrite each other on macOS and Windows"
+                    )
     return errors
 
 
@@ -381,7 +402,7 @@ def rule_text(path: Path) -> str:
     Cursor's plugin, which skip rules without them); harnesses brainrc writes to get the body."""
     text = path.read_text().strip()
     if text.startswith("---\n") and (end := text.find("\n---", 4)) != -1:
-        text = text[end + 4:].strip()
+        text = text[end + 4 :].strip()
     return text
 
 
@@ -457,8 +478,13 @@ def parse_frontmatter(lines: list[str]) -> tuple[dict[str, str], int]:
             meta[key] = _quoted(value)
         else:
             value = value.split(" #", 1)[0].strip()
-            while value and i < len(lines) and lines[i][:1] in (" ", "\t") and lines[i].strip() \
-                    and not lines[i].lstrip().startswith("#"):
+            while (
+                value
+                and i < len(lines)
+                and lines[i][:1] in (" ", "\t")
+                and lines[i].strip()
+                and not lines[i].lstrip().startswith("#")
+            ):
                 value = f"{value} {lines[i].split(' #', 1)[0].strip()}".strip()
                 i += 1
             meta[key] = value
@@ -520,7 +546,7 @@ def _quoted(value: str) -> str:
     while i < len(value):
         c = value[i]
         if quote == "'" and c == "'":
-            if value[i + 1:i + 2] == "'":
+            if value[i + 1 : i + 2] == "'":
                 out.append("'")
                 i += 2
                 continue
@@ -541,6 +567,9 @@ def _markdown_under(root: Path) -> list[Path]:
     for dirpath, dirs, files in os.walk(root):  # does not follow symlinked dirs (skills/*/roles)
         if config.installed():  # a wheel holds copies where a checkout has links (a skill's roles/)
             dirs[:] = [d for d in dirs if d != "roles"]
-        found += [Path(dirpath) / f for f in files  # a dangling link is validate's own finding
-                  if f.endswith(".md") and (Path(dirpath) / f).is_file()]
+        found += [
+            Path(dirpath) / f
+            for f in files  # a dangling link is validate's own finding
+            if f.endswith(".md") and (Path(dirpath) / f).is_file()
+        ]
     return sorted(found)

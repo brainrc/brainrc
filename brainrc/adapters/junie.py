@@ -3,6 +3,7 @@
 "hooks" in ~/.junie/config.json. Its MCP config reads no variable references, so a server's
 `env_from` variables come from the environment Junie runs in.
 """
+
 from __future__ import annotations
 
 from .base import Adapter, server_entry

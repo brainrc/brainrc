@@ -4,6 +4,7 @@
 or a `Skipped`. Fields follow Gatework's skills/brainrc-gatework/references/state.md (brainrc/gatework). Missing is unknown (None),
 never 0. Invalid timestamps add a warning and the affected values are None: nothing is clamped.
 """
+
 from __future__ import annotations
 
 import json
@@ -152,8 +153,10 @@ def _cells(line: str) -> list:
 
 
 def _verify_criteria(text: str) -> str | None:
-    """"passed/total" from the Acceptance criteria table's Result column (found by header)."""
-    section = text.split("## Acceptance criteria", 1)[1].split("\n## ", 1)[0] if "## Acceptance criteria" in text else ""
+    """ "passed/total" from the Acceptance criteria table's Result column (found by header)."""
+    section = (
+        text.split("## Acceptance criteria", 1)[1].split("\n## ", 1)[0] if "## Acceptance criteria" in text else ""
+    )
     result, rows = None, []
     for line in section.splitlines():
         cells = _cells(line)
@@ -233,7 +236,9 @@ def load_run(run_dir: Path, label: str | None = None) -> RunRecord | Skipped:
         rec.blocked_reason = reason if isinstance(reason, str) and reason else "unknown"
 
     log = _read(run_dir / "log.md")
-    rec.blocked_stops = ([rec.blocked_reason] if rec.blocked_reason else []) + (_past_blocks(log, blocked) if log else [])
+    rec.blocked_stops = ([rec.blocked_reason] if rec.blocked_reason else []) + (
+        _past_blocks(log, blocked) if log else []
+    )
     rec.criteria_passed = _criteria_passed(run_dir)
 
     metrics = _dict(state.get("metrics")) or {}

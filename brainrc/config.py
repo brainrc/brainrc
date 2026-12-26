@@ -1,4 +1,5 @@
 """Configuration: repo and render paths, TOML layering, harnesses, shared constants."""
+
 from __future__ import annotations
 
 import contextlib
@@ -59,9 +60,24 @@ BACKUPS_KEPT = 5
 
 
 KNOWN_TOOLS = {
-    "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "Bash",
-    "WebFetch", "WebSearch", "NotebookEdit", "TodoWrite",
-    "AskUserQuestion", "Skill", "Agent", "Task", "TaskCreate", "TaskUpdate", "TaskList",
+    "Read",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "Grep",
+    "Glob",
+    "Bash",
+    "WebFetch",
+    "WebSearch",
+    "NotebookEdit",
+    "TodoWrite",
+    "AskUserQuestion",
+    "Skill",
+    "Agent",
+    "Task",
+    "TaskCreate",
+    "TaskUpdate",
+    "TaskList",
 }
 
 
@@ -83,8 +99,7 @@ CORE_VERSION = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)$")
 CONSTRAINT_CLAUSE = re.compile(r"^(>=|<=|==|!=|>|<|\^)? *([0-9]+(?:\.[0-9]+){0,2})$")
 
 
-CONSTRAINT_SYNTAX = ('comma-separated clauses of >=, >, <=, <, ==, != or ^ and a version, '
-                     'e.g. ">=0.1, <0.2" or "^1"')
+CONSTRAINT_SYNTAX = 'comma-separated clauses of >=, >, <=, <, ==, != or ^ and a version, e.g. ">=0.1, <0.2" or "^1"'
 
 
 CHANGELOG_VERSION = re.compile(r"^## ([0-9]+\.[0-9]+\.[0-9]+)\b", re.M)
@@ -93,24 +108,52 @@ CHANGELOG_VERSION = re.compile(r"^## ([0-9]+\.[0-9]+\.[0-9]+)\b", re.M)
 CHANGELOG_UNRELEASED = re.compile(r"^## +unreleased\b", re.M | re.I)
 
 
-COMPARE = {">=": operator.ge, ">": operator.gt, "<=": operator.le, "<": operator.lt,
-           "==": operator.eq, "!=": operator.ne}
+COMPARE = {
+    ">=": operator.ge,
+    ">": operator.gt,
+    "<=": operator.le,
+    "<": operator.lt,
+    "==": operator.eq,
+    "!=": operator.ne,
+}
 
 
 class ConfigError(Exception):
     pass
 
 
-PATH_KEYS = ("home", "skills", "agents", "agents_format", "commands", "plugin", "instructions",
-             "hooks_dir", "settings", "mcp")
+PATH_KEYS = (
+    "home",
+    "skills",
+    "agents",
+    "agents_format",
+    "commands",
+    "plugin",
+    "instructions",
+    "hooks_dir",
+    "settings",
+    "mcp",
+)
 
 
 # Known keys of each table in <name>.toml / <name>.local.toml, and the type each must have.
 LAYERED_KEYS = {
-    "harnesses": {"enabled": bool, **dict.fromkeys(PATH_KEYS, str), "settings_format": str,
-                  "project_skills": str, "project_instructions": str},  # repo paths, never expanded
-    "packs": {"enabled": bool, "path": str, "git": str, "ref": str, "subdir": str, "run_validator": bool,
-              "description": str},
+    "harnesses": {
+        "enabled": bool,
+        **dict.fromkeys(PATH_KEYS, str),
+        "settings_format": str,
+        "project_skills": str,
+        "project_instructions": str,
+    },  # repo paths, never expanded
+    "packs": {
+        "enabled": bool,
+        "path": str,
+        "git": str,
+        "ref": str,
+        "subdir": str,
+        "run_validator": bool,
+        "description": str,
+    },
 }
 
 
@@ -126,8 +169,9 @@ TABLE_HEADER = re.compile(r"^\s*\[\s*([^\]\s]+)\s*\]")
 def table_span(lines: list[str], name: str) -> tuple[int, int] | None:
     """(header index, end) of table [name] in a TOML file's lines (keepends), or None. The end is
     the next table header or the end of the file; quoted names match unquoted."""
-    start = next((i for i, raw in enumerate(lines)
-                  if (m := TABLE_HEADER.match(raw)) and m[1].strip("\"'") == name), None)
+    start = next(
+        (i for i, raw in enumerate(lines) if (m := TABLE_HEADER.match(raw)) and m[1].strip("\"'") == name), None
+    )
     if start is None:
         return None
     return start, next((i for i in range(start + 1, len(lines)) if TABLE_HEADER.match(lines[i])), len(lines))
@@ -160,7 +204,7 @@ def line_of(text: str, table: str, key: str | None = None) -> int:
     current, header, inline = None, None, None
     for n, line in enumerate(text.splitlines(), 1):
         if m := TABLE_HEADER.match(line):
-            current = m[1].strip('"\'')
+            current = m[1].strip("\"'")
             header = header or (n if current == table else None)
         elif current == table and key and re.match(rf"\s*[\"']?{re.escape(key)}[\"']?\s*=", line):
             return n
@@ -177,10 +221,10 @@ def key_line(text: str, path: tuple[str, ...]) -> int:
     for n, line in enumerate(text.splitlines(), 1):
         if m := re.match(r"^\s*\[\[?\s*([^\]]+?)\s*\]\]?", line):
             current = tuple(part.strip().strip("\"'") for part in m[1].split("."))
-            if current[:len(path)] == path:
+            if current[: len(path)] == path:
                 return n
-        elif current == path[:len(current)]:
-            rest = ".".join(path[len(current):])
+        elif current == path[: len(current)]:
+            rest = ".".join(path[len(current) :])
             if rest and re.match(rf"\s*{re.escape(rest)}\s*[=.]", line):
                 return n
     return 1
@@ -215,8 +259,10 @@ def _check_toml(name: str, path: Path, data: dict, known_tables: set[str] | None
         for key, value in values.items():
             kind = LAYERED_KEYS[name].get(key)
             if key.startswith("project_") and path.name.endswith(".local.toml"):
-                warnings.append(f"{tilde(path)}:{line_of(text, table, key)}: `{key}` is read from core's "
-                                f"{name}.toml only, so a project's files don't depend on a machine")
+                warnings.append(
+                    f"{tilde(path)}:{line_of(text, table, key)}: `{key}` is read from core's "
+                    f"{name}.toml only, so a project's files don't depend on a machine"
+                )
             elif kind is None:
                 warnings.append(f"{tilde(path)}:{line_of(text, table, key)}: unknown key `{key}` in [{table}]")
             elif not isinstance(value, kind):
@@ -250,6 +296,7 @@ def _adapter_tables(warnings: list[str] | None) -> dict[str, dict]:
     """The harness tables adapters from installed packages bring (#306), for tools core's
     harnesses.toml doesn't list; that file and harnesses.local.toml are merged over them."""
     from . import adapters  # adapters import this module
+
     shipped = _read_toml(REPO / "harnesses.toml")
     tables = {}
     for name, adapter in adapters.plugins().items():
@@ -262,8 +309,9 @@ def _adapter_tables(warnings: list[str] | None) -> dict[str, dict]:
                 if warnings is not None:
                     warnings.append(f"adapter `{name}`: unknown key `{key}` in its paths")
             elif not isinstance(value, kind):
-                raise ConfigError(f"adapter `{name}`: `{key}` in its paths must be "
-                                  f"{'true or false' if kind is bool else 'a string'}")
+                raise ConfigError(
+                    f"adapter `{name}`: `{key}` in its paths must be {'true or false' if kind is bool else 'a string'}"
+                )
         tables[name] = table
     return tables
 
@@ -276,14 +324,18 @@ def check_config() -> list[str]:
         _layered(name, warnings)
     install_profile(warnings)
     from .copies import configured
+
     configured()  # brainrc.local.toml's link_mode (#177)
     return warnings
 
 
 PROFILE_FILE = "brainrc.local.toml"
 # What each profile installs besides the rules (#173). full is everything, and the default.
-PROFILES = {"minimal": frozenset(), "recommended": frozenset({"items", "hooks"}),
-            "full": frozenset({"items", "hooks", "mcp"})}
+PROFILES = {
+    "minimal": frozenset(),
+    "recommended": frozenset({"items", "hooks"}),
+    "full": frozenset({"items", "hooks", "mcp"}),
+}
 
 
 def install_profile(warnings: list[str] | None = None) -> tuple[str, list[str]]:
@@ -293,14 +345,18 @@ def install_profile(warnings: list[str] | None = None) -> tuple[str, list[str]]:
     text = path.read_text() if data else ""
     profile, exclude = data.get("profile", "full"), data.get("exclude", [])
     if profile not in PROFILES:
-        raise ConfigError(f"{tilde(path)}:{line_of(text, 'profile')}: `profile` must be one of "
-                          f"{', '.join(PROFILES)}")
+        raise ConfigError(f"{tilde(path)}:{line_of(text, 'profile')}: `profile` must be one of {', '.join(PROFILES)}")
     if not isinstance(exclude, list) or not all(isinstance(e, str) and e for e in exclude):
-        raise ConfigError(f"{tilde(path)}:{line_of(text, 'exclude')}: `exclude` must be a list of "
-                          "paths or patterns, e.g. [\"skills/brainrc-aws\"]")
+        raise ConfigError(
+            f"{tilde(path)}:{line_of(text, 'exclude')}: `exclude` must be a list of "
+            'paths or patterns, e.g. ["skills/brainrc-aws"]'
+        )
     if warnings is not None:
-        warnings += [f"{tilde(path)}:{line_of(text, k)}: unknown key `{k}`"
-                     for k in data if k not in ("profile", "exclude", "extensions", "link_mode")]
+        warnings += [
+            f"{tilde(path)}:{line_of(text, k)}: unknown key `{k}`"
+            for k in data
+            if k not in ("profile", "exclude", "extensions", "link_mode")
+        ]
     return profile, exclude
 
 
@@ -311,12 +367,16 @@ def machine_extensions() -> dict[str, dict]:
     data = _read_toml(path)
     ext = data.get("extensions", {})
     if not isinstance(ext, dict):
-        raise ConfigError(f"{tilde(path)}:{line_of(path.read_text(), 'extensions')}: `extensions` must be "
-                          "a table of tables, e.g. [extensions.gatework]")
+        raise ConfigError(
+            f"{tilde(path)}:{line_of(path.read_text(), 'extensions')}: `extensions` must be "
+            "a table of tables, e.g. [extensions.gatework]"
+        )
     for ns, table in ext.items():
         if not isinstance(table, dict):
-            raise ConfigError(f"{tilde(path)}:{line_of(path.read_text(), 'extensions', ns)}: "
-                              f"`extensions.{ns}` must be a table, e.g. [extensions.{ns}]")
+            raise ConfigError(
+                f"{tilde(path)}:{line_of(path.read_text(), 'extensions', ns)}: "
+                f"`extensions.{ns}` must be a table, e.g. [extensions.{ns}]"
+            )
     return ext
 
 
@@ -325,14 +385,17 @@ def installs(part: str) -> bool:
     return part in PROFILES[install_profile()[0]]
 
 
-def load_harnesses(include_disabled: bool = False, include_missing: bool = False,
-                   defaults: bool = False) -> dict[str, dict]:
+def load_harnesses(
+    include_disabled: bool = False, include_missing: bool = False, defaults: bool = False
+) -> dict[str, dict]:
     """Harnesses from harnesses.toml with the local file over it. By default only the ones brainrc
     manages: enabled, and installed (or enabled in harnesses.local.toml, which forces it).
     include_missing keeps enabled ones that aren't installed; include_disabled keeps every one.
     defaults: each `${VAR:-default}` path as its default, whatever the environment says."""
-    config = {n: {k: env_default(v, defaults) if k in PATH_KEYS and isinstance(v, str) else v
-                  for k, v in h.items()} for n, h in _layered("harnesses").items()}
+    config = {
+        n: {k: env_default(v, defaults) if k in PATH_KEYS and isinstance(v, str) else v for k, v in h.items()}
+        for n, h in _layered("harnesses").items()
+    }
     if include_disabled:
         return config
     enabled = {n: h for n, h in config.items() if h.get("enabled", True)}
@@ -360,17 +423,24 @@ def _forced() -> set[str]:
     """Harnesses managed even when not detected: those harnesses.local.toml enables explicitly,
     and those it defines that the shipped harnesses.toml doesn't (the user's own harness)."""
     from . import adapters  # an installed adapter's tool counts as shipped: managed once installed
+
     shipped = {**adapters.plugins(), **_read_toml(REPO / "harnesses.toml")}
     local = _read_toml(local_dir() / "harnesses.local.toml")
-    return {n for n, t in local.items() if isinstance(t, dict)
-            and (t.get("enabled") is True or (n not in shipped and t.get("enabled", True)))}
+    return {
+        n
+        for n, t in local.items()
+        if isinstance(t, dict) and (t.get("enabled") is True or (n not in shipped and t.get("enabled", True)))
+    }
 
 
 def missing_harnesses() -> dict[str, Path]:
     """Enabled harnesses that brainrc skips because they aren't installed, with the home it looked for."""
     managed = load_harnesses()
-    return {n: harness_home(h) for n, h in load_harnesses(include_missing=True).items()  # pyright: ignore[reportReturnType] - typed in #486
-            if n not in managed and harness_home(h) is not None}
+    return {
+        n: harness_home(h)
+        for n, h in load_harnesses(include_missing=True).items()  # pyright: ignore[reportReturnType] - typed in #486
+        if n not in managed and harness_home(h) is not None
+    }
 
 
 _SCOPE: frozenset[str] | None = None  # set by `status/apply --only`; None means every harness
@@ -405,11 +475,12 @@ def check_only(names: list[str]) -> str | None:
         if name not in every:
             return f"--only {name}: no such harness (known: {', '.join(every)})"
         if name in missing:
-            return (f"--only {name}: {tilde(missing[name])} doesn't exist, so {name} isn't installed "
-                    f"(set `[{name}] enabled = true` in harnesses.local.toml to manage it anyway)")
+            return (
+                f"--only {name}: {tilde(missing[name])} doesn't exist, so {name} isn't installed "
+                f"(set `[{name}] enabled = true` in harnesses.local.toml to manage it anyway)"
+            )
         if name not in enabled:
-            return (f"--only {name}: {name} is disabled (`enabled = false` in harnesses.toml "
-                    "or harnesses.local.toml)")
+            return f"--only {name}: {name} is disabled (`enabled = false` in harnesses.toml or harnesses.local.toml)"
     return None
 
 
@@ -420,9 +491,11 @@ def expand(path: str) -> Path:
 def rmtree(path, ignore_errors: bool = False) -> None:
     """shutil.rmtree that also deletes read-only files: Windows won't, and git marks its objects
     read-only, so a fetched pack's .git would stay behind."""
+
     def writable_retry(func, p, _exc):
         os.chmod(p, stat.S_IWRITE)
         func(p)
+
     handler = {"onexc" if sys.version_info >= (3, 12) else "onerror": writable_retry}
     try:
         shutil.rmtree(path, **handler)  # pyright: ignore[reportArgumentType] - typed in #486
@@ -452,7 +525,13 @@ def tilde(path: Path) -> str:
     return Path(path).as_posix().replace(Path.home().as_posix(), "~", 1)
 
 
-HARNESS_VARS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME", "KIRO_HOME")  # harnesses.toml (#110)
+HARNESS_VARS = (
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "XDG_CONFIG_HOME",
+    "COPILOT_HOME",
+    "KIRO_HOME",
+)  # harnesses.toml (#110)
 
 
 ENV_DEFAULT = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]*)\}")
@@ -466,7 +545,7 @@ def env_dir(var: str, default: str) -> str:
         return default
     value, home = Path(os.path.normpath(value)).as_posix(), Path.home().as_posix()
     if value == home or value.startswith(home.rstrip("/") + "/"):
-        return "~" + value[len(home.rstrip("/")):]
+        return "~" + value[len(home.rstrip("/")) :]
     return value
 
 
@@ -487,14 +566,14 @@ def harness_vars(name: str) -> list[str]:
 
 def env_vars(h: dict) -> list[str]:
     """The env vars that harness table h's paths read, e.g. ["CLAUDE_CONFIG_DIR"]."""
-    return sorted({m[1] for k, v in h.items() if k in PATH_KEYS and isinstance(v, str)
-                   for m in ENV_DEFAULT.finditer(v)})
+    return sorted(
+        {m[1] for k, v in h.items() if k in PATH_KEYS and isinstance(v, str) for m in ENV_DEFAULT.finditer(v)}
+    )
 
 
 def ignored_vars() -> list[str]:
     """The harness env vars that are set but not to an absolute path, so brainrc uses the default."""
-    return [v for v in HARNESS_VARS
-            if os.environ.get(v) and not os.path.isabs(os.path.expanduser(os.environ[v]))]
+    return [v for v in HARNESS_VARS if os.environ.get(v) and not os.path.isabs(os.path.expanduser(os.environ[v]))]
 
 
 def claude_json() -> Path:
@@ -599,7 +678,7 @@ def pack_hooks_dir(hooks_dir: str, pack: str) -> str:
 def former_hooks_dirs(hooks_dir: str) -> list[str]:
     """The pre-rename sibling of a hooks dir named brainrc; a dir the user named is used as given."""
     d = hooks_dir.rstrip("/")
-    return [d[:-len("brainrc")] + "ai-config"] if d.endswith("/brainrc") else []
+    return [d[: -len("brainrc")] + "ai-config"] if d.endswith("/brainrc") else []
 
 
 def pack_plugin_path(plugin: str, pack: str) -> str:

@@ -53,12 +53,14 @@ Or skip the template: `brainrc new pack acme` writes the same files with your na
 def files(version: tuple[int, ...], day: datetime.date | None = None) -> dict[str, str]:
     """The template's files at a brainrc version: what `new pack` writes, with INTRO on top. Its
     facts are dated `day` (default: today)."""
-    with mock.patch.object(sources, "core_version", return_value=version), \
-            mock.patch.object(newpack, "today", return_value=day or newpack.today()):
+    with (
+        mock.patch.object(sources, "core_version", return_value=version),
+        mock.patch.object(newpack, "today", return_value=day or newpack.today()),
+    ):
         out = render_pack(spec_for(Answers(NAME, harnesses=["claude", "gemini"])))
     readme = out["README.md"]
     assert readme.startswith(f"# {NAME}\n\n"), "README.md starts with the pack's name"  # pyright: ignore[reportAttributeAccessIssue] - typed in #486
-    out["README.md"] = INTRO + readme[len(f"# {NAME}\n\n"):]  # pyright: ignore[reportIndexIssue] - typed in #486
+    out["README.md"] = INTRO + readme[len(f"# {NAME}\n\n") :]  # pyright: ignore[reportIndexIssue] - typed in #486
     return out  # pyright: ignore[reportReturnType] - typed in #486
 
 
@@ -79,8 +81,11 @@ def verified(template: Path = TEMPLATE) -> datetime.date | None:
 
 
 def on_disk(template: Path = TEMPLATE) -> dict[str, str]:
-    return {p.relative_to(template).as_posix(): p.read_text(encoding="utf-8")
-            for p in sorted(template.rglob("*")) if p.is_file() and "__pycache__" not in p.parts}
+    return {
+        p.relative_to(template).as_posix(): p.read_text(encoding="utf-8")
+        for p in sorted(template.rglob("*"))
+        if p.is_file() and "__pycache__" not in p.parts
+    }
 
 
 def differences(template: Path = TEMPLATE) -> list[str]:

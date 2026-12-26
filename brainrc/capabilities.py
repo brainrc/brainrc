@@ -3,6 +3,7 @@
 docs/capabilities.md holds the table between two marker lines; `brainrc capabilities --write`
 rewrites it, and tests/test_capabilities.py fails when the page and harnesses.toml disagree.
 """
+
 import json
 from pathlib import Path
 
@@ -14,8 +15,7 @@ BEGIN = "<!-- BEGIN capability matrix: generated from harnesses.toml by `brainrc
 END = "<!-- END capability matrix -->"
 # How each shipped tool is named in prose: its adapter's label (brainrc/adapters/).
 LABELS = {n: a.label for n, a in adapters.BUILTIN.items()}
-COLUMNS = ("Tool", "Skills", "Rules", "Agents", "Commands", "Guard hooks", "MCP servers", "In a repo",
-           "Moves with")
+COLUMNS = ("Tool", "Skills", "Rules", "Agents", "Commands", "Guard hooks", "MCP servers", "In a repo", "Moves with")
 NONE = "—"
 
 
@@ -47,9 +47,17 @@ def _row(root: Path, name: str, h: dict) -> list[str]:
     label = adapters.get(name).label + ("" if h.get("enabled", True) else " (off by default)")
     rendered = adapters.agents_format(name, h) != "claude"
     agents = _path(h, "agents") + (" (rendered)" if rendered else "")
-    return [label, _path(h, "skills"), _path(h, "instructions"), agents if "agents" in h else NONE,
-            _path(h, "commands"), _hooks(root, name, h), _path(h, "mcp"), _repo(h),
-            ", ".join(f"`{v}`" for v in config.env_vars(h)) or NONE]
+    return [
+        label,
+        _path(h, "skills"),
+        _path(h, "instructions"),
+        agents if "agents" in h else NONE,
+        _path(h, "commands"),
+        _hooks(root, name, h),
+        _path(h, "mcp"),
+        _repo(h),
+        ", ".join(f"`{v}`" for v in config.env_vars(h)) or NONE,
+    ]
 
 
 def render(root: Path | None = None) -> str:
@@ -92,8 +100,10 @@ def write(root: Path | None = None) -> bool:
 def cmd_capabilities(write_page: bool) -> int:
     """Print the matrix, or with write_page rewrite docs/capabilities.md (from a checkout only)."""
     if write_page and config.installed():
-        print(f"ERROR capabilities --write writes the repo's {PAGE}; run it from a checkout: "
-              "python3 scripts/brainrc.py capabilities --write")
+        print(
+            f"ERROR capabilities --write writes the repo's {PAGE}; run it from a checkout: "
+            "python3 scripts/brainrc.py capabilities --write"
+        )
         return 1
     try:
         if write_page:

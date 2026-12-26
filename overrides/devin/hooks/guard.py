@@ -11,6 +11,7 @@ Devin has no "ask", so an ask blocks too and the agent is told to ask the user t
 themselves. Anything this hook can't handle is allowed, as a failing hook is. The file fields
 are inferred (Devin's docs name only exec's) and untested against a live Devin.
 """
+
 from __future__ import annotations
 
 import json

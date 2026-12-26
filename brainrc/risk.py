@@ -15,6 +15,7 @@ docs beyond plain prose (DOC_TEXT, is_prose),
 changes, removes, skips or switches off existing tests, or asks for more than a patch release. A
 test of a high path is in that path's class. A renamed file counts under its old and its new path.
 """
+
 from __future__ import annotations
 
 import ast
@@ -46,55 +47,214 @@ class PathClass:
 # Patterns are relative to the repository's root: `*` matches within one path part, a leading `**/`
 # matches at any depth, and a trailing `/` matches everything under that folder.
 CLASSES = (
-    PathClass("hooks", "high", "hooks and plugins that run on every tool call or commit, and what installs them", (
-        "**/overrides/*/hooks/", "**/overrides/*/plugin.js", "**/overrides/*/settings.fragment.json",
-        "plugins/*/hooks/", ".claude-plugin/", ".cursor-plugin/", "plugin.json", "brainrc/adapters/",
-        "brainrc/hookcmd.py", "brainrc/settings.py", ".githooks/", ".husky/", "**/.pre-commit-config.yaml",
-        "**/.pre-commit-hooks.yaml", "**/dot-pre-commit-config.yaml", "tests/test_hooks.py",
-        "tests/test_windows_hooks.py", "tests/test_hook_latency.py", "tests/test_adapters.py",
-        "tests/test_adapter_goldens.py", "tests/test_pack_settings_keys.py", "tests/test_import_boundary.py")),
-    PathClass("guard-rules", "high", "the guard's built-in rules, modes, gate approvals and permissions, and their tests", (
-        "brainrc/guard.py", "brainrc/gate.py", "brainrc/permissions.py", "rules/30-guardrails.md",
-        "rules/40-security.md", "tests/guard_cases.py", "tests/guard_samples.py", "tests/test_guard_rules.py",
-        "tests/test_guard_samples.py", "tests/test_guard_mode.py", "tests/test_gate.py",
-        "tests/test_permissions.py")),
-    PathClass("install", "high", "what installs, updates, verifies and removes packs on a machine, and its tests", (
-        "brainrc/cli.py", "brainrc/plan.py", "brainrc/copies.py", "brainrc/packs.py", "brainrc/plugin.py",
-        "brainrc/uninstall.py", "brainrc/update.py", "brainrc/frozen.py", "brainrc/lock.py",
-        "brainrc/signing.py", "bin/", "**/install.sh", "**/uninstall.sh", "scripts/check_install.py",
-        "tests/test_uninstall.py", "tests/test_lock.py", "tests/test_lockfile_spec.py",
-        "tests/test_frozen.py", "tests/test_copy_mode.py", "tests/test_plan_cases.py",
-        "tests/test_npx_shim.py", "tests/test_brainrc.py", "tests/test_cli_args.py", "tests/test_init.py")),
-    PathClass("sources", "high", "which packs and MCP servers install, and from where, and its tests", (
-        "brainrc/sources.py", "packs.toml", "mcp/servers.toml", "brainrc/mcp_pins.py",
-        "tests/test_mcp_pins.py", "tests/test_pins.py")),
-    PathClass("ci-release", "high", "CI, release and publishing, in this repo and in templates people copy", (
-        "**/.github/workflows/", "**/.github/actions/", "**/dot-github/", "brainrc/release.py",
-        "scripts/check_dist.py", "scripts/check_pr.py", "scripts/homebrew_formula.py", "scripts/risk_pr.py",
-        "tests/test_release_dist.py", "tests/test_homebrew_formula.py", "tests/test_validate_pack_action.py",
-        "tests/test_check_pr.py")),
-    PathClass("review-rules", "high", "what decides which changes need a person, and its tests", (
-        ".github/CODEOWNERS", "brainrc/risk.py", "scripts/check_test_run.py", "tests/test_risk.py",
-        "tests/test_risk_pr.py", "tests/test_check_test_run.py",
-        "tests/test_github_templates.py")),
-    PathClass("secrets", "high", "secret scanning and tripwires", (
-        ".gitleaksignore", ".gitleaks.toml", "scripts/ci_tripwires.py", "**/tripwires.toml",
-        "tests/test_ci_tripwires.py")),
-    PathClass("pack-schema", "high", "the pack schema and pack API", (
-        "docs/schemas/", "brainrc/schema.py", "brainrc/packapi.py", "scripts/pack_api.py",
-        "tests/test_pack_schemas.py", "tests/test_pack_api.py")),
-    PathClass("dependencies", "medium", "new or changed dependencies", (
-        "pyproject.toml", "**/requirements*.txt", ".github/docs-requirements.txt", "**/package.json",
-        "**/package-lock.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/go.mod", "**/go.sum",
-        "**/Cargo.toml", "**/Cargo.lock", "**/Gemfile", "**/Gemfile.lock")),
-    PathClass("templates", "medium", "templates that ship in the package or that people copy", (
-        "brainrc/_templates/", "examples/pack-template/")),
-    PathClass("docs", "low", "documentation", (
-        "docs/", "README.md", "**/README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
-        "changelog.d/", "dev/specs/")),
-    PathClass("tests", "low", "tests and evals", (
-        "tests/", "test/", "**/tests/", "evals/", "**/evals/", "**/test_*.py", "**/*_test.py",
-        "**/*_test.go", "**/*.test.*", "**/*.spec.*")),
+    PathClass(
+        "hooks",
+        "high",
+        "hooks and plugins that run on every tool call or commit, and what installs them",
+        (
+            "**/overrides/*/hooks/",
+            "**/overrides/*/plugin.js",
+            "**/overrides/*/settings.fragment.json",
+            "plugins/*/hooks/",
+            ".claude-plugin/",
+            ".cursor-plugin/",
+            "plugin.json",
+            "brainrc/adapters/",
+            "brainrc/hookcmd.py",
+            "brainrc/settings.py",
+            ".githooks/",
+            ".husky/",
+            "**/.pre-commit-config.yaml",
+            "**/.pre-commit-hooks.yaml",
+            "**/dot-pre-commit-config.yaml",
+            "tests/test_hooks.py",
+            "tests/test_windows_hooks.py",
+            "tests/test_hook_latency.py",
+            "tests/test_adapters.py",
+            "tests/test_adapter_goldens.py",
+            "tests/test_pack_settings_keys.py",
+            "tests/test_import_boundary.py",
+        ),
+    ),
+    PathClass(
+        "guard-rules",
+        "high",
+        "the guard's built-in rules, modes, gate approvals and permissions, and their tests",
+        (
+            "brainrc/guard.py",
+            "brainrc/gate.py",
+            "brainrc/permissions.py",
+            "rules/30-guardrails.md",
+            "rules/40-security.md",
+            "tests/guard_cases.py",
+            "tests/guard_samples.py",
+            "tests/test_guard_rules.py",
+            "tests/test_guard_samples.py",
+            "tests/test_guard_mode.py",
+            "tests/test_gate.py",
+            "tests/test_permissions.py",
+        ),
+    ),
+    PathClass(
+        "install",
+        "high",
+        "what installs, updates, verifies and removes packs on a machine, and its tests",
+        (
+            "brainrc/cli.py",
+            "brainrc/plan.py",
+            "brainrc/copies.py",
+            "brainrc/packs.py",
+            "brainrc/plugin.py",
+            "brainrc/uninstall.py",
+            "brainrc/update.py",
+            "brainrc/frozen.py",
+            "brainrc/lock.py",
+            "brainrc/signing.py",
+            "bin/",
+            "**/install.sh",
+            "**/uninstall.sh",
+            "scripts/check_install.py",
+            "tests/test_uninstall.py",
+            "tests/test_lock.py",
+            "tests/test_lockfile_spec.py",
+            "tests/test_frozen.py",
+            "tests/test_copy_mode.py",
+            "tests/test_plan_cases.py",
+            "tests/test_npx_shim.py",
+            "tests/test_brainrc.py",
+            "tests/test_cli_args.py",
+            "tests/test_init.py",
+        ),
+    ),
+    PathClass(
+        "sources",
+        "high",
+        "which packs and MCP servers install, and from where, and its tests",
+        (
+            "brainrc/sources.py",
+            "packs.toml",
+            "mcp/servers.toml",
+            "brainrc/mcp_pins.py",
+            "tests/test_mcp_pins.py",
+            "tests/test_pins.py",
+        ),
+    ),
+    PathClass(
+        "ci-release",
+        "high",
+        "CI, release and publishing, in this repo and in templates people copy",
+        (
+            "**/.github/workflows/",
+            "**/.github/actions/",
+            "**/dot-github/",
+            "brainrc/release.py",
+            "scripts/check_dist.py",
+            "scripts/check_pr.py",
+            "scripts/homebrew_formula.py",
+            "scripts/risk_pr.py",
+            "tests/test_release_dist.py",
+            "tests/test_homebrew_formula.py",
+            "tests/test_validate_pack_action.py",
+            "tests/test_check_pr.py",
+        ),
+    ),
+    PathClass(
+        "review-rules",
+        "high",
+        "what decides which changes need a person, and its tests",
+        (
+            ".github/CODEOWNERS",
+            "brainrc/risk.py",
+            "scripts/check_test_run.py",
+            "tests/test_risk.py",
+            "tests/test_risk_pr.py",
+            "tests/test_check_test_run.py",
+            "tests/test_github_templates.py",
+        ),
+    ),
+    PathClass(
+        "secrets",
+        "high",
+        "secret scanning and tripwires",
+        (
+            ".gitleaksignore",
+            ".gitleaks.toml",
+            "scripts/ci_tripwires.py",
+            "**/tripwires.toml",
+            "tests/test_ci_tripwires.py",
+        ),
+    ),
+    PathClass(
+        "pack-schema",
+        "high",
+        "the pack schema and pack API",
+        (
+            "docs/schemas/",
+            "brainrc/schema.py",
+            "brainrc/packapi.py",
+            "scripts/pack_api.py",
+            "tests/test_pack_schemas.py",
+            "tests/test_pack_api.py",
+        ),
+    ),
+    PathClass(
+        "dependencies",
+        "medium",
+        "new or changed dependencies",
+        (
+            "pyproject.toml",
+            "**/requirements*.txt",
+            ".github/docs-requirements.txt",
+            "**/package.json",
+            "**/package-lock.json",
+            "**/yarn.lock",
+            "**/pnpm-lock.yaml",
+            "**/go.mod",
+            "**/go.sum",
+            "**/Cargo.toml",
+            "**/Cargo.lock",
+            "**/Gemfile",
+            "**/Gemfile.lock",
+        ),
+    ),
+    PathClass(
+        "templates",
+        "medium",
+        "templates that ship in the package or that people copy",
+        ("brainrc/_templates/", "examples/pack-template/"),
+    ),
+    PathClass(
+        "docs",
+        "low",
+        "documentation",
+        (
+            "docs/",
+            "README.md",
+            "**/README.md",
+            "CHANGELOG.md",
+            "CONTRIBUTING.md",
+            "CODE_OF_CONDUCT.md",
+            "changelog.d/",
+            "dev/specs/",
+        ),
+    ),
+    PathClass(
+        "tests",
+        "low",
+        "tests and evals",
+        (
+            "tests/",
+            "test/",
+            "**/tests/",
+            "evals/",
+            "**/evals/",
+            "**/test_*.py",
+            "**/*_test.py",
+            "**/*_test.go",
+            "**/*.test.*",
+            "**/*.spec.*",
+        ),
+    ),
     PathClass("examples", "low", "examples", ("examples/",)),
 )
 DEFAULT = PathClass("code", "medium", "code outside the other classes", ())
@@ -108,10 +268,12 @@ TEST_DATA_NAMES = (".cursorrules", ".windsurfrules")
 # A line that defines a test, in the languages brainrc's packs cover.
 TEST_DEF = re.compile(r"^\s*(?:async\s+)?def test_|^func Test|^\s*(?:it|test)\(")
 # A line that skips or narrows tests: unittest, pytest, Go and the JavaScript runners.
-TEST_SKIP = re.compile(r"unittest\.skip|\bskipTest\(|\bskipIf\(|\bskipUnless\(|\bSkipTest\b|\bexpectedFailure\b"
-                       r"|pytest\.mark\.(?:skip|xfail)"
-                       r"|pytest\.(?:skip|xfail)\(|\bt\.Skip(?:f|Now)?\(|\b(?:it|test|describe)\.(?:skip|only|todo)\("
-                       r"|\bx(?:it|describe|test)\(")
+TEST_SKIP = re.compile(
+    r"unittest\.skip|\bskipTest\(|\bskipIf\(|\bskipUnless\(|\bSkipTest\b|\bexpectedFailure\b"
+    r"|pytest\.mark\.(?:skip|xfail)"
+    r"|pytest\.(?:skip|xfail)\(|\bt\.Skip(?:f|Now)?\(|\b(?:it|test|describe)\.(?:skip|only|todo)\("
+    r"|\bx(?:it|describe|test)\("
+)
 # A line that patches the test runner, its asserts or a test, or ends the run, which can make every
 # test pass or none run. (scripts/check_test_run.py also checks in CI that the run reported them all.)
 _RUNNER = r"(?:TestCase|TestResult|TextTestResult|TestSuite|TestLoader|TextTestRunner|TestProgram)"
@@ -133,7 +295,8 @@ TEST_PATCH = re.compile(
     r"|['\"](?:_exit|abort|_getframe|exec[lv]\w*|spawn[lv]\w*|posix_spawn\w*|fork|kill)['\"]"
     # Changing a result: a test's outcome, or the failures, errors or count of a TestResult.
     r"|\b_outcome\b|\.(?:failures|errors|testsRun|skipped|expectedFailures|unexpectedSuccesses)\b\s*"
-    r"(?:[-+*/|&]?=(?!=)|\[[^]]*\]\s*=(?!=)|\.(?:clear|pop|remove|append|extend|insert)\b)")
+    r"(?:[-+*/|&]?=(?!=)|\[[^]]*\]\s*=(?!=)|\.(?:clear|pop|remove|append|extend|insert)\b)"
+)
 # A call, at import time, that ends the process: sys.exit and the like at a module's or class's top
 # level (unittest stops there and the run passes with none of the tests after it).
 EXITS = {"sys.exit", "exit", "quit", "os._exit", "os.abort", "os.kill", "unittest.main", "atexit.register"}
@@ -198,8 +361,7 @@ class GitError(Exception):
 
 
 def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace")
+    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode:
         raise GitError(f"git {' '.join(args)}: {proc.stderr.strip() or proc.returncode}")
     return proc.stdout
@@ -276,8 +438,12 @@ def is_test_data(path: str) -> bool:
 
 def pure_rename(c: Change) -> bool:
     """A rename that keeps every line and the file's type (its suffix): it adds no code."""
-    return (c.status == "R" and c.old is not None and not (c.added or c.deleted or c.binary)
-            and PurePosixPath(c.old).suffix.lower() == PurePosixPath(c.path).suffix.lower())
+    return (
+        c.status == "R"
+        and c.old is not None
+        and not (c.added or c.deleted or c.binary)
+        and PurePosixPath(c.old).suffix.lower() == PurePosixPath(c.path).suffix.lower()
+    )
 
 
 # Docs stay low only while a diff changes plain prose in them: code, commands, config, links and
@@ -305,20 +471,26 @@ DOC_URL = re.compile(r"://|\bwww\.|(?:^|[\s(<\[:'\"=])//\w|\b[a-z0-9-]+(?:\.[a-z
 # - an interpreter or shell followed by an option or a script, or a script file of a shell;
 # - a path to run (./x), sourcing a file, a pipe into a shell, an option (-x, --flag), a `$ ` prompt
 #   or an environment assignment.
-_ONLY_COMMANDS = (r"curl|wget|iwr|irm|iex|sudo|doas|pip[\d.]*|pipx|uv|uvx|poetry|pdm|conda|mamba|micromamba|"
-                  r"pixi|npm|npx|pnpm|pnpx|yarn|corepack|bunx|brew|apt|apt-get|dpkg|dnf|yum|zypper|pacman|apk|"
-                  r"flatpak|nix-env|choco|winget|scoop|rustup|docker|podman|nerdctl|kubectl|terraform|cmake|"
-                  r"pwsh|powershell|deno|gh")
-_ENGLISH = (r"(?:is|are|was|were|be|or|and|nor|but|the|a|an|to|in|on|of|for|with|as|at|by|from|if|when|not|"
-            r"has|have|had|will|can|may|might|must|should|would|could|does|do|did|also|then|itself|it|its|"
-            r"that|this|which|who|you|your|users?|so|than|too|alone|only|first|here|there|now)\b")
-_SUBCOMMANDS = (r"go\s+(?:get|install|run|build|mod|generate)|make\s+(?:install|all|build|test|setup|deps)|"
-                r"git\s+(?:clone|pull|fetch|checkout|switch|apply|am|submodule|config|remote|reset|push|"
-                r"cherry-pick)|cargo\s+(?:install|run|add|build)|gem\s+install|bundle\s+(?:install|exec)|"
-                r"helm\s+(?:install|upgrade|repo)|snap\s+install|nix\s+(?:run|shell|profile|develop)|"
-                r"composer\s+(?:require|install|global)|dotnet\s+(?:tool|add|run)|claude\s+(?:mcp|plugin|config)|"
-                r"codex\s+(?:mcp|exec)|brainrc\s+(?:add|apply|init|update|uninstall|install|status|doctor|"
-                r"validate|check|gate|guard|risk|search|audit|migrate|scope|tokens)\b|just\s+[a-z][\w-]*\s*$|chmod\s+\+?\w|eval\s+[\"'$`(]|exec\s+[\"'$`(]")
+_ONLY_COMMANDS = (
+    r"curl|wget|iwr|irm|iex|sudo|doas|pip[\d.]*|pipx|uv|uvx|poetry|pdm|conda|mamba|micromamba|"
+    r"pixi|npm|npx|pnpm|pnpx|yarn|corepack|bunx|brew|apt|apt-get|dpkg|dnf|yum|zypper|pacman|apk|"
+    r"flatpak|nix-env|choco|winget|scoop|rustup|docker|podman|nerdctl|kubectl|terraform|cmake|"
+    r"pwsh|powershell|deno|gh"
+)
+_ENGLISH = (
+    r"(?:is|are|was|were|be|or|and|nor|but|the|a|an|to|in|on|of|for|with|as|at|by|from|if|when|not|"
+    r"has|have|had|will|can|may|might|must|should|would|could|does|do|did|also|then|itself|it|its|"
+    r"that|this|which|who|you|your|users?|so|than|too|alone|only|first|here|there|now)\b"
+)
+_SUBCOMMANDS = (
+    r"go\s+(?:get|install|run|build|mod|generate)|make\s+(?:install|all|build|test|setup|deps)|"
+    r"git\s+(?:clone|pull|fetch|checkout|switch|apply|am|submodule|config|remote|reset|push|"
+    r"cherry-pick)|cargo\s+(?:install|run|add|build)|gem\s+install|bundle\s+(?:install|exec)|"
+    r"helm\s+(?:install|upgrade|repo)|snap\s+install|nix\s+(?:run|shell|profile|develop)|"
+    r"composer\s+(?:require|install|global)|dotnet\s+(?:tool|add|run)|claude\s+(?:mcp|plugin|config)|"
+    r"codex\s+(?:mcp|exec)|brainrc\s+(?:add|apply|init|update|uninstall|install|status|doctor|"
+    r"validate|check|gate|guard|risk|search|audit|migrate|scope|tokens)\b|just\s+[a-z][\w-]*\s*$|chmod\s+\+?\w|eval\s+[\"'$`(]|exec\s+[\"'$`(]"
+)
 DOC_COMMAND = re.compile(
     rf"(?:^|[\s(\[:;|&]|\$\()(?:(?:{_ONLY_COMMANDS})\s+(?!{_ENGLISH})[-\w@./~$\"'=:+]|{_SUBCOMMANDS})"
     r"|(?:^|[\s(\[:;|&])(?:(?:ba|z|da|k|fi|c|tc)?sh|python[\d.]*|py|node|ruby|perl|php|bun)\s+"
@@ -326,7 +498,8 @@ DOC_COMMAND = re.compile(
     r"|\S+\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|command)\b|\|\s*(?:sudo\s+)?\w*sh\b"
     r"|(?:^|\s)\.{1,2}/\w|(?:^|\s)(?:source|\.)\s+(?:~|\.|\S+\.(?:sh|bash|zsh|env|rc|ps1)\b)"
     r"|(?:^|\s)-{1,2}[a-z][\w-]*(?:=\S*)?(?=[\s,.;)]|$)|(?:^|\s)\$\s+\w|\b[A-Z][A-Z0-9_]+=\S"
-    r"|\bInvoke-(?:WebRequest|RestMethod|Expression)\b")
+    r"|\bInvoke-(?:WebRequest|RestMethod|Expression)\b"
+)
 # Any mix of blockquote markers and list markers (each with its space), in any order: what CommonMark
 # strips before it measures a line's indent, so `- >     cmd` and `1. -     cmd` are indented code too.
 _PREFIX = re.compile(r"^(?:[ ]{0,3}(?:>[ ]?|(?:[-*+]|\d{1,9}[.)])[ ]))*")
@@ -335,7 +508,7 @@ _PREFIX = re.compile(r"^(?:[ ]{0,3}(?:>[ ]?|(?:[-*+]|\d{1,9}[.)])[ ]))*")
 def _indent(line: str) -> int:
     """The indent of a Markdown line's content, after its blockquote and list markers."""
     expanded = line.expandtabs(4)
-    rest = expanded[_PREFIX.match(expanded).end():]  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
+    rest = expanded[_PREFIX.match(expanded).end() :]  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     return len(rest) - len(rest.lstrip(" ")) if rest.strip() else 0
 
 
@@ -388,8 +561,9 @@ def doc_code(cwd: Path, start: str, head: str | None, changes: list[Change]) -> 
         for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
             if op == "equal":
                 continue
-            if (any(i in code_a or not is_prose(a[i], inline) for i in range(i1, i2))
-                    or any(j in code_b or not is_prose(b[j], inline) for j in range(j1, j2))):
+            if any(i in code_a or not is_prose(a[i], inline) for i in range(i1, i2)) or any(
+                j in code_b or not is_prose(b[j], inline) for j in range(j1, j2)
+            ):
                 found.append(c.path)
                 break
     return found
@@ -427,8 +601,11 @@ def removed_tests(text: str) -> int:
 def skipped_tests(text: str) -> int:
     """How many more lines that skip, narrow or patch out tests the diff puts into test files than it
     takes out."""
-    net = sum(1 if sign == "+" else -1 for path, sign, line, _ in _diff_lines(text)
-              if path and is_test(path) and (TEST_SKIP.search(line) or TEST_PATCH.search(line)))
+    net = sum(
+        1 if sign == "+" else -1
+        for path, sign, line, _ in _diff_lines(text)
+        if path and is_test(path) and (TEST_SKIP.search(line) or TEST_PATCH.search(line))
+    )
     return max(net, 0)
 
 
@@ -445,9 +622,15 @@ def import_exits(text: str | None) -> int:
         return 0  # an import error fails the run on its own
 
     def exits(node: ast.AST) -> bool:
-        return any(_call_name(n) in EXITS or (isinstance(n, ast.Raise) and n.exc is not None
-                   and re.match(r"(?:SystemExit|KeyboardInterrupt)\b", ast.unparse(n.exc)))
-                   for n in ast.walk(node))
+        return any(
+            _call_name(n) in EXITS
+            or (
+                isinstance(n, ast.Raise)
+                and n.exc is not None
+                and re.match(r"(?:SystemExit|KeyboardInterrupt)\b", ast.unparse(n.exc))
+            )
+            for n in ast.walk(node)
+        )
 
     stoppers = {f.name for f in tree.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and exits(f)}
     found = 0
@@ -468,6 +651,7 @@ def import_exits(text: str | None) -> int:
                 found += any(exits(p) for p in parts if isinstance(p, ast.AST))
                 continue
             found += exits(stmt) or any(_call_name(n) in stoppers for n in ast.walk(stmt))
+
     visit(tree.body)
     return found
 
@@ -493,8 +677,7 @@ def shadowed_tests(text: str | None) -> int:
             m = re.match(r"\s*(?:(?:async\s+)?def\s+(test\w*)|(test\w*)\s*=(?!=))", line)
             name = m and indent == body and (m.group(1) or m.group(2))
             key = (cls, name)
-        if name and (indent or name.startswith(("test", "Test")) or name.endswith("Test")
-                     or line.startswith("class")):
+        if name and (indent or name.startswith(("test", "Test")) or name.endswith("Test") or line.startswith("class")):
             dups += key in seen
             seen.add(key)  # pyright: ignore[reportArgumentType] - typed in #486
     return dups
@@ -513,12 +696,14 @@ def returns_in_old_tests(cwd: Path, start: str, head: str | None, change: Change
     """True when an added `return` sits in a test function the file already had: it can end that test
     early. A helper's return, or one in a new test, is fine."""
     new = (_show(cwd, head, change.path) or "").splitlines()
-    old_tests = set(re.findall(r"(?m)^\s*(?:async\s+)?def (test\w*)", _show(cwd, start, change.old or change.path) or ""))
+    old_tests = set(
+        re.findall(r"(?m)^\s*(?:async\s+)?def (test\w*)", _show(cwd, start, change.old or change.path) or "")
+    )
     for n in lines:
         if not 0 < n <= len(new):
             return True
         indent = len(new[n - 1]) - len(new[n - 1].lstrip())
-        for above in reversed(new[:n - 1]):
+        for above in reversed(new[: n - 1]):
             m = re.match(r"(\s*)(?:async\s+)?def (\w+)", above)
             if m and len(m.group(1)) < indent:
                 if m.group(2) in old_tests:
@@ -541,6 +726,7 @@ def switched_off(cwd: Path, start: str, head: str | None, changes: list[Change])
 def same_discovery(old: str, new: str) -> bool:
     """True when a renamed test file stays where the same runner finds it: same folder, same kind of
     test file name."""
+
     def kind(path: str) -> str | None:
         name = PurePosixPath(path).name
         if re.fullmatch(r"test\w*\.py", name):  # an importable name, or unittest skips it
@@ -548,14 +734,21 @@ def same_discovery(old: str, new: str) -> bool:
         if name.endswith("_test.go"):
             return "go"
         return "js" if re.search(r"\.(?:test|spec)\.", name) else None
-    return (is_test(old) and is_test(new) and PurePosixPath(old).parent == PurePosixPath(new).parent
-            and kind(old) is not None and kind(old) == kind(new))
+
+    return (
+        is_test(old)
+        and is_test(new)
+        and PurePosixPath(old).parent == PurePosixPath(new).parent
+        and kind(old) is not None
+        and kind(old) == kind(new)
+    )
 
 
 def release_bump(cwd: Path, head: str | None, change: Change) -> str | None:
     """A changelog fragment's bump when it is more than a patch (each merge to main releases), read
     as the release reads it."""
     from .release import parse_fragment
+
     path = PurePosixPath(change.path)
     if change.status == "D" or path.parent.as_posix() != "changelog.d" or path.name == "README.md":
         return None
@@ -568,17 +761,27 @@ def release_bump(cwd: Path, head: str | None, change: Change) -> str | None:
 
 def guard_rules_changed(cwd: Path, start: str, head: str | None, change: Change) -> bool:
     """True when a pack.toml's [guard] rules differ between start and head, or can't be read."""
+
     def guard(text: str | None) -> object:
         return tomllib.loads(text).get("guard") if text is not None else None
+
     try:
         return guard(_show(cwd, start, change.old or change.path)) != guard(_show(cwd, head, change.path))
     except tomllib.TOMLDecodeError:
         return True
 
 
-def assess(changes: list[Change], *, guard_files: Sequence[str] = (), removed: int = 0, skipped: int = 0,
-           bumps: dict[str, str] | None = None, returns: Set[str] = frozenset(), sized: bool = True,
-           doc_code: Sequence[str] = ()) -> dict:
+def assess(
+    changes: list[Change],
+    *,
+    guard_files: Sequence[str] = (),
+    removed: int = 0,
+    skipped: int = 0,
+    bumps: dict[str, str] | None = None,
+    returns: Set[str] = frozenset(),
+    sized: bool = True,
+    doc_code: Sequence[str] = (),
+) -> dict:
     """The verdict for these changes: {level, reasons: [{level, class, why, paths}], size}."""
     reasons: dict[str, dict] = {}
 
@@ -601,32 +804,49 @@ def assess(changes: list[Change], *, guard_files: Sequence[str] = (), removed: i
         elif is_test(c.path) and (c.deleted or (c.status in ("M", "R") and c.path in returns)):
             add("medium", "edits-tests", edits, c.path)
         if c.status != "D" and is_test(c.path) and not is_test_data(c.path) and not pure_rename(c):
-            add("medium", "test-code", "adds or changes test code, which a person reads (low is test data)",
-                c.path)
-        if (c.status != "D" and is_doc(c.path) and not c.path.lower().endswith(DOC_TEXT + DOC_IMAGES)
-                and not pure_rename(c)):
+            add("medium", "test-code", "adds or changes test code, which a person reads (low is test data)", c.path)
+        if (
+            c.status != "D"
+            and is_doc(c.path)
+            and not c.path.lower().endswith(DOC_TEXT + DOC_IMAGES)
+            and not pure_rename(c)
+        ):
             add("medium", "doc-files", "adds or changes a docs file that isn't Markdown or an image", c.path)
     for path in guard_files:
         add("high", "pack-guard-rules", "changes a pack's [guard] rules", path)
     for path in doc_code:
-        add("medium", "doc-code", "changes docs beyond plain prose: code, commands, config, links or HTML "
-            "that people copy", path)
+        add(
+            "medium",
+            "doc-code",
+            "changes docs beyond plain prose: code, commands, config, links or HTML that people copy",
+            path,
+        )
     for path, bump in (bumps or {}).items():
         add("medium", "release-bump", "a changelog fragment asks for more than a patch release", f"{path} ({bump})")
     if skipped:
-        reasons["skipped-tests"] = {"level": "medium", "class": "skipped-tests",
-                                    "why": f"adds {skipped} place(s) that skip, narrow, patch out or stop tests",
-                                    "paths": []}
+        reasons["skipped-tests"] = {
+            "level": "medium",
+            "class": "skipped-tests",
+            "why": f"adds {skipped} place(s) that skip, narrow, patch out or stop tests",
+            "paths": [],
+        }
     if removed:
-        reasons["removed-tests"] = {"level": "medium", "class": "removed-tests",
-                                    "why": f"takes out {removed} more test definition(s) than it adds", "paths": []}
-    size = {"files": len(changes), "added": sum(c.added for c in changes),
-            "deleted": sum(c.deleted for c in changes)}
+        reasons["removed-tests"] = {
+            "level": "medium",
+            "class": "removed-tests",
+            "why": f"takes out {removed} more test definition(s) than it adds",
+            "paths": [],
+        }
+    size = {"files": len(changes), "added": sum(c.added for c in changes), "deleted": sum(c.deleted for c in changes)}
     lines = size["added"] + size["deleted"]
     if size["files"] > LARGE_FILES or (sized and lines > LARGE_LINES):
-        reasons["large"] = {"level": "medium", "class": "large",
-                            "why": f"{lines} changed lines in {size['files']} files "
-                            f"(low stops at {LARGE_LINES} lines and {LARGE_FILES} files)", "paths": []}
+        reasons["large"] = {
+            "level": "medium",
+            "class": "large",
+            "why": f"{lines} changed lines in {size['files']} files "
+            f"(low stops at {LARGE_LINES} lines and {LARGE_FILES} files)",
+            "paths": [],
+        }
     ordered = sorted(reasons.values(), key=lambda r: -LEVELS.index(r["level"]))
     level = ordered[0]["level"] if ordered else "low"
     return {"level": level, "reasons": ordered, "size": size}
@@ -635,24 +855,38 @@ def assess(changes: list[Change], *, guard_files: Sequence[str] = (), removed: i
 def check(cwd: Path, base: str | None = None, head: str | None = None) -> dict:
     base = base or default_base(cwd)
     changes, text, start = diff(cwd, base, head)
-    guard_files = [c.path for c in changes if PurePosixPath(c.path).name == "pack.toml"
-                   and guard_rules_changed(cwd, start, head, c)]
+    guard_files = [
+        c.path
+        for c in changes
+        if PurePosixPath(c.path).name == "pack.toml" and guard_rules_changed(cwd, start, head, c)
+    ]
     bumps = {c.path: bump for c in changes if (bump := release_bump(cwd, head, c))}
     found = added_returns(text)
-    returns = {c.path for c in changes if c.status in ("M", "R") and c.path in found
-               and returns_in_old_tests(cwd, start, head, c, found[c.path])}
+    returns = {
+        c.path
+        for c in changes
+        if c.status in ("M", "R") and c.path in found and returns_in_old_tests(cwd, start, head, c, found[c.path])
+    }
 
-    verdict = assess(changes, guard_files=guard_files, removed=removed_tests(text),
-                     skipped=skipped_tests(text) + switched_off(cwd, start, head, changes), bumps=bumps,
-                     returns=returns, doc_code=doc_code(cwd, start, head, changes))
+    verdict = assess(
+        changes,
+        guard_files=guard_files,
+        removed=removed_tests(text),
+        skipped=skipped_tests(text) + switched_off(cwd, start, head, changes),
+        bumps=bumps,
+        returns=returns,
+        doc_code=doc_code(cwd, start, head, changes),
+    )
     return {**verdict, "base": base, "head": head}
 
 
 def table() -> dict:
-    return {"levels": list(LEVELS), "default": {"class": DEFAULT.name, "level": DEFAULT.level, "why": DEFAULT.why},
-            "classes": [{"class": c.name, "level": c.level, "why": c.why, "patterns": list(c.patterns)}
-                        for c in CLASSES],
-            "large": {"lines": LARGE_LINES, "files": LARGE_FILES}}
+    return {
+        "levels": list(LEVELS),
+        "default": {"class": DEFAULT.name, "level": DEFAULT.level, "why": DEFAULT.why},
+        "classes": [{"class": c.name, "level": c.level, "why": c.why, "patterns": list(c.patterns)} for c in CLASSES],
+        "large": {"lines": LARGE_LINES, "files": LARGE_FILES},
+    }
 
 
 def _print_verdict(v: dict) -> None:

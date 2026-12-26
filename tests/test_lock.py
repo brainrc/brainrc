@@ -1,5 +1,6 @@
 """brainrc.lock with a commit and a SHA-256 per file (#283). Gatework, a default git pack, is the
 main case: a bare user-scope install with only Gatework is fully locked."""
+
 import hashlib
 import shutil
 import subprocess
@@ -20,8 +21,9 @@ import brainrc  # noqa: E402
 
 
 def rev(bare: Path, ref: str) -> str:
-    return subprocess.run(["git", "rev-parse", f"{ref}^{{commit}}"], cwd=bare, capture_output=True, text=True,
-                          check=True).stdout.strip()
+    return subprocess.run(
+        ["git", "rev-parse", f"{ref}^{{commit}}"], cwd=bare, capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
 def sha(path: Path) -> str:
@@ -54,12 +56,19 @@ class UserLockTest(GitLockCase):
         gw = data["packs"]["gatework"]
         self.assertEqual((gw["git"], gw["ref"], gw["commit"]), (self.url, "v1", rev(self.bare, "v1")))
         clone = self.settings_home / "packs/gatework"
-        for rel in ("pack.toml", "validator.py", "skills/brainrc-work/SKILL.md", "agents/brainrc-analyst.md",
-                    "skills/brainrc-gatework/references/campaign.md"):
+        for rel in (
+            "pack.toml",
+            "validator.py",
+            "skills/brainrc-work/SKILL.md",
+            "agents/brainrc-analyst.md",
+            "skills/brainrc-gatework/references/campaign.md",
+        ):
             self.assertEqual(gw["files"][rel], sha(clone / rel), rel)
         # A linked directory is hashed as the files it shows: roles/ -> ../../agents
-        self.assertEqual(gw["files"]["skills/brainrc-gatework/roles/brainrc-analyst.md"],
-                         sha(DEFAULT_PACK / "agents/brainrc-analyst.md"))
+        self.assertEqual(
+            gw["files"]["skills/brainrc-gatework/roles/brainrc-analyst.md"],
+            sha(DEFAULT_PACK / "agents/brainrc-analyst.md"),
+        )
         self.assertNotIn("README.md", gw["files"])  # not installed
         self.assertNotIn("skills/brainrc-new/SKILL.md", gw["files"])  # v2 only
 
@@ -133,7 +142,7 @@ class UserLockTest(GitLockCase):
     def test_a_disabled_pack_is_not_in_the_lock(self):
         (self.repo / "packs.local.toml").write_text("[gatework]\nenabled = false\n")
         self.apply()
-        self.assertNotIn("packs", lock.read(self.user_lock))
+        self.assertNotIn("packs", lock.read(self.user_lock))  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
 
 
 class LockVersionTest(GitLockCase):
@@ -151,7 +160,7 @@ class LockVersionTest(GitLockCase):
         data["version"] = 1
         for pack in data["packs"].values():
             pack.pop("permissions", None)  # as brainrc 0.7.7 wrote it
-        self.user_lock.write_bytes(lock.dumps(data).encode())
+        self.user_lock.write_bytes(lock.dumps(data).encode())  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         self.apply()
         again = lock.read(self.user_lock)
         self.assertEqual(again["version"], 2)
@@ -161,14 +170,20 @@ class LockVersionTest(GitLockCase):
         self.apply()
         text = self.user_lock.read_text()
         with mock.patch.object(lock, "VERSION", 1):  # brainrc 0.7.7
-            with self.assertRaisesRegex(ConfigError, r"lock version 2 is newer than this brainrc reads \(1\); "
-                                        r"upgrade brainrc"):
+            with self.assertRaisesRegex(
+                ConfigError,
+                r"lock version 2 is newer than this brainrc reads \(1\); "
+                r"upgrade brainrc",
+            ):
                 lock.loads(text)
 
     def test_a_newer_lock_is_refused_with_the_version_that_wrote_it(self):
         text = '# brainrc.lock\nversion = 4\nbrainrc = "9.0.0"\nscope = "user"\n'
-        with self.assertRaisesRegex(ConfigError, r"lock version 4 is newer than this brainrc reads \(3\); "
-                                    r"upgrade brainrc to the version that wrote it, 9\.0\.0, or later"):
+        with self.assertRaisesRegex(
+            ConfigError,
+            r"lock version 4 is newer than this brainrc reads \(3\); "
+            r"upgrade brainrc to the version that wrote it, 9\.0\.0, or later",
+        ):
             lock.loads(text)
 
 
@@ -184,8 +199,9 @@ class ProjectLockTest(GitLockCase):
         self.assertEqual(team, {"path": "tools/team-pack", "files": team["files"], "permissions": {}})
         self.assertIn("rules/50-team.md", team["files"])
         self.assertNotIn("agents/team-reviewer.md", team["files"])  # project scope installs no agents yet
-        self.assertEqual(data["outputs"][".agents/skills/team-deploy/SKILL.md"],
-                         team["files"]["skills/team-deploy/SKILL.md"])
+        self.assertEqual(
+            data["outputs"][".agents/skills/team-deploy/SKILL.md"], team["files"]["skills/team-deploy/SKILL.md"]
+        )
 
     def test_a_changed_pack_file_changes_its_hash_and_nothing_else(self):
         make_team_pack(self.proj / "tools/team-pack")
@@ -196,8 +212,11 @@ class ProjectLockTest(GitLockCase):
         skill.write_text(skill.read_text() + "Changed.\n")
         self.apply()
         after = lock.read(self.proj / "brainrc.lock")
-        changed = {k for k in after["packs"]["team"]["files"]
-                   if after["packs"]["team"]["files"][k] != before["packs"]["team"]["files"][k]}
+        changed = {
+            k
+            for k in after["packs"]["team"]["files"]
+            if after["packs"]["team"]["files"][k] != before["packs"]["team"]["files"][k]
+        }
         self.assertEqual(changed, {"skills/team-deploy/SKILL.md"})
         self.assertEqual(after["packs"]["gatework"], before["packs"]["gatework"])
 

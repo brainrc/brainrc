@@ -1,4 +1,5 @@
 """`status` shows a rendered file apply would rewrite, so an edited rule isn't "in sync" (doctor's check)."""
+
 import os
 import sys
 import tempfile
@@ -61,7 +62,6 @@ class StatusRendersTest(TempRepoCase):
         self.rendered.write_text("edited by hand\n")
         out = quiet(brainrc.cmd_sync, False)[1]
         self.assertIn("(a rule or pack changed, or the file was edited, since the last apply)", out)
-
 
     def test_status_lists_the_extensions_file_apply_deletes(self):
         quiet(brainrc.cmd_sync, True)

@@ -5,6 +5,7 @@ same command twice per run: once with the context a harness loads now (core and 
 the pack under test left out), once with the pack added. The report gives each side's success rate,
 tokens and cost, and their deltas; `--json` prints the same for the pack registry.
 """
+
 from __future__ import annotations
 
 import json
@@ -52,8 +53,14 @@ def load_tasks(path: Path) -> list[dict]:
                 re.compile(check.get("matches", check.get("absent", "")))
             except re.error as e:
                 raise EvalError(f"{where}: bad regex: {e}") from None
-        cases.append({"id": case.get("id", str(i)), "prompt": case["prompt"],
-                      "skills": list(case.get("skills", [])), "checks": checks})
+        cases.append(
+            {
+                "id": case.get("id", str(i)),
+                "prompt": case["prompt"],
+                "skills": list(case.get("skills", [])),
+                "checks": checks,
+            }
+        )
     if not cases:
         raise EvalError(f"{path}: no [[case]] entries")
     return cases
@@ -61,8 +68,7 @@ def load_tasks(path: Path) -> list[dict]:
 
 def context(srcs: list[Source], loaded: list[Path]) -> str:
     """What a session starts with: the rendered rules, the skill index, and any loaded skill bodies."""
-    index = [f"- {s.name}: {frontmatter(s / 'SKILL.md').get('description', '')}"
-             for src in srcs for s in skills(src)]
+    index = [f"- {s.name}: {frontmatter(s / 'SKILL.md').get('description', '')}" for src in srcs for s in skills(src)]
     parts = [render_instructions(srcs).rstrip()]
     if index:
         parts.append("Skills you can load:\n" + "\n".join(index))
@@ -79,8 +85,7 @@ def argv(cmd: str) -> list[str]:
     PATH (so `claude` finds `claude.cmd`)."""
     if os.name != "nt":
         return shlex.split(cmd)
-    words = [w[1:-1] if len(w) >= 2 and w[0] == w[-1] and w[0] in "\"'" else w
-             for w in shlex.split(cmd, posix=False)]
+    words = [w[1:-1] if len(w) >= 2 and w[0] == w[-1] and w[0] in "\"'" else w for w in shlex.split(cmd, posix=False)]
     if words:
         words[0] = shutil.which(words[0]) or words[0]
     return words
@@ -104,36 +109,55 @@ def call(cmd: str, prompt: str) -> dict:
         raise EvalError(f"{cmd}: the model reported an error: {str(data.get('result', ''))[:500]}")
     if isinstance(data, dict) and isinstance(data.get("result"), str):
         usage = data.get("usage") or {}
-        tokens_in = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens",
-                                                    "cache_read_input_tokens"))
+        tokens_in = sum(
+            usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
         cost = data.get("total_cost_usd")
         if tokens_in and isinstance(usage.get("output_tokens"), int):
-            return {"text": data["result"], "input_tokens": tokens_in, "output_tokens": usage["output_tokens"],
-                    "cost_usd": cost if isinstance(cost, (int, float)) else None, "estimated": False}
+            return {
+                "text": data["result"],
+                "input_tokens": tokens_in,
+                "output_tokens": usage["output_tokens"],
+                "cost_usd": cost if isinstance(cost, (int, float)) else None,
+                "estimated": False,
+            }
         text = data["result"]
     else:
         text = done.stdout
-    return {"text": text, "input_tokens": estimate_tokens(prompt), "output_tokens": estimate_tokens(text),
-            "cost_usd": None, "estimated": True}
+    return {
+        "text": text,
+        "input_tokens": estimate_tokens(prompt),
+        "output_tokens": estimate_tokens(text),
+        "cost_usd": None,
+        "estimated": True,
+    }
 
 
 def passes(case: dict, reply: str) -> bool:
-    return all(bool(re.search(c["matches"], reply, re.M)) if "matches" in c
-               else not re.search(c["absent"], reply, re.M) for c in case["checks"])
+    return all(
+        bool(re.search(c["matches"], reply, re.M)) if "matches" in c else not re.search(c["absent"], reply, re.M)
+        for c in case["checks"]
+    )
 
 
 def _side(results: list[dict]) -> dict:
     total, passed = len(results), sum(r["passed"] for r in results)
     costs = [r["cost_usd"] for r in results]
-    return {"passed": passed, "total": total, "success_rate": round(passed / total, 4) if total else 0.0,
-            "input_tokens": sum(r["input_tokens"] for r in results),
-            "output_tokens": sum(r["output_tokens"] for r in results),
-            "cost_usd": round(sum(costs), 6) if costs and None not in costs else None}
+    return {
+        "passed": passed,
+        "total": total,
+        "success_rate": round(passed / total, 4) if total else 0.0,
+        "input_tokens": sum(r["input_tokens"] for r in results),
+        "output_tokens": sum(r["output_tokens"] for r in results),
+        "cost_usd": round(sum(costs), 6) if costs and None not in costs else None,
+    }
 
 
 def _delta(a: dict, b: dict) -> dict:
-    out = {k: (None if a[k] is None or b[k] is None else round(b[k] - a[k], 6))
-           for k in ("success_rate", "input_tokens", "output_tokens", "cost_usd")}
+    out = {
+        k: (None if a[k] is None or b[k] is None else round(b[k] - a[k], 6))
+        for k in ("success_rate", "input_tokens", "output_tokens", "cost_usd")
+    }
     return {k: (round(v, 4) if k == "success_rate" and v is not None else v) for k, v in out.items()}
 
 
@@ -155,8 +179,10 @@ def run(pack_dir: Path, cmd: str, runs: int = 1, files: list[Path] | None = None
     without, with_ = [], []
     rows, error = [], None
     for case in cases:
-        sides = {"without": build_prompt(context(base, []), case["prompt"]),
-                 "with": build_prompt(context(base + [pack], [own[n] for n in case["skills"]]), case["prompt"])}
+        sides = {
+            "without": build_prompt(context(base, []), case["prompt"]),
+            "with": build_prompt(context(base + [pack], [own[n] for n in case["skills"]]), case["prompt"]),
+        }
         for _ in range(runs):
             for side, prompt in sides.items():
                 try:
@@ -176,17 +202,28 @@ def run(pack_dir: Path, cmd: str, runs: int = 1, files: list[Path] | None = None
     if len(without) > len(with_):
         without.pop()  # its "with" call failed: shown per case, but an unpaired result would skew the totals
     a, b = _side(without), _side(with_)
-    return {"pack": pack.name, "cases": len(cases), "runs": runs,
-            "estimated_tokens": any(r["estimated"] for r in without + with_),
-            "without": a, "with": b, "delta": _delta(a, b) if error is None else None, "spent_usd": spent, "complete": error is None, "error": error,
-            "_rows": rows}
+    return {
+        "pack": pack.name,
+        "cases": len(cases),
+        "runs": runs,
+        "estimated_tokens": any(r["estimated"] for r in without + with_),
+        "without": a,
+        "with": b,
+        "delta": _delta(a, b) if error is None else None,
+        "spent_usd": spent,
+        "complete": error is None,
+        "error": error,
+        "_rows": rows,
+    }
 
 
 def cmd_eval(pack: str, cmd: str | None, runs: int, as_json: bool, files: list[str] | None = None) -> int:
     cmd = cmd or os.environ.get(CMD_ENV, "")
     if not cmd.strip():
-        print(f"ERROR no model command: pass --cmd, or set {CMD_ENV} (for example "
-              "'claude -p --output-format json --safe-mode --tools \"\" --no-session-persistence')")
+        print(
+            f"ERROR no model command: pass --cmd, or set {CMD_ENV} (for example "
+            "'claude -p --output-format json --safe-mode --tools \"\" --no-session-persistence')"
+        )
         return 2
     if runs < 1:
         print("ERROR --runs must be 1 or more")
@@ -210,16 +247,24 @@ def cmd_eval(pack: str, cmd: str | None, runs: int, as_json: bool, files: list[s
 
     est = " (estimated)" if report["estimated_tokens"] else ""
     print(f"\n{report['pack']}: {report['cases']} cases x {report['runs']} runs")
-    print(f"  without: {a['passed']}/{a['total']} passed, {a['input_tokens']} in / {a['output_tokens']} out tokens{est}, cost {cost(a['cost_usd'])}")
-    print(f"  with:    {b['passed']}/{b['total']} passed, {b['input_tokens']} in / {b['output_tokens']} out tokens{est}, cost {cost(b['cost_usd'])}")
+    print(
+        f"  without: {a['passed']}/{a['total']} passed, {a['input_tokens']} in / {a['output_tokens']} out tokens{est}, cost {cost(a['cost_usd'])}"
+    )
+    print(
+        f"  with:    {b['passed']}/{b['total']} passed, {b['input_tokens']} in / {b['output_tokens']} out tokens{est}, cost {cost(b['cost_usd'])}"
+    )
     if d is None:
         print("  delta:   none, the run didn't finish")
     else:
         dcost = "n/a" if d["cost_usd"] is None else f"{d['cost_usd']:+.4f}"
-        print(f"  delta:   success {d['success_rate']:+.0%}, {d['input_tokens']:+} in / {d['output_tokens']:+} out "
-              f"tokens, cost {dcost}")
+        print(
+            f"  delta:   success {d['success_rate']:+.0%}, {d['input_tokens']:+} in / {d['output_tokens']:+} out "
+            f"tokens, cost {dcost}"
+        )
     print(f"  spent:   {cost(report['spent_usd'])} on every call that finished")
     if report["error"]:
-        print(f"ERROR {report['error']}\nStopped there: the totals above count only the pairs of calls (with "
-              "and without) that both finished.")
+        print(
+            f"ERROR {report['error']}\nStopped there: the totals above count only the pairs of calls (with "
+            "and without) that both finished."
+        )
     return code

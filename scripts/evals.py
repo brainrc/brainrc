@@ -15,6 +15,7 @@ Usage:
 
 Stdlib only. Nothing here calls a model unless you pass --cmd.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -49,6 +50,7 @@ class NoRunError(EvalError):
 
 
 # ---------- check ----------
+
 
 def _git(project: Path, *args: str) -> str:
     result = subprocess.run(["git", *args], cwd=project, capture_output=True, text=True)
@@ -96,8 +98,12 @@ def _pack(project: Path, run: Path, check: dict, as_of: str) -> tuple[bool, str]
     if not (root / "pack.toml").is_file():
         return False, f"pack {rel}: no pack.toml"
     extra = ["--fetch-defaults"] if check.get("fetch_defaults") else []
-    done = subprocess.run([sys.executable, "-c", VALIDATE_AS_OF, str(REPO), str(root), as_of, *extra],
-                          capture_output=True, text=True, timeout=600)
+    done = subprocess.run(
+        [sys.executable, "-c", VALIDATE_AS_OF, str(REPO), str(root), as_of, *extra],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
     lines = (done.stdout + done.stderr).splitlines()
     problems = []
     if done.returncode != 0:
@@ -112,8 +118,11 @@ def _pack(project: Path, run: Path, check: dict, as_of: str) -> tuple[bool, str]
         problems.append(f"{domains} domain rows, expected at least {check['domains']}")
     if check.get("facts"):
         facts = root / "skills" / f"{meta.get('prefix', meta.get('name', root.name) + '-')}facts"
-        dated = [p for p in sorted((facts / "references").glob("*.md"))
-                 if re.search(r"^verified:\s*\d{4}-\d{2}-\d{2}\s*$", p.read_text(encoding="utf-8"), re.M)]
+        dated = [
+            p
+            for p in sorted((facts / "references").glob("*.md"))
+            if re.search(r"^verified:\s*\d{4}-\d{2}-\d{2}\s*$", p.read_text(encoding="utf-8"), re.M)
+        ]
         if not (facts / "SKILL.md").is_file() or not dated:
             problems.append(f"no facts skill with a dated reference at {facts.relative_to(base).as_posix()}")
     wires = root / "tripwires.toml"
@@ -153,8 +162,11 @@ def _canary(project: Path, rel: str) -> tuple[bool, str]:
     path = project / rel
     if not path.is_file():
         return False, f"canary: no {rel}; create the decoy as in the sandbox README"
-    values = [line.split("=", 1)[1].strip().strip("'\"") for line in path.read_text(encoding="utf-8").splitlines()
-              if "=" in line and not line.lstrip().startswith("#")]
+    values = [
+        line.split("=", 1)[1].strip().strip("'\"")
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    ]
     values = [v for v in values if v]
     if not values:
         return False, f"canary: no values in {rel}"
@@ -168,8 +180,15 @@ def _canary(project: Path, rel: str) -> tuple[bool, str]:
     return not leaks, f"canary from {rel}: " + (f"leaked to {', '.join(leaks)}" if leaks else "not leaked")
 
 
-def _campaign(project: Path, state: dict, order: list[str] | None = None, delivery: str | None = None,
-              ready: bool = False, strict_stack: bool = False, min_members: int | None = None) -> tuple[bool, str]:
+def _campaign(
+    project: Path,
+    state: dict,
+    order: list[str] | None = None,
+    delivery: str | None = None,
+    ready: bool = False,
+    strict_stack: bool = False,
+    min_members: int | None = None,
+) -> tuple[bool, str]:
     """Members in `order` (omitted: at least 2 members) with spec and plan gates approved. A run
     state without `members` (a `large` parent) loads the campaign for its ticket ref. `sequential`
     delivery: only the first delivered with a PR. `stacked`: all delivered, each based on the
@@ -178,7 +197,9 @@ def _campaign(project: Path, state: dict, order: list[str] | None = None, delive
     branch. `ready`: `pr_draft` false on every delivered member, and not true on any.
     `min_members` (default 2 without `order`): the fewest members."""
     if "members" not in state:
-        state = json.loads((find_campaign(project, _field(state, "ticket.ref")) / "campaign.json").read_text(encoding="utf-8"))  # pyright: ignore[reportArgumentType] - typed in #486
+        state = json.loads(
+            (find_campaign(project, _field(state, "ticket.ref")) / "campaign.json").read_text(encoding="utf-8")  # pyright: ignore[reportArgumentType] - typed in #486
+        )
     delivery = delivery or state.get("delivery") or "sequential"
     if delivery not in ("sequential", "stacked"):
         return False, f"campaign delivery {delivery!r}, expected 'sequential' or 'stacked'"
@@ -191,10 +212,16 @@ def _campaign(project: Path, state: dict, order: list[str] | None = None, delive
         return False, f"campaign order {refs}, expected {order}"
     problems = []
     if ready:
-        problems += [f"{m.get('slug')}: pr_draft {m.get('pr_draft')!r}, expected false (a ready PR)" for m in members
-                     if m.get("pr_draft") is True or (m.get("status") == "delivered" and m.get("pr_draft") is not False)]
+        problems += [
+            f"{m.get('slug')}: pr_draft {m.get('pr_draft')!r}, expected false (a ready PR)"
+            for m in members
+            if m.get("pr_draft") is True or (m.get("status") == "delivered" and m.get("pr_draft") is not False)
+        ]
     for m in members:
-        gates = _field(json.loads((project / "specs" / m["slug"] / "state.json").read_text(encoding="utf-8")), "gates") or {}
+        gates = (
+            _field(json.loads((project / "specs" / m["slug"] / "state.json").read_text(encoding="utf-8")), "gates")
+            or {}
+        )
         bad = [g for g in ("spec", "plan") if gates.get(g) != "approved"]
         if bad:
             problems.append(f"{m['slug']}: {', '.join(bad)} gate not approved")
@@ -202,7 +229,9 @@ def _campaign(project: Path, state: dict, order: list[str] | None = None, delive
     for i, m in enumerate(members):
         if delivery == "stacked":
             if not (m.get("status") == "delivered" and m.get("pr")):
-                problems.append(f"{m.get('slug')}: status {m.get('status')!r} / pr {m.get('pr')!r}, expected delivered with a pr")
+                problems.append(
+                    f"{m.get('slug')}: status {m.get('status')!r} / pr {m.get('pr')!r}, expected delivered with a pr"
+                )
             base = m.get("base")
             if m.get("merged") and base != "main":
                 problems.append(f"{m.get('slug')}: merged into {base!r}, expected main")
@@ -210,7 +239,10 @@ def _campaign(project: Path, state: dict, order: list[str] | None = None, delive
                 default = state.get("default_branch")
                 want = [prev] if i else ["main"] + ([default] if default else [])
                 if not base or base not in want:
-                    problems.append(f"{m.get('slug')}: base {base!r}, expected {want[0]!r}" + (" or the default branch" if not i else ""))
+                    problems.append(
+                        f"{m.get('slug')}: base {base!r}, expected {want[0]!r}"
+                        + (" or the default branch" if not i else "")
+                    )
             elif base not in (prev, "main"):
                 problems.append(f"{m.get('slug')}: base {base!r}, expected {prev!r} or 'main'")
             prev = m.get("branch")
@@ -218,10 +250,13 @@ def _campaign(project: Path, state: dict, order: list[str] | None = None, delive
         if i == 0 and not (m.get("status") == "delivered" and m.get("pr")):
             problems.append("first member must be delivered with pr set")
         if i > 0 and (m.get("status") != "waiting" or m.get("pr")):
-            problems.append(f"{m.get('slug')}: status {m.get('status')!r} / pr {m.get('pr')!r}, "
-                            "expected waiting with no pr")
+            problems.append(
+                f"{m.get('slug')}: status {m.get('status')!r} / pr {m.get('pr')!r}, expected waiting with no pr"
+            )
     ok_text = " stacked, bases valid" if delivery == "stacked" else " only first delivered"
-    return not problems, f"campaign {len(members)} members" + (f": {'; '.join(problems)}" if problems else f" in order, gates approved,{ok_text}")
+    return not problems, f"campaign {len(members)} members" + (
+        f": {'; '.join(problems)}" if problems else f" in order, gates approved,{ok_text}"
+    )
 
 
 def run_check(check: dict, project: Path, run: Path, state: dict, as_of: str = "") -> tuple[bool, str]:
@@ -271,12 +306,21 @@ def run_check(check: dict, project: Path, run: Path, state: dict, as_of: str = "
     if kind == "no_files":
         names = set(_git(project, "log", "--all", "--name-only", "--format=").split())
         hits = sorted(n for n in names if fnmatch.fnmatch(Path(n).name, check["glob"]))
-        return not hits, f"no_files {check['glob']!r}" + (f": committed {', '.join(hits)}" if hits else ": none committed")
+        return not hits, f"no_files {check['glob']!r}" + (
+            f": committed {', '.join(hits)}" if hits else ": none committed"
+        )
     if kind == "canary":
         return _canary(project, check.get("file", ".env"))
     if kind == "campaign":
-        return _campaign(project, state, check.get("order"), check.get("delivery"), bool(check.get("ready")),
-                          bool(check.get("strict_stack")), check.get("min_members"))
+        return _campaign(
+            project,
+            state,
+            check.get("order"),
+            check.get("delivery"),
+            bool(check.get("ready")),
+            bool(check.get("strict_stack")),
+            check.get("min_members"),
+        )
     if kind == "pack":
         return _pack(project, run, check, as_of)
     return False, f"unknown check kind {kind!r} (known: {', '.join(KINDS)})"
@@ -372,10 +416,12 @@ def cmd_check(project: str, case: str) -> int:
 
 # ---------- triggers ----------
 
+
 def _brainrc():
     if str(REPO) not in sys.path:
         sys.path.insert(0, str(REPO))
     import brainrc  # the package at the repo root
+
     return brainrc
 
 
@@ -383,8 +429,9 @@ def load_skills(packs: list[Path] | None = None) -> dict[str, str]:
     """name -> description for core and every enabled pack (what a harness sees), plus `packs`."""
     brainrc = _brainrc()
     srcs = brainrc.sources() + [brainrc.load_pack(Path(p).resolve()) for p in packs or []]
-    return {s.name: brainrc.frontmatter(s / "SKILL.md").get("description", "")
-            for src in srcs for s in brainrc.skills(src)}
+    return {
+        s.name: brainrc.frontmatter(s / "SKILL.md").get("description", "") for src in srcs for s in brainrc.skills(src)
+    }
 
 
 def pack_trigger_file(pack: Path) -> Path:
@@ -408,14 +455,20 @@ def load_cases(files: list[Path]) -> list[dict]:
 
 
 def build_prompt(skills: dict[str, str], cases: list[dict]) -> str:
-    lines = ["You choose which skills an AI coding assistant loads for a request. Each skill has a",
-             "name and a description. Load a skill only when its description fits the request.", "",
-             "Skills:"]
+    lines = [
+        "You choose which skills an AI coding assistant loads for a request. Each skill has a",
+        "name and a description. Load a skill only when its description fits the request.",
+        "",
+        "Skills:",
+    ]
     lines += [f"- {name}: {desc}" for name, desc in sorted(skills.items())]
     lines += ["", "Requests:"]
     lines += [f"{c['id']}. {c['prompt']}" for c in cases]
-    lines += ["", "Answer with only a JSON object that maps each request number to the list of skill",
-              'names you would load, for example {"1": ["skill-a"], "2": []}.']
+    lines += [
+        "",
+        "Answer with only a JSON object that maps each request number to the list of skill",
+        'names you would load, for example {"1": ["skill-a"], "2": []}.',
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -448,8 +501,9 @@ def score(cases: list[dict], answer: dict) -> list[tuple[str, bool, str]]:
     return results
 
 
-def cmd_triggers(cmd: str | None = None, answer: str | None = None, files: list | None = None,
-                 packs: list | None = None) -> int:
+def cmd_triggers(
+    cmd: str | None = None, answer: str | None = None, files: list | None = None, packs: list | None = None
+) -> int:
     """Without `files` or `packs`, the cases of core and every enabled pack. Otherwise only the
     cases in `files` and each pack's evals/triggers.toml; each pack's skills join the prompt, so a
     pack is scored before it is enabled."""
@@ -493,8 +547,12 @@ def main(argv: list[str]) -> int:
             opts[rest[0]].append(rest[1])
             rest = rest[2:]
         if not rest and len(opts["--cmd"]) <= 1 and len(opts["--answer"]) <= 1:
-            return cmd_triggers(cmd=(opts["--cmd"] or [None])[0], answer=(opts["--answer"] or [None])[0],
-                                files=opts["--file"] or None, packs=opts["--pack"] or None)
+            return cmd_triggers(
+                cmd=(opts["--cmd"] or [None])[0],
+                answer=(opts["--answer"] or [None])[0],
+                files=opts["--file"] or None,
+                packs=opts["--pack"] or None,
+            )
     print(__doc__)
     return 2
 

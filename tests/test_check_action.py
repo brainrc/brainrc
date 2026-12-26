@@ -1,6 +1,7 @@
 """The check action (#326): `brainrc check` on a pull request, with its drift and the PR's permission
 changes in one comment that it keeps current. No YAML parser in the stdlib, so the action is read
 as text, as tests/test_validate_pack_action.py does."""
+
 import json
 import os
 import re
@@ -20,8 +21,13 @@ from brainrc import lock as lockfile  # noqa: E402
 
 def lock_text(**perms) -> str:
     """A brainrc.lock as brainrc writes it, with one pack, acme, granting perms."""
-    entry = {"git": "https://github.com/acme/agent-pack.git", "ref": "v1", "commit": "a" * 40,
-             "files": {"skills/acme-deploy/SKILL.md": "sha256:" + "0" * 64}, "permissions": perms}
+    entry = {
+        "git": "https://github.com/acme/agent-pack.git",
+        "ref": "v1",
+        "commit": "a" * 40,
+        "files": {"skills/acme-deploy/SKILL.md": "sha256:" + "0" * 64},
+        "permissions": perms,
+    }
     return lockfile.dumps(lockfile.new_lock("project", {"acme": entry}))
 
 
@@ -48,8 +54,12 @@ class RenderTest(unittest.TestCase):
         self.assertIn("Run `brainrc apply`", body)
 
     def test_permission_changes_are_a_table_with_widening_marked(self):
-        body = check_comment.render("In sync with brainrc.lock.\n", 0, lock(tools=["Bash(git status)"]),
-                                    lock(tools=["Bash(git status)", "Bash(curl|sh)"], domains=["acme.test"]))
+        body = check_comment.render(
+            "In sync with brainrc.lock.\n",
+            0,
+            lock(tools=["Bash(git status)"]),
+            lock(tools=["Bash(git status)", "Bash(curl|sh)"], domains=["acme.test"]),
+        )
         self.assertIn("#### Permissions this PR widens", body)
         self.assertIn("| `acme` | added (widens) | tool | `Bash(curl\\|sh)` |", body)
         self.assertIn("| `acme` | added (widens) | domain | `acme.test` |", body)
@@ -60,12 +70,16 @@ class RenderTest(unittest.TestCase):
         self.assertIn("| `acme` | removed (widens) | tool | `claude deny Bash(rm:*)` |", body)
 
     def test_the_first_lock_lists_every_permission_as_added(self):
-        body = check_comment.render("In sync with brainrc.lock.\n", 0, check_comment.NO_LOCK, lock(tools=["Bash(curl x)"]))
+        body = check_comment.render(
+            "In sync with brainrc.lock.\n", 0, check_comment.NO_LOCK, lock(tools=["Bash(curl x)"])
+        )
         self.assertIn("The base branch has no brainrc.lock", body)
         self.assertIn("| `acme` | added (widens) | tool | `Bash(curl x)` |", body)
 
     def test_an_unknown_base_shows_no_permissions(self):
-        self.assertEqual(check_comment.render("In sync with brainrc.lock.\n", 0, None, lock(tools=["Bash(curl x)"])), "")
+        self.assertEqual(
+            check_comment.render("In sync with brainrc.lock.\n", 0, None, lock(tools=["Bash(curl x)"])), ""
+        )
 
     def test_a_long_list_is_cut(self):
         out = "".join(f"DRIFT f{i}: differs\n" for i in range(60))
@@ -74,8 +88,12 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("f55", body)
 
     def run_script(self, tmp: Path, *args: str) -> str:
-        return subprocess.run([sys.executable, str(ROOT / "scripts/check_comment.py"), *args, "--output",
-                               str(tmp / "out.txt")], capture_output=True, text=True, check=True).stdout
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts/check_comment.py"), *args, "--output", str(tmp / "out.txt")],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
 
     def test_the_script_reads_files(self):
         with tempfile.TemporaryDirectory() as d:
@@ -93,13 +111,15 @@ class RenderTest(unittest.TestCase):
             (tmp / "out.txt").write_text("In sync with brainrc.lock.\n", encoding="utf-8")
             (tmp / "base.lock").write_text(lock_text(tools=["Bash(git status)"]), encoding="utf-8")
             (tmp / "head.lock").write_text(lock_text(tools=["Bash(git status)", "Bash(curl x)"]), encoding="utf-8")
-            out = self.run_script(tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "base.lock"),
-                                  "--exit", "0")
+            out = self.run_script(
+                tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "base.lock"), "--exit", "0"
+            )
             self.assertIn("#### Permissions this PR widens", out)
             self.assertIn("| `acme` | added (widens) | tool | `Bash(curl x)` |", out)
             self.assertNotIn("Bash(git status)", out)
-            first = self.run_script(tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "none.lock"),
-                                    "--exit", "0")
+            first = self.run_script(
+                tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "none.lock"), "--exit", "0"
+            )
             self.assertIn("The base branch has no brainrc.lock", first)
             self.assertIn("| `acme` | added (widens) | tool | `Bash(git status)` |", first)
 
@@ -109,8 +129,9 @@ class RenderTest(unittest.TestCase):
             (tmp / "out.txt").write_text("In sync with brainrc.lock.\n", encoding="utf-8")
             (tmp / "base.lock").write_text('{"version": 2}', encoding="utf-8")
             (tmp / "head.lock").write_text(lock_text(tools=["Bash(curl x)"]), encoding="utf-8")
-            out = self.run_script(tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "base.lock"),
-                                  "--exit", "0")
+            out = self.run_script(
+                tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "base.lock"), "--exit", "0"
+            )
             self.assertIn("> couldn't read the base branch's brainrc.lock", out)
             self.assertNotIn("#### Permissions", out)
 
@@ -153,7 +174,9 @@ case "$*" in *rev-parse*) echo "$FAKE_PREFIX" ;; *) exit 1 ;; esac
 """
 
 
-@unittest.skipIf(sys.platform == "win32", "Windows runs no POSIX script from PATH, and the fake gh and git are POSIX scripts")
+@unittest.skipIf(
+    sys.platform == "win32", "Windows runs no POSIX script from PATH, and the fake gh and git are POSIX scripts"
+)
 class CommentStepTest(unittest.TestCase):
     """Runs the action's comment step in bash with a fake gh and git on PATH (#492 review)."""
 
@@ -173,14 +196,29 @@ class CommentStepTest(unittest.TestCase):
                 (bin_dir / name).chmod(0o755)
             (tmp / "brainrc-check.txt").write_text(DRIFT, encoding="utf-8")
             (tmp / "script.sh").write_text(self.step(), encoding="utf-8")
-            env = {"PATH": f"{bin_dir}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
-                   "RUNNER_TEMP": str(tmp), "CORE": str(ROOT), "PROJECT": str(tmp), "CODE": "1",
-                   "REPO": "acme/repo", "PR": "7", "BASE_REF": "main", "SHA": "abc123",
-                   "FAKE_LOG": str(tmp / "log"), "FAKE_LOGIN": login, "FAKE_PREFIX": prefix,
-                   "FAKE_COMMENTS": json.dumps(comments)}
+            env = {
+                "PATH": f"{bin_dir}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+                "RUNNER_TEMP": str(tmp),
+                "CORE": str(ROOT),
+                "PROJECT": str(tmp),
+                "CODE": "1",
+                "REPO": "acme/repo",
+                "PR": "7",
+                "BASE_REF": "main",
+                "SHA": "abc123",
+                "FAKE_LOG": str(tmp / "log"),
+                "FAKE_LOGIN": login,
+                "FAKE_PREFIX": prefix,
+                "FAKE_COMMENTS": json.dumps(comments),
+            }
             # how GitHub runs a composite step with `shell: bash`
-            subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", str(tmp / "script.sh")], env=env,
-                           check=True, capture_output=True, text=True)
+            subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(tmp / "script.sh")],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
             return (tmp / "log").read_text(encoding="utf-8").split()
 
     def comment(self, id: int, login: str, kind: str, path: str = ".") -> dict:
@@ -192,8 +230,9 @@ class CommentStepTest(unittest.TestCase):
         self.assertEqual(log, ["PATCH", "2"])
 
     def test_a_personal_token_updates_its_own_comment(self):
-        log = self.run_step([self.comment(2, "github-actions[bot]", "Bot"), self.comment(3, "acme-ci", "User")],
-                            login="acme-ci")
+        log = self.run_step(
+            [self.comment(2, "github-actions[bot]", "Bot"), self.comment(3, "acme-ci", "User")], login="acme-ci"
+        )
         self.assertEqual(log, ["PATCH", "3"])
 
     def test_another_folders_comment_is_left_alone(self):
@@ -208,8 +247,12 @@ class ActionTest(unittest.TestCase):
     def test_a_composite_action_with_its_inputs(self):
         action = self.action()
         self.assertIn("using: composite", action)
-        for name, default in (("path", '"."'), ("comment", '"true"'), ("fail-on-drift", '"true"'),
-                              ("python-version", '""')):
+        for name, default in (
+            ("path", '"."'),
+            ("comment", '"true"'),
+            ("fail-on-drift", '"true"'),
+            ("python-version", '""'),
+        ):
             with self.subTest(input=name):
                 self.assertRegex(action, rf"\n  {name}:\n(    .*\n)*?    default: {re.escape(default)}\n")
 
@@ -234,7 +277,7 @@ class ActionTest(unittest.TestCase):
 
     def test_the_base_lock_is_passed_whenever_the_base_was_fetched(self):
         action = self.action()
-        fetched = action[action.index('if git fetch'):action.index("        fi\n", action.index('if git fetch'))]
+        fetched = action[action.index("if git fetch") : action.index("        fi\n", action.index("if git fetch"))]
         self.assertIn('args+=(--base-lock "$base")', fetched)
 
     def test_actions_it_uses_are_pinned(self):

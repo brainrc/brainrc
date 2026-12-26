@@ -1,4 +1,5 @@
 """Validation: frontmatter, references, packs, tripwires, and local tripwires (used in CI)."""
+
 from __future__ import annotations
 
 import fnmatch
@@ -60,7 +61,6 @@ FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
 MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 
 
-
 AGENT_TAG = re.compile(r"\[agent:\s*([a-z0-9-]+)\]")
 
 
@@ -73,8 +73,15 @@ SKILL_MENTION = re.compile(r"`([a-z0-9-]+)` skill")
 PROSE_SKILL = re.compile(r"\b(?i:the)\s+([a-z0-9]+(?:-[a-z0-9]+)+)\s+skill(?![-\w]|\s+(?:sets?|trees?|levels?)\b)")
 
 
-def _check_references(src: Source, path: Path, agent_names: set[str], skill_names: set[str],
-                      links: bool = True, tags: bool = True, prose: bool = False) -> list[str]:
+def _check_references(
+    src: Source,
+    path: Path,
+    agent_names: set[str],
+    skill_names: set[str],
+    links: bool = True,
+    tags: bool = True,
+    prose: bool = False,
+) -> list[str]:
     """Broken relative links, unknown `[agent: x]` tags and skills named as "`x` skill" (tags), and,
     with prose, unknown skills named as "the x skill"."""
     rel = src.rel(path)
@@ -91,9 +98,11 @@ def _check_references(src: Source, path: Path, agent_names: set[str], skill_name
         if (via := gitlinks.resolve(at)) != at and via.exists():  # through git's stand-in for a link
             if copies.copying():  # apply copies what the stand-in points to
                 continue
-            errors.append(f"{rel}: link `{target}` goes through a link git checked out as a plain file "
-                          "(symlinks off); set link_mode = \"copy\", or clone the pack again with "
-                          "core.symlinks on")
+            errors.append(
+                f"{rel}: link `{target}` goes through a link git checked out as a plain file "
+                '(symlinks off); set link_mode = "copy", or clone the pack again with '
+                "core.symlinks on"
+            )
             continue
         errors.append(f"{rel}: broken link `{target}`")
     if tags:
@@ -102,8 +111,11 @@ def _check_references(src: Source, path: Path, agent_names: set[str], skill_name
     if prose:
         firsts = [n.split("-", 1)[0] for n in skill_names]
         heads = {h for h in firsts if firsts.count(h) > 1} | {src.prefix.split("-", 1)[0]} - {""}
-        errors += [f"{rel}: unknown skill `{s}` (named as \"the {s} skill\")" for s in PROSE_SKILL.findall(text)
-                   if s not in skill_names and s.split("-", 1)[0] in heads]
+        errors += [
+            f'{rel}: unknown skill `{s}` (named as "the {s} skill")'
+            for s in PROSE_SKILL.findall(text)
+            if s not in skill_names and s.split("-", 1)[0] in heads
+        ]
     return errors
 
 
@@ -131,9 +143,11 @@ def coverage_findings(src: Source, agent_names: set[str], skill_names: set[str])
         errors += _check_references(src, f, agent_names, skill_names, links=False, tags=False, prose=True)
     for f in markdown_files("rules", src):
         errors += _check_references(src, f, agent_names, skill_names, links=False, prose=True)
-        warnings += [f"{src.rel(f)}: relative link `{t}` won't resolve once the rule is rendered; link a URL"
-                     for t in MD_LINK.findall(FENCE.sub("", f.read_text()))
-                     if not (re.match(r"^[a-z]+:", t) or t.startswith("#") or "<" in t)]
+        warnings += [
+            f"{src.rel(f)}: relative link `{t}` won't resolve once the rule is rendered; link a URL"
+            for t in MD_LINK.findall(FENCE.sub("", f.read_text()))
+            if not (re.match(r"^[a-z]+:", t) or t.startswith("#") or "<" in t)
+        ]
     for f in [] if src.is_core else _docs(src):
         errors += _check_references(src, f, agent_names, skill_names, prose=True)
     return errors, warnings
@@ -143,13 +157,16 @@ def coverage_findings(src: Source, agent_names: set[str], skill_names: set[str])
 RESERVED_SKILL_NAMES = frozenset({"review", "plan", "init", "help", "status", "compact"})
 
 
-def _validate_source(src: Source, agent_names: set[str], skill_names: set[str], plugins=(),
-                     local_tripwires: Path | None = None) -> list[str]:
+def _validate_source(
+    src: Source, agent_names: set[str], skill_names: set[str], plugins=(), local_tripwires: Path | None = None
+) -> list[str]:
     errors = []
     if src.is_core:
-        errors += [f"overrides/{name}/plugin.js: missing, but harnesses.toml [{name}] sets `plugin`"
-                   for name, h in load_harnesses(include_disabled=True).items()
-                   if "plugin" in h and not (src.root / "overrides" / name / "plugin.js").is_file()]
+        errors += [
+            f"overrides/{name}/plugin.js: missing, but harnesses.toml [{name}] sets `plugin`"
+            for name, h in load_harnesses(include_disabled=True).items()
+            if "plugin" in h and not (src.root / "overrides" / name / "plugin.js").is_file()
+        ]
     for s in skills(src):
         rel = src.rel(s)
         meta = frontmatter(s / "SKILL.md")
@@ -171,13 +188,22 @@ def _validate_source(src: Source, agent_names: set[str], skill_names: set[str], 
             errors += _check_references(src, md, agent_names, skill_names)
 
     if src.is_core or src.default:
-        errors += [f"{src.rel(s)}: skill name `{s.name}` is reserved (a harness built-in); use a `brainrc-` name"
-                   for s in skills(src) if s.name in RESERVED_SKILL_NAMES]
+        errors += [
+            f"{src.rel(s)}: skill name `{s.name}` is reserved (a harness built-in); use a `brainrc-` name"
+            for s in skills(src)
+            if s.name in RESERVED_SKILL_NAMES
+        ]
     if src.is_core:
-        errors += [f"{src.rel(r)}: missing `trigger` frontmatter (Antigravity drops the rule without it)"
-                   for r in markdown_files("rules", src) if not frontmatter(r).get("trigger")]
-        errors += [f"{src.rel(r)}: missing `alwaysApply: true` frontmatter (Cursor loads the rule only on request without it)"
-                   for r in markdown_files("rules", src) if str(frontmatter(r).get("alwaysApply")).lower() != "true"]
+        errors += [
+            f"{src.rel(r)}: missing `trigger` frontmatter (Antigravity drops the rule without it)"
+            for r in markdown_files("rules", src)
+            if not frontmatter(r).get("trigger")
+        ]
+        errors += [
+            f"{src.rel(r)}: missing `alwaysApply: true` frontmatter (Cursor loads the rule only on request without it)"
+            for r in markdown_files("rules", src)
+            if str(frontmatter(r).get("alwaysApply")).lower() != "true"
+        ]
 
     for f in markdown_files("agents", src):
         rel = src.rel(f)
@@ -187,8 +213,7 @@ def _validate_source(src: Source, agent_names: set[str], skill_names: set[str], 
         if not meta.get("description"):
             errors.append(f"{rel}: missing `description`")
         tools = {t.strip() for t in meta.get("tools", "").split(",") if t.strip()}
-        errors += [f"{rel}: unknown tool `{t}`"
-                   for t in sorted(tools - KNOWN_TOOLS) if not t.startswith("mcp__")]
+        errors += [f"{rel}: unknown tool `{t}`" for t in sorted(tools - KNOWN_TOOLS) if not t.startswith("mcp__")]
         if meta.get("model") and meta["model"] not in KNOWN_MODELS and not MODEL_ID.match(meta["model"]):
             errors.append(f"{rel}: unknown model `{meta['model']}`")
         errors += _check_references(src, f, agent_names, skill_names)
@@ -207,13 +232,18 @@ def _validate_source(src: Source, agent_names: set[str], skill_names: set[str], 
             errors.append(f"{src.rel(fragment)}: invalid JSON ({e})")
         harness = harnesses.get(fragment.parent.name, {})
         if HOOKS_DIR_PLACEHOLDER in fragment.read_text() and "hooks_dir" not in harness:
-            errors.append(f"{src.rel(fragment)}: uses {HOOKS_DIR_PLACEHOLDER} but harnesses.toml "
-                          f"[{fragment.parent.name}] has no hooks_dir")
+            errors.append(
+                f"{src.rel(fragment)}: uses {HOOKS_DIR_PLACEHOLDER} but harnesses.toml "
+                f"[{fragment.parent.name}] has no hooks_dir"
+            )
 
     if not src.is_core:
-        errors += [f"{src.rel(p)}: no harness in harnesses.toml loads a plugin from overrides/{p.parent.name}/ "
-                   "(only one with `plugin` set does)" for p in sorted(overrides.glob("*/plugin.js"))
-                   if "plugin" not in harnesses.get(p.parent.name, {})]
+        errors += [
+            f"{src.rel(p)}: no harness in harnesses.toml loads a plugin from overrides/{p.parent.name}/ "
+            "(only one with `plugin` set does)"
+            for p in sorted(overrides.glob("*/plugin.js"))
+            if "plugin" not in harnesses.get(p.parent.name, {})
+        ]
         errors += _validate_pack(src)
         errors += extension_errors(src, list(plugins), skill_names, agent_names)
     errors += _check_tripwires(src)
@@ -234,8 +264,9 @@ def pack_toml_findings(src: Source) -> tuple[list[str], list[str]]:
     text = path.read_text()
     known = schema.load("pack.toml")
     unknown: list[tuple[tuple, str]] = []
-    errors = [f"{where}: {e}" for e in schema.errors(src.meta, known, unknown=unknown)
-              if not e.startswith("id:")]  # check_pack_names reports any bad `id`, apply too
+    errors = [
+        f"{where}: {e}" for e in schema.errors(src.meta, known, unknown=unknown) if not e.startswith("id:")
+    ]  # check_pack_names reports any bad `id`, apply too
     errors += pack_scope.check(src.meta.get("scope"), where)
     errors += audit_facts.claim_errors(src)
     errors += guard.check(src.meta, where)
@@ -245,11 +276,12 @@ def pack_toml_findings(src: Source) -> tuple[list[str], list[str]]:
         hint = did_you_mean(key, _known_keys(known, table))
         path_ = tuple(map(str, (*table, key)))
         if "scope" in map(str, table):  # ignored, it would widen the scope to everywhere: fail
-            errors.append(f"{where}:{key_line(text, path_)}: unknown key `{'.'.join(path_)}`{hint}; "
-                          "a scope key brainrc doesn't know would make the pack apply everywhere")
+            errors.append(
+                f"{where}:{key_line(text, path_)}: unknown key `{'.'.join(path_)}`{hint}; "
+                "a scope key brainrc doesn't know would make the pack apply everywhere"
+            )
             continue
-        warnings.append(f"{where}:{key_line(text, path_)}: unknown key `{'.'.join(path_)}`{hint}; "
-                        "brainrc ignores it")
+        warnings.append(f"{where}:{key_line(text, path_)}: unknown key `{'.'.join(path_)}`{hint}; brainrc ignores it")
     return errors, warnings
 
 
@@ -263,7 +295,11 @@ def _known_keys(known: dict, table: tuple) -> dict:
     if path[-1] == "scope":
         return defs.get("scope", {}).get("properties", {})
     if path[0] == "guard":
-        return defs.get("guard" if len(path) == 1 else "guard_rule", {}).get("properties", {}) if len(path) in (1, 3) else {}
+        return (
+            defs.get("guard" if len(path) == 1 else "guard_rule", {}).get("properties", {})
+            if len(path) in (1, 3)
+            else {}
+        )
     return {}
 
 
@@ -318,8 +354,10 @@ def _check_tripwires(src: Source) -> list[str]:
         for name, text in instructions:
             hits = [line for line in text.splitlines() if _tripped(line, pattern, allow)]
             if hits:
-                errors.append(f"{src.rel(pack_toml)}:{_text_line(pack_toml, name, hits[0])}: "
-                              f"[{name}] instructions: tripwire {tid}: {t.get('message', t['pattern'])}")
+                errors.append(
+                    f"{src.rel(pack_toml)}:{_text_line(pack_toml, name, hits[0])}: "
+                    f"[{name}] instructions: tripwire {tid}: {t.get('message', t['pattern'])}"
+                )
     return errors
 
 
@@ -336,8 +374,11 @@ def _tripped(line: str, pattern: re.Pattern, allow: re.Pattern | None) -> bool:
     if allow is None:
         return True
     clauses = [c for c in CLAUSE_END.split(line) if c]
-    return any(pattern.search(c) and not allow.search(c) for c in clauses) \
-        or not any(pattern.search(c) for c in clauses) and not allow.search(line)  # a hit across clauses
+    return (
+        any(pattern.search(c) and not allow.search(c) for c in clauses)
+        or not any(pattern.search(c) for c in clauses)
+        and not allow.search(line)
+    )  # a hit across clauses
 
 
 def _text_line(pack_toml: Path, table: str, text: str) -> int:
@@ -345,7 +386,7 @@ def _text_line(pack_toml: Path, table: str, text: str) -> int:
     line that sets it."""
     lines = pack_toml.read_text().splitlines()
     start = line_of("\n".join(lines), table, "instructions")
-    return next((n for n, line in enumerate(lines[start - 1:], start) if text.strip() in line), start)
+    return next((n for n, line in enumerate(lines[start - 1 :], start) if text.strip() in line), start)
 
 
 LOCAL_TRIPWIRES = "tripwires.local.toml"
@@ -359,8 +400,9 @@ def _tracked_files(src: Source) -> tuple[list[Path], bool]:
     try:
         out = subprocess.run(["git", "-C", str(src.root), "ls-files", "-z"], capture_output=True, check=True)
     except (OSError, subprocess.CalledProcessError):
-        return [p for p in _tripwire_files(src, ["*"])
-                if not any(fnmatch.fnmatch(p.name, pat) for pat in LOCAL_FILES)], False
+        return [
+            p for p in _tripwire_files(src, ["*"]) if not any(fnmatch.fnmatch(p.name, pat) for pat in LOCAL_FILES)
+        ], False
     return sorted(src.root / name for name in out.stdout.decode(errors="replace").split("\0") if name), True
 
 
@@ -388,8 +430,9 @@ def _check_local_tripwires(src: Source, path: Path | None = None) -> list[str]:
     if not path.is_file():
         return [f"{tilde(path)}: not found (--local-tripwires)"] if explicit else []
     files, from_git = _tracked_files(src)
-    errors = [f"{label}: is tracked by git; remove it with `git rm --cached {label}`"
-              for p in files if from_git and p == path]
+    errors = [
+        f"{label}: is tracked by git; remove it with `git rm --cached {label}`" for p in files if from_git and p == path
+    ]
     try:
         terms = _read_toml(path).get("terms", [])
     except ConfigError as e:
@@ -402,30 +445,33 @@ def _check_local_tripwires(src: Source, path: Path | None = None) -> list[str]:
     redact = _redacting()
 
     def found(i: int, t: str, where: str) -> str:
-        return f"local tripwire #{i}{where}" if redact else f"local tripwire: {where or 'contains'} \"{t}\" ({label})"
+        return f"local tripwire #{i}{where}" if redact else f'local tripwire: {where or "contains"} "{t}" ({label})'
 
     for p in files if needles else []:
         if p == path or not (p.is_symlink() or p.is_file()):
             continue
         rel = src.rel(p)
         shown = _redact(rel, needles) if redact else rel
-        errors += [f"{shown}: {found(i, t, ' in the file name' if redact else 'the file name contains')}"
-                   for i, (t, n) in enumerate(needles, 1) if n in rel.casefold()]
+        errors += [
+            f"{shown}: {found(i, t, ' in the file name' if redact else 'the file name contains')}"
+            for i, (t, n) in enumerate(needles, 1)
+            if n in rel.casefold()
+        ]
         if p.is_symlink():  # git commits the link's target path, not the file it points at
             target = config.readlink(p).casefold()
-            errors += [f"{shown}: {found(i, t, ' in the link target' if redact else 'the link target contains')}"
-                       for i, (t, n) in enumerate(needles, 1) if n in target]
+            errors += [
+                f"{shown}: {found(i, t, ' in the link target' if redact else 'the link target contains')}"
+                for i, (t, n) in enumerate(needles, 1)
+                if n in target
+            ]
             continue
         data = p.read_bytes()
         if b"\0" in data[:8192]:
             continue  # binary
         for lineno, line in enumerate(data.decode(errors="replace").splitlines(), 1):
             folded = line.casefold()
-            errors += [f"{shown}:{lineno}: {found(i, t, '')}"
-                       for i, (t, n) in enumerate(needles, 1) if n in folded]
+            errors += [f"{shown}:{lineno}: {found(i, t, '')}" for i, (t, n) in enumerate(needles, 1) if n in folded]
     return errors
-
-
 
 
 def pack_errors(srcs: list[Source]) -> list[tuple[Source, list[str]]]:
@@ -434,13 +480,13 @@ def pack_errors(srcs: list[Source]) -> list[tuple[Source, list[str]]]:
     agent_names = {f.stem for s in srcs for f in markdown_files("agents", s)}
     skill_names = {p.name for s in srcs for p in skills(s)}
     plugins = validators(srcs)
-    found = [(src, _validate_source(src, agent_names, skill_names, plugins)) for src in srcs
-             if not src.is_core]
+    found = [(src, _validate_source(src, agent_names, skill_names, plugins)) for src in srcs if not src.is_core]
     return [(src, errors) for src, errors in found if errors]
 
 
-def cmd_validate(pack: str | None = None, key: str = "", fetch_defaults: bool = False,
-                 local_tripwires: str | None = None) -> int:
+def cmd_validate(
+    pack: str | None = None, key: str = "", fetch_defaults: bool = False, local_tripwires: str | None = None
+) -> int:
     """key: the pack's packs.toml table when doctor checks an enabled pack, so its validator runs
     only if the user trusts it and its tests don't run (`validate --pack` from the command line
     runs both). fetch_defaults: check against core's default packs at the refs core pins.
@@ -470,8 +516,9 @@ def cmd_validate(pack: str | None = None, key: str = "", fetch_defaults: bool = 
     errors = duplicate_packs(srcs) + collisions(srcs, [] if pack and not key else None)
     for src in srcs:
         try:
-            errors += _validate_source(src, agent_names, skill_names, plugins,
-                                       expand(local_tripwires).resolve() if local_tripwires else None)
+            errors += _validate_source(
+                src, agent_names, skill_names, plugins, expand(local_tripwires).resolve() if local_tripwires else None
+            )
         except ConfigError as e:  # a validator plugin that failed
             errors.append(str(e))
     try:
@@ -512,7 +559,8 @@ def cmd_validate(pack: str | None = None, key: str = "", fetch_defaults: bool = 
         print(f"ERROR {e}")
     commands = sum(len(markdown_files("commands", s)) for s in srcs)
     packs = [s.name for s in srcs if not s.is_core]
-    counts = (f"{len(skill_names)} skills, {len(agent_names)} agents, {commands} commands"
-              + (f" (packs: {', '.join(packs)})" if packs else ""))
+    counts = f"{len(skill_names)} skills, {len(agent_names)} agents, {commands} commands" + (
+        f" (packs: {', '.join(packs)})" if packs else ""
+    )
     print(f"{'FAILED' if errors else 'OK'}: {counts}")
     return 1 if errors else 0

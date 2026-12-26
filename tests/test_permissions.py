@@ -1,6 +1,7 @@
 """Permission diff (#289): brainrc.lock records what each pack can do (hooks, MCP servers, tool
 grants, network domains); `status` lists what is added or removed against it, and `apply` asks
 before any widening unless --yes, refusing when there is no terminal to ask in."""
+
 import json
 import os
 import sys
@@ -42,7 +43,8 @@ class PackPermissionsTest(TempRepoCase):
 
     def enable_pack(self, enabled: bool = True) -> None:
         (self.repo / "packs.local.toml").write_text(
-            f"[acme]\npath = '{self.pack.as_posix()}'\nenabled = {str(enabled).lower()}\n")
+            f"[acme]\npath = '{self.pack.as_posix()}'\nenabled = {str(enabled).lower()}\n"
+        )
 
     def run_sync(self, apply: bool, yes: bool = False, code: int = 0) -> str:
         got, out = quiet(brainrc.cmd_sync, apply, None, False, yes)
@@ -59,8 +61,10 @@ class PackPermissionsTest(TempRepoCase):
     def test_the_first_lock_lists_and_records_them_without_asking(self):
         out = self.run_sync(True)
         self.assertIn(f"PERMS     acme      hook     {GUARD}  (first lock: recorded as the baseline)", out)
-        self.assertEqual(self.perms(), {"hooks": [GUARD],
-                                        "tools": ["agent acme-reviewer: Read", "agent acme-reviewer: mcp__docs__search"]})
+        self.assertEqual(
+            self.perms(),
+            {"hooks": [GUARD], "tools": ["agent acme-reviewer: Read", "agent acme-reviewer: mcp__docs__search"]},
+        )
         self.assertEqual(schema.errors(lock.read(self.lock_path), schema.load("brainrc.lock")), [])
         self.assertNotIn("PERMS", self.run_sync(True))
         self.assertIn("Everything in sync.", self.run_sync(False))
@@ -142,13 +146,13 @@ class PackPermissionsTest(TempRepoCase):
         self.run_sync(True)
         data = lock.read(self.lock_path)
         del data["packs"]["acme"]["permissions"]
-        lock.write(self.lock_path, data)
+        lock.write(self.lock_path, data)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         self.assertNotIn("PERMS", self.run_sync(False))  # same files: the same permissions
         self.run_sync(True)
         self.assertIn("hooks", self.perms())  # and now recorded
         data = lock.read(self.lock_path)
         del data["packs"]["acme"]["permissions"]
-        lock.write(self.lock_path, data)
+        lock.write(self.lock_path, data)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         skill = self.pack / "skills/acme-deploy/SKILL.md"
         skill.write_text(skill.read_text() + "Changed.\n")
         out = self.run_sync(True, code=1)  # changed since: nothing vouches for them
@@ -158,7 +162,7 @@ class PackPermissionsTest(TempRepoCase):
         self.run_sync(True)
         data = lock.read(self.lock_path)
         data["packs"]["acme"]["permissions"]["hooks"] = []
-        lock.write(self.lock_path, data)
+        lock.write(self.lock_path, data)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         code, out = quiet(brainrc.cli.cmd_check, "user")
         self.assertEqual(code, 1, out)
         self.assertIn("DRIFT pack acme: its permissions differ from what brainrc.lock records", out)
@@ -169,7 +173,9 @@ class PackPermissionsTest(TempRepoCase):
         self.run_sync(True, yes=True)
         (self.pack / "overrides/claude/settings.fragment.json").write_text("{}")
         out = self.run_sync(True, code=1)
-        self.assertIn("PERMS     acme      - tool   claude deny Bash(rm -rf:*)  (a removed restriction: it widens)", out)
+        self.assertIn(
+            "PERMS     acme      - tool   claude deny Bash(rm -rf:*)  (a removed restriction: it widens)", out
+        )
 
     def test_a_changed_settings_value_is_a_change(self):
         fragment = {"statusLine": {"type": "command", "command": "echo ok"}}
@@ -183,11 +189,15 @@ class PackPermissionsTest(TempRepoCase):
     def test_command_and_list_tool_grants_and_the_validator_are_recorded(self):
         (self.pack / "commands").mkdir(exist_ok=True)
         (self.pack / "commands/acme-ship.md").write_text(
-            "---\ndescription: Ship.\nallowed-tools:\n  - Bash(git push:*)\n  - Read\n---\nShip it.\n")
+            "---\ndescription: Ship.\nallowed-tools:\n  - Bash(git push:*)\n  - Read\n---\nShip it.\n"
+        )
         (self.pack / "validator.py").write_text("def validate(root):\n    return []\n")
-        (self.pack / "pack.toml").write_text((self.pack / "pack.toml").read_text().replace(
-            'requires_core', 'validator = "validator.py"\nrequires_core', 1))
-        out = self.run_sync(True, yes=True)
+        (self.pack / "pack.toml").write_text(
+            (self.pack / "pack.toml")
+            .read_text()
+            .replace("requires_core", 'validator = "validator.py"\nrequires_core', 1)
+        )
+        self.run_sync(True, yes=True)
         perms = self.perms()
         self.assertIn("command acme-ship: Bash(git push:*)", perms["tools"])
         self.assertIn("command acme-ship: Read", perms["tools"])
@@ -198,7 +208,7 @@ class PackPermissionsTest(TempRepoCase):
         self.add_server()
         data = lock.read(self.lock_path)
         del data["packs"]["acme"]["permissions"]
-        lock.write(self.lock_path, data)
+        lock.write(self.lock_path, data)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         out = self.run_sync(True, code=1)  # servers.toml isn't hashed, so the old lock can't speak for it
         self.assertIn("PERMS     acme      + mcp    acme-docs https://docs.acme.example/mcp", out)
         self.assertNotIn("+ hook", out)
@@ -226,7 +236,9 @@ class ProjectPermissionsTest(ProjectCase):
         self.manifest('[packs.team]\npath = "tools/team-pack"\n\n[packs.gatework]\nenabled = false\n')
         self.apply()
         skill = pack / "skills/team-deploy/SKILL.md"
-        skill.write_text(skill.read_text().replace("description:", "allowed-tools: Bash(kubectl apply:*)\ndescription:"))
+        skill.write_text(
+            skill.read_text().replace("description:", "allowed-tools: Bash(kubectl apply:*)\ndescription:")
+        )
         out = self.status()
         self.assertIn("PERMS     team      + tool   skill team-deploy: Bash(kubectl apply:*)", out)
         got, out = quiet(brainrc.cmd_sync, True)
@@ -241,11 +253,15 @@ class ProjectPermissionsTest(ProjectCase):
 
 class LockFormatTest(unittest.TestCase):
     def test_permissions_are_sorted_arrays_one_per_line(self):
-        data = lock.new_lock("user", {"acme": {"path": "~/acme", "files": {},
-                                               "permissions": {"tools": ["b", "a"], "domains": ["x.example"]}}})
+        data = lock.new_lock(
+            "user",
+            {"acme": {"path": "~/acme", "files": {}, "permissions": {"tools": ["b", "a"], "domains": ["x.example"]}}},
+        )
         text = lock.dumps(data)
         self.assertIn('[packs.acme.permissions]\ndomains = [\n  "x.example",\n]\ntools = [\n  "a",\n  "b",\n]\n', text)
-        self.assertEqual(lock.loads(text)["packs"]["acme"]["permissions"], {"domains": ["x.example"], "tools": ["a", "b"]})
+        self.assertEqual(
+            lock.loads(text)["packs"]["acme"]["permissions"], {"domains": ["x.example"], "tools": ["a", "b"]}
+        )
 
 
 class CliTest(unittest.TestCase):

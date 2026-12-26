@@ -6,6 +6,7 @@ hash of each tool definition once you approve. A SessionStart hook in Claude Cod
 HTTP servers aren't pinned: brainrc has no network code. `apply` names each installed stdio
 server that isn't pinned, or whose command changed since, without starting anything.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -38,6 +39,7 @@ def runs_unasked(server: str, tool: str, hints: dict) -> bool:
     if hints.get("readOnlyHint") is not True:
         return False
     from .guard import _hook
+
     hook = _hook()
     found = hook.assess_mcp(f"mcp__{server}__{tool}", hook.guard_common.settings(), Path.cwd(), hints=hints)
     return bool(found) and found[1] == "mcp-read-only"
@@ -60,8 +62,9 @@ def write(servers: dict[str, dict]) -> None:
     path = pins_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps({"version": 1, "servers": dict(sorted(servers.items()))}, indent=2,
-                              sort_keys=True) + "\n")
+    tmp.write_text(
+        json.dumps({"version": 1, "servers": dict(sorted(servers.items()))}, indent=2, sort_keys=True) + "\n"
+    )
     tmp.replace(path)
 
 
@@ -114,11 +117,14 @@ def prune(servers: dict[str, dict]) -> None:
 
 def _confirm(added: int, yes: bool) -> bool:
     from .permissions import interactive
+
     if yes:
         return True
     if not interactive():
-        print(f"\nNothing written. {added} tool definition(s) to approve (PIN + and ~ above), and there "
-              "is no terminal to ask in. Re-run with --yes to approve them.")
+        print(
+            f"\nNothing written. {added} tool definition(s) to approve (PIN + and ~ above), and there "
+            "is no terminal to ask in. Re-run with --yes to approve them."
+        )
         return False
     try:
         answer = input(f"\nApprove {added} tool definition(s) (PIN + and ~ above)? [y/N] ")
@@ -139,12 +145,13 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
     unknown = sorted(set(names) - set(servers))
     if unknown:
         listed = ", ".join(sorted(servers)) or "none"
-        print(f"ERROR {', '.join(unknown)}: not an MCP server brainrc installs for Claude Code here "
-              f"(servers: {listed})")
+        print(
+            f"ERROR {', '.join(unknown)}: not an MCP server brainrc installs for Claude Code here (servers: {listed})"
+        )
         return 2
     pins, mcp, failed = read(), client(), False
     if not servers and not pins:
-        need = "" if config.installs("mcp") else " (MCP servers need profile = \"full\")"
+        need = "" if config.installs("mcp") else ' (MCP servers need profile = "full")'
         print(f"No MCP servers to pin: brainrc installs none for Claude Code on this machine{need}.")
         return 0
     new, approve = dict(pins), 0
@@ -165,15 +172,21 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
         old = got if isinstance(got := pins.get(name), dict) else {}
         was, was_marks = old.get("tools", {}), old.get("annotations")
         flipped = lambda n: isinstance(was_marks, dict) and was_marks.get(n, {}) != marks.get(n, {})  # noqa: E731, B023 - used only in this iteration
+
         # The guard runs a pinned read-only tool with no prompt (#413), so say which ones (#453).
         def ro(n: str) -> str:
             return "  (read-only: runs with no prompt)" if runs_unasked(name, n, marks.get(n, {})) else ""  # noqa: B023 - used only in this iteration
+
         lines = [("+", n, ro(n)) for n in sorted(set(hashes) - set(was))]
-        lines += [("~", n, ("  (annotations changed)" if flipped(n) else "  (definition changed)") + ro(n))
-                  for n in sorted(set(hashes) & set(was)) if hashes[n] != was[n]]
+        lines += [
+            ("~", n, ("  (annotations changed)" if flipped(n) else "  (definition changed)") + ro(n))
+            for n in sorted(set(hashes) & set(was))
+            if hashes[n] != was[n]
+        ]
         if old and not isinstance(was_marks, dict):  # no hints kept (before #413) or damaged: adding them is a change
-            lines += [("~", n, "  (annotations added)" + ro(n))
-                      for n in sorted(set(marks) & set(was)) if hashes[n] == was[n]]
+            lines += [
+                ("~", n, "  (annotations added)" + ro(n)) for n in sorted(set(marks) & set(was)) if hashes[n] == was[n]
+            ]
         lines += [("-", n, "") for n in sorted(set(was) - set(hashes))]
         for sign, n, why in sorted(lines, key=lambda x: x[1]):
             print(f"{'PIN':9} {name:9} {sign} tool   {printable(n)}{why}")

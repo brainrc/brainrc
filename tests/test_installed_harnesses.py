@@ -1,4 +1,5 @@
 """apply touches only harnesses that are installed, and records them in a manifest (#126)."""
+
 import json
 import os
 import shutil
@@ -132,8 +133,10 @@ class InstalledHarnessTest(TempRepoCase):
         self.addCleanup(rmtree, moved.parent)
         brainrc.config.REPO = moved
         quiet(brainrc.cmd_sync, True)
-        self.assertEqual(self.manifest()["roots"], [str(moved), str(moved / "packs/gatework"),
-                                                   str(self.repo), str(self.repo / "packs/gatework")])
+        self.assertEqual(
+            self.manifest()["roots"],
+            [str(moved), str(moved / "packs/gatework"), str(self.repo), str(self.repo / "packs/gatework")],
+        )
 
     def test_an_unreadable_manifest_is_rewritten(self):
         self.settings_home.mkdir(parents=True)

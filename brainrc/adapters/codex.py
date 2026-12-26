@@ -1,5 +1,6 @@
 """Codex: hooks in Claude Code's shape ($CODEX_HOME/hooks.json), and MCP servers as
 `[mcp_servers.<name>]` tables in config.toml, inside a block marked as brainrc's."""
+
 from __future__ import annotations
 
 import json
@@ -10,8 +11,9 @@ from .base import Adapter
 BLOCK_START = "# >>> brainrc mcp servers (written by brainrc apply; edits here are replaced)"
 BLOCK_END = "# <<< brainrc mcp servers"
 # The pre-rename markers: still recognized, so the next apply replaces an old block.
-OLD_BLOCKS = [("# >>> ai-config mcp servers (written by aicfg apply; edits here are replaced)",
-               "# <<< ai-config mcp servers")]
+OLD_BLOCKS = [
+    ("# >>> ai-config mcp servers (written by aicfg apply; edits here are replaced)", "# <<< ai-config mcp servers")
+]
 
 
 def _toml_str(value: str) -> str:
@@ -52,13 +54,13 @@ def blocks(text: str) -> list[tuple[int, int]]:
         if end == -1:
             return spans
         end += len(close)
-        spans.append((start, end + 1 if text[end:end + 1] == "\n" else end))
+        spans.append((start, end + 1 if text[end : end + 1] == "\n" else end))
         pos = spans[-1][1]
 
 
 def _drop(text: str, start: int, end: int) -> str:
     """Remove text[start:end] and one blank line beside it, so removing a block leaves no gap."""
-    if text[end:end + 1] == "\n":
+    if text[end : end + 1] == "\n":
         end += 1
     elif start and text[start - 1] == "\n" and (start == 1 or text[start - 2] == "\n"):
         start -= 1
@@ -75,6 +77,7 @@ class Codex(Adapter):
         # `commandWindows`: "Windows-only command override for command hooks"
         # (https://learn.chatgpt.com/docs/config-file/config-reference). `command` stays for POSIX.
         from .. import hookcmd
+
         return hook | {"commandWindows": hookcmd.line(exe, args, source, None)}
 
     def mcp_text_change(self, text: str, servers: dict[str, dict]) -> tuple[str, list[str], list[str]]:

@@ -3,6 +3,7 @@ now lead to Devin's, and Devin Desktop no longer starts Cascade conversations. I
 ~/.config/devin (skills, AGENTS.md, mcp_config.json, and hooks under "hooks" in config.json, in
 Claude Code's shape with its own tool names).
 """
+
 from __future__ import annotations
 
 from .base import Adapter, server_entry

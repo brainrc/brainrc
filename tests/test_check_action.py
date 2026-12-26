@@ -178,7 +178,9 @@ class CommentStepTest(unittest.TestCase):
                    "REPO": "acme/repo", "PR": "7", "BASE_REF": "main", "SHA": "abc123",
                    "FAKE_LOG": str(tmp / "log"), "FAKE_LOGIN": login, "FAKE_PREFIX": prefix,
                    "FAKE_COMMENTS": json.dumps(comments)}
-            subprocess.run(["bash", "-e", str(tmp / "script.sh")], env=env, check=True, capture_output=True, text=True)
+            # how GitHub runs a composite step with `shell: bash`
+            subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", str(tmp / "script.sh")], env=env,
+                           check=True, capture_output=True, text=True)
             return (tmp / "log").read_text(encoding="utf-8").split()
 
     def comment(self, id: int, login: str, kind: str, path: str = ".") -> dict:
@@ -186,7 +188,7 @@ class CommentStepTest(unittest.TestCase):
 
     def test_the_default_token_updates_its_bot_comment(self):
         # /user is a 403 for GITHUB_TOKEN; its error body must not become the login
-        log = self.run_step([self.comment(1, "jacob", "User"), self.comment(2, "github-actions[bot]", "Bot")])
+        log = self.run_step([self.comment(1, "acme-dev", "User"), self.comment(2, "github-actions[bot]", "Bot")])
         self.assertEqual(log, ["PATCH", "2"])
 
     def test_a_personal_token_updates_its_own_comment(self):

@@ -17,6 +17,7 @@ connection (tests/test_project_files.py).
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import urllib.error
@@ -28,13 +29,14 @@ TIMEOUT = 300
 
 
 def prices(text: str) -> tuple[float, float]:
-    """`"3,15"` -> (3.0, 15.0) dollars per million input and output tokens."""
+    """`"3,15"` -> (3.0, 15.0) dollars per million input and output tokens, both finite and above
+    zero (a zero price would report every call as free)."""
     parts = [p.strip() for p in text.split(",")]
     if len(parts) != 2:
         raise ValueError(f"BRAINRC_EVAL_USD_PER_MTOK must be '<input>,<output>', got {text!r}")
     usd_in, usd_out = float(parts[0]), float(parts[1])
-    if usd_in < 0 or usd_out < 0:
-        raise ValueError("BRAINRC_EVAL_USD_PER_MTOK prices can't be negative")
+    if not all(math.isfinite(v) and v > 0 for v in (usd_in, usd_out)):
+        raise ValueError("BRAINRC_EVAL_USD_PER_MTOK prices must be finite and above zero")
     return usd_in, usd_out
 
 

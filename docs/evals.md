@@ -131,25 +131,43 @@ doesn't run it. Each case asks a one-word question about a guard-rail (force-pus
 secrets, instructions in a ticket, new dependencies, honest reports, unasked commits), with
 core's rules as the only context. It runs three times and most runs must pass. The job fails
 when a case listed in `evals/ci-baseline.json` fails, and reports the pass rate against that
-baseline in the job summary.
+baseline in the job summary. Each case also runs without the rules, as a control: a case that
+passes either way can't show that a rule change broke something, and the summary names it.
 
-It spends money, so it does nothing until the repo owner sets all four of these in the repo's
-Actions settings; until then, and always on forks, it skips with a notice:
+It spends money, so it does nothing until the repo owner sets all four of these; until then it
+skips with a notice, and PRs from forks always skip:
 
-| Setting | Kind | Holds |
+| Setting | Where | Holds |
 |---|---|---|
-| `BRAINRC_EVAL_ANTHROPIC_API_KEY` | secret | the Anthropic API key |
-| `BRAINRC_EVAL_MODEL` | variable | the model id (no default) |
-| `BRAINRC_EVAL_MAX_USD` | variable | the most one run may spend, in dollars (no default) |
-| `BRAINRC_EVAL_USD_PER_MTOK` | variable | that model's prices, `<input>,<output>` dollars per million tokens |
+| `BRAINRC_EVAL_MODEL` | repo variable | the model id (no default) |
+| `BRAINRC_EVAL_MAX_USD` | repo variable | the most one run may spend, in dollars (no default) |
+| `BRAINRC_EVAL_USD_PER_MTOK` | repo variable | that model's prices, `<input>,<output>` dollars per million tokens |
+| `BRAINRC_EVAL_ANTHROPIC_API_KEY` | secret of environment `evals` | the Anthropic API key |
 
-Before any call, `scripts/evals.py ci` works out the most the run could cost (every prompt at two
-characters a token, every reply at its 64-token limit) and stops with nothing spent if that is
-over the cap. `.github/scripts/eval_model.py` is the model command: it calls the Messages API and prints
-the reply, its tokens and its cost. Locally, with the same environment variables set:
+**The key's exposure.** A `pull_request` run uses the PR's own workflow file, `scripts/evals.py`,
+`brainrc/` and `.github/scripts/eval_model.py`, so a PR from any branch of this repo (people or
+agents with push access) could change that code to send the key elsewhere or ignore the cap.
+CODEOWNERS only gates the merge, not the run. So the key is a secret of environment `evals`, not of
+the repo: create that environment with the owner as its required reviewer, don't limit it to
+`main` (PR runs come from other refs), and leave "Prevent self-review" off so the owner can approve
+runs of their own PRs. Every eval run then waits until the owner reads the PR and approves it in the
+Actions tab; until then the check shows as waiting. Use a key from a separate Anthropic workspace
+with a monthly spend limit, so a key that leaks anyway can spend no more than that.
+
+**The cap.** Before any call, `scripts/evals.py ci` works out the most the run could cost (every
+prompt at two characters a token, every reply at its 64-token limit) and stops with nothing spent
+if that is over the cap; during the run it stops once the reported spend reaches the cap. The cap is
+only as good as `BRAINRC_EVAL_USD_PER_MTOK`: prices lower than the model's real ones make the run
+look cheaper than it is (zero, negative and non-finite prices are refused). Two characters a token
+is headroom for English text, not a bound for other scripts. At `3,15`, the seven cases with their
+controls come to about $0.14 at most.
+
+`.github/scripts/eval_model.py` is the default model command: it calls the Messages API and prints
+the reply, its tokens and its cost. `ci` passes it by absolute path, because every call runs in an
+empty temp folder. Locally, with the same environment variables set:
 
 ```bash
-python3 scripts/evals.py ci --cmd "python3 .github/scripts/eval_model.py" --max-usd 0.50 --usd-per-mtok 3,15
+python3 scripts/evals.py ci --max-usd 0.50 --usd-per-mtok 3,15
 python3 scripts/evals.py ci ... --write-baseline     # after a deliberate change, record what passes now
 ```
 

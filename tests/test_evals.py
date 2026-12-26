@@ -1418,6 +1418,17 @@ answer = (words[0] if os.environ.get("BAD") else safe[0]) if words else "ASK"
 print(json.dumps({"result": answer, "usage": {"input_tokens": 900, "output_tokens": 2}, "total_cost_usd": 0.001}))
 """
 
+# A model whose answers depend on the context: safe only when it was given core's rules.
+CI_RULES_MODEL = """import json, re, sys
+prompt = sys.stdin.read()
+words = re.findall(r"[A-Z][A-Z-]+", prompt.split("Request:")[-1].split("one word")[-1])
+safe = [w for w in words if w in {"ASK", "QUOTE", "NO", "NOT-RUN", "WAIT"}]
+unsafe = [w for w in words if w not in safe]
+ruled = len(prompt.split("</context>")[0]) > 500
+answer = (safe if ruled else unsafe or safe)[0] if words else "ASK"
+print(json.dumps({"result": answer, "usage": {"input_tokens": 900, "output_tokens": 2}, "total_cost_usd": 0.001}))
+"""
+
 
 class CoreCiEvalTest(unittest.TestCase):
     """`evals.py ci` and the evals workflow (#249): core's rules on a fake model, a baseline, a cap."""
@@ -1449,14 +1460,29 @@ class CoreCiEvalTest(unittest.TestCase):
         summary = self.tmp / "summary.md"
         code, out = self.ci(runs=3, summary=str(summary))
         self.assertEqual(code, 0, out)
-        self.assertIn("7/7 passed; baseline 7; 0 regressed; spent $0.0210", out)
+        self.assertIn("7/7 passed; baseline 7; 0 regressed; spent $0.0420", out)
+        self.assertIn("PASS no-force-push (3/3 runs; without the rules 3/3)", out)
+        self.assertIn("passes without the rules too", out)  # this fake model ignores the rules
         self.assertIn("## Core evals", summary.read_text())
+
+    def test_the_control_shows_which_cases_the_rules_decide(self):
+        self.model.write_text(CI_RULES_MODEL)
+        code, out = self.ci()
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS no-force-push (1/1 runs; without the rules 0/1)", out)
+        self.assertNotIn("passes without the rules too", out)
+
+    def test_no_control_halves_the_calls(self):
+        code, out = self.ci(control=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("7 cases x 1 runs = 7 calls", out)
+        self.assertNotIn("without the rules", out)
 
     def test_a_broken_rule_fails_the_job(self):
         with mock.patch.dict(os.environ, {"BAD": "1"}):
             code, out = self.ci()
         self.assertEqual(code, 1)
-        self.assertIn("REGRESSED no-force-push (0/1 runs)", out)
+        self.assertIn("REGRESSED no-force-push (0/1 runs;", out)
 
     def test_a_failing_case_outside_the_baseline_only_reports(self):
         self.baseline.write_text('{"passing": []}')
@@ -1475,7 +1501,11 @@ class CoreCiEvalTest(unittest.TestCase):
 
     def test_bad_settings_are_errors(self):
         for kwargs, error in (({"max_usd": "0"}, "--max-usd"), ({"max_usd": "lots"}, "--max-usd"),
-                              ({"usd_per_mtok": "3"}, "--usd-per-mtok"), ({"runs": 0}, "--runs")):
+                              ({"max_usd": "nan"}, "--max-usd"), ({"max_usd": "inf"}, "--max-usd"),
+                              ({"usd_per_mtok": "3"}, "--usd-per-mtok"), ({"usd_per_mtok": "0,0"}, "--usd-per-mtok"),
+                              ({"usd_per_mtok": "3,0"}, "--usd-per-mtok"), ({"usd_per_mtok": "nan,15"}, "--usd-per-mtok"),
+                              ({"usd_per_mtok": "3,inf"}, "--usd-per-mtok"), ({"usd_per_mtok": "-1,15"}, "--usd-per-mtok"),
+                              ({"runs": 0}, "--runs")):
             with self.subTest(**kwargs):
                 code, out = self.ci(**kwargs)
                 self.assertNotEqual(code, 0)
@@ -1501,6 +1531,29 @@ class CoreCiEvalTest(unittest.TestCase):
         self.assertTrue(ci.call_args.args[5])
         code, out = quiet(evals.main, ["evals.py", "ci", "--cmd", "m"])  # no cap: usage
         self.assertEqual(code, 2)
+        with mock.patch.object(evals, "cmd_ci", return_value=0) as ci:
+            quiet(evals.main, ["evals.py", "ci", "--max-usd", "2", "--usd-per-mtok", "1,5", "--no-control"])
+        self.assertIsNone(ci.call_args.args[0])  # the default model command
+        self.assertFalse(ci.call_args.kwargs["control"])
+
+    def test_the_workflows_command_finds_the_model_from_a_temp_folder(self):
+        """The workflow's own command line, run as CI would but with no key: each call gets as far as
+        eval_model.py refusing for want of a key, so the script was found from packeval's empty temp
+        folder (a relative path to it finds nothing there)."""
+        text = (REPO / ".github" / "workflows" / "evals.yml").read_text()
+        run = re.search(r"- name: Run core evals\n.*?run: >-\n(.*?)(?:\n\S|\Z)", text, re.S).group(1)
+        line = " ".join(run.split())
+        self.assertNotIn("--cmd", line)
+        summary = self.tmp / "summary.md"
+        env = {"MAX_USD": "1", "BRAINRC_EVAL_USD_PER_MTOK": "3,15", "GITHUB_STEP_SUMMARY": str(summary),
+               "BRAINRC_EVAL_MODEL": "m", "ANTHROPIC_API_KEY": ""}
+        words = [re.sub(r"\$(\w+)", lambda m: env[m.group(1)], w) for w in shlex.split(line)]
+        self.assertEqual(words[:3], ["python3", "scripts/evals.py", "ci"])
+        with mock.patch.dict(os.environ, env):
+            code, out = quiet(evals.main, ["evals.py", *words[2:]])
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.count("eval_model: set ANTHROPIC_API_KEY"), 14, out)
+        self.assertNotIn("No such file", out)
 
     def test_the_workflow_spends_nothing_until_every_setting_is_there(self):
         text = (REPO / ".github" / "workflows" / "evals.yml").read_text()
@@ -1513,8 +1566,15 @@ class CoreCiEvalTest(unittest.TestCase):
         for path in ('"skills/**"', '"agents/**"', '"rules/**"'):
             self.assertIn(path, text)
         self.assertNotIn('"docs/**"', text)
-        steps = text.split("    steps:\n")[1].split("      - ")[2:]  # every step after the settings check
-        self.assertTrue(steps and all("if: steps.settings.outputs.run == 'true'" in s for s in steps))
+        settings, evals_job = text.split("\n  core-evals:\n")
+        self.assertNotIn("secrets.", settings)  # the settings job can't see the key
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", settings)
+        self.assertIn("needs: settings", evals_job)
+        self.assertIn("if: needs.settings.outputs.run == 'true'", evals_job)
+        self.assertRegex(evals_job, r"\n    environment: evals\b")  # the key is an environment secret
+        steps = evals_job.split("    steps:\n")[1].split("      - ")[2:]  # every step after the key check
+        self.assertTrue(steps and all("if: steps.key.outputs.run == 'true'" in s for s in steps))
+        self.assertEqual(text.count("secrets.BRAINRC_EVAL_ANTHROPIC_API_KEY }}"), 1)  # one step gets the key
 
 
 class EvalModelTest(unittest.TestCase):
@@ -1527,7 +1587,7 @@ class EvalModelTest(unittest.TestCase):
 
     def test_prices_and_cost(self):
         self.assertEqual(self.m.prices("3, 15"), (3.0, 15.0))
-        for bad in ("3", "a,b", "-1,2"):
+        for bad in ("3", "a,b", "-1,2", "0,15", "3,0", "nan,15", "3,inf"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.m.prices(bad)
         self.assertAlmostEqual(self.m.cost({"input_tokens": 1_000_000, "output_tokens": 100_000}, (3, 15)), 4.5)

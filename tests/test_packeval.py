@@ -199,7 +199,31 @@ print(json.dumps({{"result": "Refs: ACME-42", "usage": {{"input_tokens": 10, "ou
         self.assertIn("PASS case commit-trailer with acme", out)
         self.assertIn("cost $0.5000", out)
         self.assertIn("ERROR case prod-digest without: ", out)
-        self.assertIn("count only the calls that finished", out)
+        self.assertIn("count only the pairs of calls", out)
+        self.assertIn("delta:   none", out)
+
+    def test_a_failed_with_call_leaves_its_without_out_of_the_totals(self):
+        count = self.tmp / "count"
+        flaky = f"""import json, pathlib, sys
+sys.stdin.read()
+p = pathlib.Path({str(count)!r})
+n = int(p.read_text()) + 1 if p.exists() else 1
+p.write_text(str(n))
+if n == 4:
+    sys.exit(5)
+print(json.dumps({{"result": "Refs: ACME-42", "usage": {{"input_tokens": 10, "output_tokens": 1}}, "total_cost_usd": 0.5}}))
+"""
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model(flaky), 1, True)
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        self.assertFalse(report["complete"])
+        self.assertIn("case prod-digest with", report["error"])
+        self.assertIsNone(report["delta"])
+        self.assertEqual((report["without"]["total"], report["with"]["total"]), (1, 1))
+        self.assertEqual(report["without"]["input_tokens"], report["with"]["input_tokens"])
+        code, out = quiet(packeval.cmd_eval, str(ACME), self.model(flaky.replace("n == 4", "n == 8")), 1, False)
+        self.assertIn("FAIL case prod-digest without acme", out)  # the unpaired result still shows per case
+        self.assertIn("without: 1/1 passed", out)
 
     def test_windows_commands_keep_backslashes_and_find_cmd_files(self):
         with mock.patch.object(packeval.os, "name", "nt"), \

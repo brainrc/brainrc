@@ -92,7 +92,7 @@ def call(cmd: str, prompt: str) -> dict:
     `usage`, `total_cost_usd`, as `claude -p --output-format json` does) gives real numbers; any
     other reply is plain text, and its tokens are estimated. A JSON reply with `is_error` true is a
     failed call, not an answer to grade."""
-    with tempfile.TemporaryDirectory(prefix="brainrc-eval-") as cwd:
+    with tempfile.TemporaryDirectory(prefix="brainrc-eval-", ignore_cleanup_errors=True) as cwd:
         done = subprocess.run(argv(cmd), input=prompt, capture_output=True, text=True, timeout=TIMEOUT, cwd=cwd)
     if done.returncode != 0:
         raise EvalError(f"{cmd}: exit {done.returncode}: {done.stderr.strip()[:500]}")
@@ -171,10 +171,12 @@ def run(pack_dir: Path, cmd: str, runs: int = 1, files: list[Path] | None = None
                 break
         if error:
             break
+    if len(without) > len(with_):
+        without.pop()  # its "with" call failed: shown per case, but an unpaired result would skew the totals
     a, b = _side(without), _side(with_)
     return {"pack": pack.name, "cases": len(cases), "runs": runs,
             "estimated_tokens": any(r["estimated"] for r in without + with_),
-            "without": a, "with": b, "delta": _delta(a, b), "complete": error is None, "error": error,
+            "without": a, "with": b, "delta": _delta(a, b) if error is None else None, "complete": error is None, "error": error,
             "_rows": rows}
 
 
@@ -208,9 +210,13 @@ def cmd_eval(pack: str, cmd: str | None, runs: int, as_json: bool, files: list[s
     print(f"\n{report['pack']}: {report['cases']} cases x {report['runs']} runs")
     print(f"  without: {a['passed']}/{a['total']} passed, {a['input_tokens']} in / {a['output_tokens']} out tokens{est}, cost {cost(a['cost_usd'])}")
     print(f"  with:    {b['passed']}/{b['total']} passed, {b['input_tokens']} in / {b['output_tokens']} out tokens{est}, cost {cost(b['cost_usd'])}")
-    dcost = "n/a" if d["cost_usd"] is None else f"{d['cost_usd']:+.4f}"
-    print(f"  delta:   success {d['success_rate']:+.0%}, {d['input_tokens']:+} in / {d['output_tokens']:+} out "
-          f"tokens, cost {dcost}")
+    if d is None:
+        print("  delta:   none, the run didn't finish")
+    else:
+        dcost = "n/a" if d["cost_usd"] is None else f"{d['cost_usd']:+.4f}"
+        print(f"  delta:   success {d['success_rate']:+.0%}, {d['input_tokens']:+} in / {d['output_tokens']:+} out "
+              f"tokens, cost {dcost}")
     if report["error"]:
-        print(f"ERROR {report['error']}\nStopped there: the totals above count only the calls that finished.")
+        print(f"ERROR {report['error']}\nStopped there: the totals above count only the pairs of calls (with "
+              "and without) that both finished.")
     return code

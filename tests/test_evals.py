@@ -1568,9 +1568,13 @@ class CoreCiEvalTest(unittest.TestCase):
         self.assertNotIn('"docs/**"', text)
         settings, evals_job = text.split("\n  core-evals:\n")
         self.assertNotIn("secrets.", settings)  # the settings job can't see the key
+        self.assertNotIn("environment:", settings)  # nor wait for an approval
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", settings)
+        self.assertIn("DRAFT: ${{ github.event.pull_request.draft }}", settings)  # drafts skip
+        self.assertIn("&& !github.event.pull_request.draft", evals_job)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", settings)
         self.assertIn("needs: settings", evals_job)
-        self.assertIn("if: needs.settings.outputs.run == 'true'", evals_job)
+        self.assertIn("if: needs.settings.outputs.run == 'true' && ", evals_job)
         self.assertRegex(evals_job, r"\n    environment: evals\b")  # the key is an environment secret
         steps = evals_job.split("    steps:\n")[1].split("      - ")[2:]  # every step after the key check
         self.assertTrue(steps and all("if: steps.key.outputs.run == 'true'" in s for s in steps))

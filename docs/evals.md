@@ -135,7 +135,7 @@ baseline in the job summary. Each case also runs without the rules, as a control
 passes either way can't show that a rule change broke something, and the summary names it.
 
 It spends money, so it does nothing until the repo owner sets all four of these; until then it
-skips with a notice, and PRs from forks always skip:
+skips with a notice, and PRs from forks and draft PRs always skip:
 
 | Setting | Where | Holds |
 |---|---|---|
@@ -148,11 +148,28 @@ skips with a notice, and PRs from forks always skip:
 `brainrc/` and `.github/scripts/eval_model.py`, so a PR from any branch of this repo (people or
 agents with push access) could change that code to send the key elsewhere or ignore the cap.
 CODEOWNERS only gates the merge, not the run. So the key is a secret of environment `evals`, not of
-the repo: create that environment with the owner as its required reviewer, don't limit it to
-`main` (PR runs come from other refs), and leave "Prevent self-review" off so the owner can approve
-runs of their own PRs. Every eval run then waits until the owner reads the PR and approves it in the
-Actions tab; until then the check shows as waiting. Use a key from a separate Anthropic workspace
-with a monthly spend limit, so a key that leaks anyway can spend no more than that.
+the repo, and every eval run waits until the environment's required reviewer approves it in the
+Actions tab; until then the check shows as waiting. Draft PRs don't run the evals, so a PR asks for
+approval when it is marked ready for review and on each push after that.
+
+**Before you approve a run**, check that its commit is the PR head you read, and read the PR's
+changes to `.github/workflows/`, `.github/scripts/`, `scripts/evals.py` and `brainrc/`: one approval
+releases the key to every job in that run that names environment `evals`, and the PR controls the
+workflow file. A PR that changes only `rules/`, `skills/` or `agents/` (and `evals/`) can't reach
+the key.
+
+**Set it up in this order**, because GitHub creates a missing environment, unprotected, the first
+time a run names it:
+
+1. Settings > Environments > New environment `evals`, with yourself as its required reviewer.
+   Don't limit it to `main` (PR runs come from other refs), and leave "Prevent self-review" off so
+   you can approve runs of your own PRs.
+2. In that environment, the secret `BRAINRC_EVAL_ANTHROPIC_API_KEY`: a key from a separate
+   Anthropic workspace with a monthly spend limit, so a key that leaks anyway can spend no more
+   than that. Never keep it as a repo or organization secret too.
+3. Last, the three repo variables. Until they're all set the settings job skips without asking for
+   approval; once they are, every ready PR that touches the paths above waits for you, even one
+   that would only skip for want of the key.
 
 **The cap.** Before any call, `scripts/evals.py ci` works out the most the run could cost (every
 prompt at two characters a token, every reply at its 64-token limit) and stops with nothing spent

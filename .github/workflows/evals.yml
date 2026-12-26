@@ -11,9 +11,10 @@ name: evals
 # A pull_request run uses the PR's own copy of this file and of the code it runs, so the key lives
 # in environment `evals`, whose required reviewer approves each run after reading the PR: without
 # that, any PR from a branch of this repo could change the code and send the key elsewhere. PRs
-# from forks never reach that job.
+# from forks and draft PRs never reach that job, and the settings job never waits for approval.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "skills/**"
       - "agents/**"
@@ -44,12 +45,18 @@ jobs:
         id: settings
         env:
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           MODEL: ${{ vars.BRAINRC_EVAL_MODEL }}
           MAX_USD: ${{ vars.BRAINRC_EVAL_MAX_USD }}
           PRICES: ${{ vars.BRAINRC_EVAL_USD_PER_MTOK }}
         run: |
           if [ "$SAME_REPO" != true ]; then
             echo "::notice title=Core evals skipped::PRs from forks don't run them. Nothing was spent."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$DRAFT" = true ]; then
+            echo "::notice title=Core evals skipped::Draft PRs don't run them; they run once it is marked ready for review. Nothing was spent."
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -67,7 +74,7 @@ jobs:
   core-evals:
     name: core evals
     needs: settings
-    if: needs.settings.outputs.run == 'true'
+    if: needs.settings.outputs.run == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: evals # its required reviewer approves each run; only it holds the API key

@@ -24,8 +24,8 @@ is `scripts/check_pr.py`, run on every pull request by `.github/workflows/valida
 | 10: Commit only when asked or in a user-started workflow <!-- 346e3511 --> | none | Intent: a commit is local and undoable; the push after it is guarded. |
 | 10: Never force-push, rewrite published history, or delete branches <!-- 9fbc48b0 --> | Guard: a push asks, a force or risky push is a hard stop, `branch -D` asks | Rewriting history that isn't pushed is local, so the guard leaves it. |
 | 20: Test-first for behavior changes <!-- c388b187 --> | none | Order of work leaves no trace a check can read. |
-| 20: New dependencies need a reason and the user's approval <!-- 0108a162 --> | `tests/test_import_boundary.py` (core and hooks stay stdlib-only) | Other repos' dependencies are their reviewers' call. |
-| 20: Never weaken, skip or delete tests, or silence lint/type errors <!-- 3d9ae68e --> | PR files: a reason on every added skip, `noqa`, `type: ignore`, `pragma: no cover` | A reason can still be a bad one; review reads it. |
+| 20: New dependencies need a reason and the user's yes <!-- d53427ea --> | `tests/test_import_boundary.py` (core and hooks stay stdlib-only) | Other repos' dependencies are their reviewers' call. |
+| 20: Never weaken, skip or delete tests, or silence lint/type errors <!-- 62394ce7 --> | PR files: a reason on every added skip, `noqa`, `type: ignore`, `pragma: no cover` | A reason can still be a bad one; review reads it. |
 | 30: Ask once before outward or hard-to-undo steps <!-- d5bbd69e --> | Guard: pushes, PRs, publishing, deploys, deletes, `reset --hard`, `rm -rf` ask | Steps the guard doesn't know still rely on the rule. |
 | 30: When stuck (repeated failures, unclear asks), stop and ask <!-- 7289f796 --> | none | Judgment. |
 | 30: Report honestly: say what failed or was skipped <!-- 0617fcdf --> | none | What the agent says; CI results are the record. |

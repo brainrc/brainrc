@@ -132,6 +132,33 @@ doesn't fail (`apply` puts it back).
 
 `brainrc install --frozen` after it also fetches each git pack at its locked commit and checks it.
 
+On pull requests, the `check` action runs the same command and comments what drifted and which
+pack permissions the PR adds or removes (from the base branch's `brainrc.lock` to the PR's; a PR
+that adds the first lock lists everything it grants), as one comment it keeps current. A PR with
+nothing to report gets no comment:
+
+```yaml
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+jobs:
+  brainrc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<sha>
+      - uses: brainrc/brainrc/.github/actions/check@<core tag or sha>
+        # with:
+        #   path: .               # the folder with brainrc.toml (default: the repository root)
+        #   comment: "false"      # only fail the job
+        #   fail-on-drift: "false"  # only comment
+```
+
+The ref you pin is the brainrc that checks. A fork's pull request gets a read-only token, so there
+the job fails or passes without a comment. With a personal token in `token`, the action finds its
+comment by that token's account, so it still updates one comment instead of adding more. Two
+copies of the action with different `path`s keep a comment each. Run it on `pull_request`, never
+`pull_request_target`: that runs with a write token on the base branch, and the action reads the
+PR's files.
+
 ## `brainrc.toml`
 
 ```toml
@@ -173,6 +200,9 @@ path = "tools/agent-pack"   # relative to the repo root
 
 `apply` writes it; nobody edits it. A second `apply` with no change to any source leaves it
 byte-identical.
+
+A [draft proposal](lockfile-standard.md) offers this format and the permission manifest as an
+open standard for any tool that installs agent configuration.
 
 ```toml
 # brainrc.lock: written by brainrc. Don't edit it by hand.

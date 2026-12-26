@@ -599,9 +599,13 @@ Stale facts that must not come back, checked by `validate`:
 id = "old-pager"
 pattern = '(?i)\bpagerbot\b'
 message = "pagerbot was replaced by the new on-call tool"
-allow = '(?i)replaced|decommissioned|never'   # lines matching this pass (they warn against it)
+allow = '(?i)replaced|decommissioned|never'   # a hit passes when its clause matches (it warns against it)
 paths = ["*.md"]                              # default; fnmatch against the path in the pack
 ```
+
+`allow` is matched against the clause that holds the hit, not the whole line: a line splits at a
+semicolon, at a full stop, `!` or `?` before a capital letter or the line's end, and at a dash
+between spaces. So "Never use pagerbot." passes, while "Use pagerbot; never hard-code tokens." fails.
 
 ## Compatibility
 

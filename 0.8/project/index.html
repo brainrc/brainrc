@@ -1815,6 +1815,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lockfile-standard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Proposal: an agent config lockfile
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2093,6 +2121,29 @@ doesn't fail (<code>apply</code> puts it back).</p>
 <span class="w">  </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pipx run brainrc check</span>
 </code></pre></div>
 <p><code>brainrc install --frozen</code> after it also fetches each git pack at its locked commit and checks it.</p>
+<p>On pull requests, the <code>check</code> action runs the same command and comments what drifted and which
+pack permissions the PR adds or removes (from the base branch's <code>brainrc.lock</code> to the PR's; a PR
+that adds the first lock lists everything it grants), as one comment it keeps current. A PR with
+nothing to report gets no comment:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pull_request</span>
+<span class="nt">permissions</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> contents</span><span class="p">:</span><span class="w"> </span><span class="nv">read</span><span class="p p-Indicator">,</span><span class="nt"> pull-requests</span><span class="p">:</span><span class="w"> </span><span class="nv">write</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="nt">jobs</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">brainrc</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@&lt;sha&gt;</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">brainrc/brainrc/.github/actions/check@&lt;core tag or sha&gt;</span>
+<span class="w">        </span><span class="c1"># with:</span>
+<span class="w">        </span><span class="c1">#   path: .               # the folder with brainrc.toml (default: the repository root)</span>
+<span class="w">        </span><span class="c1">#   comment: "false"      # only fail the job</span>
+<span class="w">        </span><span class="c1">#   fail-on-drift: "false"  # only comment</span>
+</code></pre></div>
+<p>The ref you pin is the brainrc that checks. A fork's pull request gets a read-only token, so there
+the job fails or passes without a comment. With a personal token in <code>token</code>, the action finds its
+comment by that token's account, so it still updates one comment instead of adding more. Two
+copies of the action with different <code>path</code>s keep a comment each. Run it on <code>pull_request</code>, never
+<code>pull_request_target</code>: that runs with a write token on the base branch, and the action reads the
+PR's files.</p>
 <h2 id="brainrctoml"><code>brainrc.toml</code><a class="headerlink" href="#brainrctoml" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w">                                  </span><span class="c1"># optional; 1 is the only version</span>
 <span class="n">exclude</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"gatework:skills/brainrc-aws"</span><span class="p">]</span><span class="w">    </span><span class="c1"># optional; items to leave out (see below)</span>
@@ -2179,6 +2230,8 @@ doesn't fail (<code>apply</code> puts it back).</p>
 <h2 id="brainrclock"><code>brainrc.lock</code><a class="headerlink" href="#brainrclock" title="Permanent link">&para;</a></h2>
 <p><code>apply</code> writes it; nobody edits it. A second <code>apply</code> with no change to any source leaves it
 byte-identical.</p>
+<p>A <a href="../lockfile-standard/">draft proposal</a> offers this format and the permission manifest as an
+open standard for any tool that installs agent configuration.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># brainrc.lock: written by brainrc. Don't edit it by hand.</span>
 <span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span>
 <span class="n">brainrc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"0.7.3"</span>

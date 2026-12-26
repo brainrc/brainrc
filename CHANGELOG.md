@@ -12,6 +12,10 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.74 (2026-12-26)
+
+- Ruff (lint) and Pyright (basic mode) now check `brainrc/`, `scripts/` and `overrides/` in CI and pre-commit, as development tools only: nothing in brainrc imports them and `pip install brainrc` pulls in nothing new. The current findings are fixed, or silenced on their line with the reason; the Pyright ones left are tracked in #486, and the reformat and the tests come next (#427). A CI step runs the guard hooks under Python 3.9 and 3.10, the `python3` they meet on macOS and Ubuntu 22.04, and checks they decide as on 3.12; `check_pr.py` also asks a reason of `# pyright: ignore`.
+
 ## 0.8.73 (2026-12-26)
 
 - Sandbox tickets 038 and 039 and eval case `sandbox-036` grade Gatework's `/brainrc-work --next` (gatework #19).

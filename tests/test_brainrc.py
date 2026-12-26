@@ -890,7 +890,7 @@ class BudgetTest(TempRepoCase):
 
     def test_core_is_within_budget_with_no_warnings(self):
         total, items = brainrc.always_tokens(self.core)
-        self.assertGreater(total, 500)  # rules only: the skills and agents are the gatework pack's
+        self.assertGreater(total, 300)  # rules only: the skills and agents are the gatework pack's
         self.assertLessEqual(total, brainrc.tokens.CORE_ALWAYS_BUDGET)
         self.assertEqual(self.check(), ([], []))
 
@@ -1269,7 +1269,7 @@ class RuleFrontmatterTest(TempRepoCase):
 
     def test_render_and_budget_leave_out_the_trigger(self):
         out = brainrc.render_instructions()
-        self.assertIn("# Working agreements", out)
+        self.assertIn("# Core\n", out)
         self.assertNotIn("trigger:", out)
         _, items = brainrc.always_tokens(brainrc.Source("core", self.repo))
         rule = self.repo / "rules/00-core.md"

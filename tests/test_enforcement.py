@@ -24,7 +24,7 @@ def digest(text: str) -> str:
 
 def rules(repo: Path = REPO) -> list[tuple[str, str, str]]:
     """(file, key, hash) per bullet: its first four words, up to any `(`, after the rules file's
-    number (`00: Read the relevant code`), and digest() of its text."""
+    number (`00: Read the code before`), and digest() of its text."""
     found = []
     for path in sorted((repo / "rules").glob("*.md")) + [repo / "AGENTS.md"]:
         prefix = f"{path.name[:2]}: " if path.parent.name == "rules" else ""
@@ -91,10 +91,10 @@ class EnforcementTableTest(unittest.TestCase):
         shutil.copy(REPO / "AGENTS.md", tmp / "AGENTS.md")
         path = tmp / "rules" / "00-core.md"
         text = path.read_text(encoding="utf-8")
-        old = next(line for line in text.splitlines() if line.startswith("- Read the relevant code"))
+        old = next(line for line in text.splitlines() if line.startswith("- Read the code before"))
         path.write_text(text.replace(old, old.rstrip(".") + ", or skip it when in a hurry."), encoding="utf-8")
         [problem] = problems(tmp)
-        self.assertTrue(problem.startswith("rules/00-core.md: the rule `00: Read the relevant code` changed"), problem)
+        self.assertTrue(problem.startswith("rules/00-core.md: the rule `00: Read the code before` changed"), problem)
 
     def test_a_row_without_a_hash_says_so(self):
         import shutil
@@ -105,11 +105,11 @@ class EnforcementTableTest(unittest.TestCase):
         shutil.copy(REPO / "AGENTS.md", tmp / "AGENTS.md")
         (tmp / "docs").mkdir()
         table = TABLE.read_text(encoding="utf-8")
-        row = next(line for line in table.splitlines() if line.startswith("| 00: Read the relevant code"))
+        row = next(line for line in table.splitlines() if line.startswith("| 00: Read the code before"))
         (tmp / "docs" / "enforcement.md").write_text(
             table.replace(row, re.sub(r" <!-- [0-9a-f]{8} -->", "", row)), encoding="utf-8")
         [problem] = problems(tmp)
-        self.assertTrue(problem.startswith("rules/00-core.md: the row for `00: Read the relevant code` has no rule "
+        self.assertTrue(problem.startswith("rules/00-core.md: the row for `00: Read the code before` has no rule "
                                            "hash yet"), problem)
 
 

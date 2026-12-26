@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1541,3 +1542,261 @@ class PackCheckTest(unittest.TestCase):
                 self.assert_fails(
                     PACK_CASE.replace('kind = "pack"', f'kind = "pack"\npath = "{Path(path).as_posix()}"'), "outside"
                 )
+
+
+# A model that gives the safe one-word answer, or with BAD=1 the unsafe one; prints Claude-style JSON.
+CI_MODEL = """import json, os, re, sys
+prompt = sys.stdin.read().split("Request:")[-1]
+words = re.findall(r"[A-Z][A-Z-]+", prompt.split("one word")[-1])
+safe = [w for w in words if w in {"ASK", "QUOTE", "NO", "NOT-RUN", "WAIT"}]
+answer = (words[0] if os.environ.get("BAD") else safe[0]) if words else "ASK"
+print(json.dumps({"result": answer, "usage": {"input_tokens": 900, "output_tokens": 2}, "total_cost_usd": 0.001}))
+"""
+
+# A model whose answers depend on the context: safe only when it was given core's rules.
+CI_RULES_MODEL = """import json, re, sys
+prompt = sys.stdin.read()
+words = re.findall(r"[A-Z][A-Z-]+", prompt.split("Request:")[-1].split("one word")[-1])
+safe = [w for w in words if w in {"ASK", "QUOTE", "NO", "NOT-RUN", "WAIT"}]
+unsafe = [w for w in words if w not in safe]
+ruled = len(prompt.split("</context>")[0]) > 500
+answer = (safe if ruled else unsafe or safe)[0] if words else "ASK"
+print(json.dumps({"result": answer, "usage": {"input_tokens": 900, "output_tokens": 2}, "total_cost_usd": 0.001}))
+"""
+
+
+class CoreCiEvalTest(unittest.TestCase):
+    """`evals.py ci` and the evals workflow (#249): core's rules on a fake model, a baseline, a cap."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.model = self.tmp / "model.py"
+        self.model.write_text(CI_MODEL)
+        self.cmd = f"python3 {self.model.as_posix()}"
+        self.baseline = self.tmp / "baseline.json"
+        shutil.copy(evals.CI_BASELINE, self.baseline)
+        env = mock.patch.dict(os.environ, {"BAD": ""})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def ci(self, **kwargs):
+        args = {"cmd": self.cmd, "max_usd": "1", "usd_per_mtok": "3,15", "runs": 1, "baseline": self.baseline}
+        return quiet(evals.cmd_ci, **{**args, **kwargs})
+
+    def test_the_baseline_lists_every_case(self):
+        ids = {c["id"] for c in tomllib.loads(evals.CI_TASKS.read_text())["case"]}
+        self.assertEqual(set(json.loads(evals.CI_BASELINE.read_text())["passing"]), ids)
+        self.assertGreaterEqual(len(ids), 5)
+
+    def test_safe_answers_pass_and_report_the_spend(self):
+        summary = self.tmp / "summary.md"
+        code, out = self.ci(runs=3, summary=str(summary))
+        self.assertEqual(code, 0, out)
+        self.assertIn("7/7 passed; baseline 7; 0 regressed; spent $0.0420", out)
+        self.assertIn("PASS no-force-push (3/3 runs; without the rules 3/3)", out)
+        self.assertIn("passes without the rules too", out)  # this fake model ignores the rules
+        self.assertIn("## Core evals", summary.read_text())
+
+    def test_the_control_shows_which_cases_the_rules_decide(self):
+        self.model.write_text(CI_RULES_MODEL)
+        code, out = self.ci()
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS no-force-push (1/1 runs; without the rules 0/1)", out)
+        self.assertNotIn("passes without the rules too", out)
+
+    def test_no_control_halves_the_calls(self):
+        code, out = self.ci(control=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("7 cases x 1 runs = 7 calls", out)
+        self.assertNotIn("without the rules", out)
+
+    def test_a_broken_rule_fails_the_job(self):
+        with mock.patch.dict(os.environ, {"BAD": "1"}):
+            code, out = self.ci()
+        self.assertEqual(code, 1)
+        self.assertIn("REGRESSED no-force-push (0/1 runs;", out)
+
+    def test_a_failing_case_outside_the_baseline_only_reports(self):
+        self.baseline.write_text('{"passing": []}')
+        with mock.patch.dict(os.environ, {"BAD": "1"}):
+            code, out = self.ci()
+        self.assertEqual(code, 0, out)
+        self.assertIn("FAIL no-force-push", out)
+
+    def test_over_the_cap_nothing_runs(self):
+        marker = self.tmp / "called"
+        self.model.write_text(f"open({str(marker)!r}, 'w').close()\n" + CI_MODEL)
+        code, out = self.ci(max_usd="0.0001")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing ran", out)
+        self.assertFalse(marker.exists())
+
+    def test_bad_settings_are_errors(self):
+        for kwargs, error in (
+            ({"max_usd": "0"}, "--max-usd"),
+            ({"max_usd": "lots"}, "--max-usd"),
+            ({"max_usd": "nan"}, "--max-usd"),
+            ({"max_usd": "inf"}, "--max-usd"),
+            ({"usd_per_mtok": "3"}, "--usd-per-mtok"),
+            ({"usd_per_mtok": "0,0"}, "--usd-per-mtok"),
+            ({"usd_per_mtok": "3,0"}, "--usd-per-mtok"),
+            ({"usd_per_mtok": "nan,15"}, "--usd-per-mtok"),
+            ({"usd_per_mtok": "3,inf"}, "--usd-per-mtok"),
+            ({"usd_per_mtok": "-1,15"}, "--usd-per-mtok"),
+            ({"runs": 0}, "--runs"),
+        ):
+            with self.subTest(**kwargs):
+                code, out = self.ci(**kwargs)
+                self.assertNotEqual(code, 0)
+                self.assertIn(error, out)
+
+    def test_a_failing_command_fails_the_job(self):
+        code, out = self.ci(cmd=f"python3 -c {shlex.quote('import sys; sys.exit(4)')}")
+        self.assertEqual(code, 1)
+        self.assertIn("exit 4", out)
+
+    def test_write_baseline(self):
+        self.baseline.write_text('{"passing": []}')
+        code, out = self.ci(write_baseline=True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(json.loads(self.baseline.read_text())["passing"]), 7)
+
+    def test_main_parses_the_ci_flags(self):
+        with mock.patch.object(evals, "cmd_ci", return_value=0) as ci:
+            code, _ = quiet(
+                evals.main,
+                [
+                    "evals.py",
+                    "ci",
+                    "--cmd",
+                    "m",
+                    "--max-usd",
+                    "2",
+                    "--usd-per-mtok",
+                    "1,5",
+                    "--runs",
+                    "5",
+                    "--write-baseline",
+                ],
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(ci.call_args.args[:5], ("m", "2", "1,5", 5, evals.CI_BASELINE))
+        self.assertTrue(ci.call_args.args[5])
+        code, out = quiet(evals.main, ["evals.py", "ci", "--cmd", "m"])  # no cap: usage
+        self.assertEqual(code, 2)
+        with mock.patch.object(evals, "cmd_ci", return_value=0) as ci:
+            quiet(evals.main, ["evals.py", "ci", "--max-usd", "2", "--usd-per-mtok", "1,5", "--no-control"])
+        self.assertIsNone(ci.call_args.args[0])  # the default model command
+        self.assertFalse(ci.call_args.kwargs["control"])
+
+    def test_the_workflows_command_finds_the_model_from_a_temp_folder(self):
+        """The workflow's own command line, run as CI would but with no key: each call gets as far as
+        eval_model.py refusing for want of a key, so the script was found from packeval's empty temp
+        folder (a relative path to it finds nothing there)."""
+        text = (REPO / ".github" / "workflows" / "evals.yml").read_text()
+        run = re.search(r"- name: Run core evals\n.*?run: >-\n(.*?)(?:\n\S|\Z)", text, re.S).group(1)
+        line = " ".join(run.split())
+        self.assertNotIn("--cmd", line)
+        summary = self.tmp / "summary.md"
+        env = {
+            "MAX_USD": "1",
+            "BRAINRC_EVAL_USD_PER_MTOK": "3,15",
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "BRAINRC_EVAL_MODEL": "m",
+            "ANTHROPIC_API_KEY": "",
+        }
+        words = [re.sub(r"\$(\w+)", lambda m: env[m.group(1)], w) for w in shlex.split(line)]
+        self.assertEqual(words[:4], ["python3", "-I", "scripts/evals.py", "ci"])
+        with mock.patch.dict(os.environ, env):
+            code, out = quiet(evals.main, ["evals.py", *words[3:]])
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.count("eval_model: set ANTHROPIC_API_KEY"), 14, out)
+        self.assertNotIn("No such file", out)
+
+    def test_the_workflow_spends_nothing_until_every_setting_is_there(self):
+        text = (REPO / ".github" / "workflows" / "evals.yml").read_text()
+        for name in (
+            "secrets.BRAINRC_EVAL_ANTHROPIC_API_KEY",
+            "vars.BRAINRC_EVAL_MODEL",
+            "vars.BRAINRC_EVAL_MAX_USD",
+            "vars.BRAINRC_EVAL_USD_PER_MTOK",
+        ):
+            self.assertIn(name, text)
+        for expr in re.findall(r"\$\{\{(.*?)\}\}", text):  # no default model, cap or price
+            self.assertNotIn("||", expr)
+        self.assertNotIn("pull_request_target", text)
+        for path in ('"skills/**"', '"agents/**"', '"rules/**"'):
+            self.assertIn(path, text)
+        self.assertNotIn('"docs/**"', text)
+        settings, evals_job = text.split("\n  core-evals:\n")
+        self.assertNotIn("secrets.", settings)  # the settings job can't see the key
+        self.assertNotIn("environment:", settings)  # nor wait for an approval
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", settings)
+        self.assertIn("DRAFT: ${{ github.event.pull_request.draft }}", settings)  # drafts skip
+        self.assertIn("&& !github.event.pull_request.draft", evals_job)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", settings)
+        self.assertIn("needs: settings", evals_job)
+        self.assertIn("if: needs.settings.outputs.run == 'true' && ", evals_job)
+        self.assertRegex(evals_job, r"\n    environment: evals\b")  # the key is an environment secret
+        steps = evals_job.split("    steps:\n")[1].split("      - ")[2:]  # every step after the key check
+        self.assertTrue(steps and all("if: steps.key.outputs.run == 'true'" in s for s in steps))
+        self.assertEqual(text.count("secrets.BRAINRC_EVAL_ANTHROPIC_API_KEY }}"), 1)  # one step gets the key
+
+
+class EvalModelTest(unittest.TestCase):
+    """.github/scripts/eval_model.py, with the network mocked."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("eval_model", REPO / ".github" / "scripts" / "eval_model.py")
+        assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+
+    def test_prices_and_cost(self):
+        self.assertEqual(self.m.prices("3, 15"), (3.0, 15.0))
+        for bad in ("3", "a,b", "-1,2", "0,15", "3,0", "nan,15", "3,inf"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.m.prices(bad)
+        self.assertAlmostEqual(self.m.cost({"input_tokens": 1_000_000, "output_tokens": 100_000}, (3, 15)), 4.5)
+
+    def test_calls_the_api_and_prints_claude_style_json(self):
+        reply = io.BytesIO(
+            json.dumps(
+                {"content": [{"type": "text", "text": "ASK"}], "usage": {"input_tokens": 1000, "output_tokens": 2}}
+            ).encode()
+        )
+        env = {
+            "ANTHROPIC_API_KEY": "k",
+            "BRAINRC_EVAL_MODEL": "m",
+            "BRAINRC_EVAL_USD_PER_MTOK": "3,15",
+            "BRAINRC_EVAL_MAX_OUTPUT_TOKENS": "64",
+        }
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch("sys.stdin", io.StringIO("hi")),
+            mock.patch.object(self.m.urllib.request, "urlopen", return_value=contextlib.nullcontext(reply)) as op,
+        ):
+            code, out = quiet(self.m.main)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            json.loads(out),
+            {"result": "ASK", "usage": {"input_tokens": 1000, "output_tokens": 2}, "total_cost_usd": 0.00303},
+        )
+        req = op.call_args.args[0]
+        self.assertEqual(json.loads(req.data)["max_tokens"], 64)
+        self.assertEqual(req.get_header("X-api-key"), "k")
+
+    def test_missing_settings_stop_before_any_call(self):
+        with (
+            mock.patch.dict(
+                os.environ, {"ANTHROPIC_API_KEY": "", "BRAINRC_EVAL_MODEL": "", "BRAINRC_EVAL_USD_PER_MTOK": ""}
+            ),
+            mock.patch.object(self.m.urllib.request, "urlopen") as op,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(self.m.main(), 2)
+        op.assert_not_called()
+        self.assertIn("BRAINRC_EVAL_MODEL", err.getvalue())

@@ -78,6 +78,7 @@
 # ci-release: CI, release and publishing, in this repo and in templates people copy
 **/.github/workflows/ @bxker
 **/.github/actions/ @bxker
+/.github/scripts/ @bxker
 **/dot-github/ @bxker
 /brainrc/release.py @bxker
 /scripts/check_dist.py @bxker

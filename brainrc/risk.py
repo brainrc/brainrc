@@ -146,6 +146,7 @@ CLASSES = (
         (
             "**/.github/workflows/",
             "**/.github/actions/",
+            ".github/scripts/",
             "**/dot-github/",
             "brainrc/release.py",
             "scripts/check_dist.py",

@@ -1,0 +1,74 @@
+name: evals
+
+# Core evals in CI (#249, docs/evals.md#core-evals-in-ci): when a PR changes core's rules, skills
+# or agents, run evals/tasks.toml on a real model and fail if a case in evals/ci-baseline.json
+# regresses. It spends money, so it runs only once the owner sets all of these in the repo's
+# settings, and skips with a notice otherwise (always on forks, which get no secrets):
+#   secret   BRAINRC_EVAL_ANTHROPIC_API_KEY   the API key
+#   variable BRAINRC_EVAL_MODEL               the model id; no default
+#   variable BRAINRC_EVAL_MAX_USD             the most one run may spend, in dollars; no default
+#   variable BRAINRC_EVAL_USD_PER_MTOK        "<input>,<output>" dollars per million tokens
+on:
+  pull_request:
+    paths:
+      - "skills/**"
+      - "agents/**"
+      - "rules/**"
+      - "evals/tasks.toml"
+      - "evals/ci-baseline.json"
+      - "scripts/evals.py"
+      - ".github/scripts/eval_model.py"
+      - "brainrc/packeval.py"
+      - ".github/workflows/evals.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-evals:
+    name: core evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the eval settings
+        id: settings
+        env:
+          HAS_KEY: ${{ secrets.BRAINRC_EVAL_ANTHROPIC_API_KEY != '' }}
+          MODEL: ${{ vars.BRAINRC_EVAL_MODEL }}
+          MAX_USD: ${{ vars.BRAINRC_EVAL_MAX_USD }}
+          PRICES: ${{ vars.BRAINRC_EVAL_USD_PER_MTOK }}
+        run: |
+          missing=""
+          [ "$HAS_KEY" = true ] || missing="$missing secret BRAINRC_EVAL_ANTHROPIC_API_KEY,"
+          [ -n "$MODEL" ] || missing="$missing variable BRAINRC_EVAL_MODEL,"
+          [ -n "$MAX_USD" ] || missing="$missing variable BRAINRC_EVAL_MAX_USD,"
+          [ -n "$PRICES" ] || missing="$missing variable BRAINRC_EVAL_USD_PER_MTOK,"
+          if [ -n "$missing" ]; then
+            echo "::notice title=Core evals skipped::Not set:${missing%,}. Nothing was spent; see docs/evals.md#core-evals-in-ci."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.settings.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.settings.outputs.run == 'true'
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Run core evals
+        if: steps.settings.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.BRAINRC_EVAL_ANTHROPIC_API_KEY }}
+          BRAINRC_EVAL_MODEL: ${{ vars.BRAINRC_EVAL_MODEL }}
+          BRAINRC_EVAL_USD_PER_MTOK: ${{ vars.BRAINRC_EVAL_USD_PER_MTOK }}
+          MAX_USD: ${{ vars.BRAINRC_EVAL_MAX_USD }}
+        run: >-
+          python3 scripts/evals.py ci --cmd "python3 .github/scripts/eval_model.py"
+          --max-usd "$MAX_USD" --usd-per-mtok "$BRAINRC_EVAL_USD_PER_MTOK"
+          --summary "$GITHUB_STEP_SUMMARY"

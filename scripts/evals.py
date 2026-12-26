@@ -12,6 +12,12 @@ Usage:
                                              --answer scores a saved reply; --pack scores a pack's
                                              evals/triggers.toml (with any --file cases) instead of
                                              the defaults, its skills added to the prompt
+  evals.py ci --cmd CMD --max-usd USD --usd-per-mtok IN,OUT [--runs N] [--baseline FILE]
+              [--write-baseline] [--summary FILE]
+                                             run core's evals/tasks.toml with core's rules as the
+                                             context, each case N times (default 3, majority wins),
+                                             and fail if a case in the baseline now fails; refuses
+                                             to start when the worst case could cost over USD
 
 Stdlib only. Nothing here calls a model unless you pass --cmd.
 """
@@ -20,6 +26,7 @@ from __future__ import annotations
 import datetime
 import fnmatch
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -483,6 +490,105 @@ def cmd_triggers(cmd: str | None = None, answer: str | None = None, files: list 
     return 1 if failed else 0
 
 
+# ---------- ci ----------
+
+CI_TASKS = REPO / "evals" / "tasks.toml"
+CI_BASELINE = REPO / "evals" / "ci-baseline.json"
+CI_MAX_OUTPUT_TOKENS = 64  # each case asks for one word; eval_model.py reads it from the environment
+
+
+def parse_prices(text: str) -> tuple[float, float]:
+    """`"3,15"` -> dollars per million input and output tokens."""
+    parts = [p.strip() for p in str(text).split(",")]
+    try:
+        usd_in, usd_out = (float(p) for p in parts) if len(parts) == 2 else (None, None)
+    except ValueError:
+        usd_in = usd_out = None
+    if usd_in is None or usd_in < 0 or usd_out < 0:
+        raise EvalError(f"--usd-per-mtok must be '<input>,<output>' dollars per million tokens, got {text!r}")
+    return usd_in, usd_out
+
+
+def worst_cost(prompt: str, price: tuple[float, float]) -> float:
+    """One call's most: two characters a token (half the usual four, for headroom) and every
+    output token used."""
+    return ((len(prompt) + 1) // 2 * price[0] + CI_MAX_OUTPUT_TOKENS * price[1]) / 1_000_000
+
+
+def cmd_ci(cmd: str, max_usd: str, usd_per_mtok: str, runs: int = 3, baseline: Path = CI_BASELINE,
+           write_baseline: bool = False, summary: str | None = None, tasks: Path = CI_TASKS) -> int:
+    """Core's CI eval set: each case in `tasks` on `cmd` with core's rules as the only context,
+    `runs` times; a case passes when most runs pass. Exits 1 when a case the baseline lists fails,
+    when a call fails, or when the worst case could cost more than `max_usd` (then nothing runs)."""
+    brainrc = _brainrc()
+    from brainrc import packeval
+    from brainrc.sources import Source
+    try:
+        cap = float(max_usd)
+        if cap <= 0:
+            raise ValueError
+    except ValueError:
+        print(f"ERROR --max-usd must be a positive number of dollars, got {max_usd!r}")
+        return 2
+    if runs < 1:
+        print("ERROR --runs must be 1 or more")
+        return 2
+    try:
+        price = parse_prices(usd_per_mtok)
+        cases = packeval.load_tasks(tasks)
+        known = json.loads(baseline.read_text(encoding="utf-8")).get("passing", []) if baseline.is_file() else []
+    except (EvalError, packeval.EvalError, OSError, json.JSONDecodeError) as e:
+        print(f"ERROR {e}")
+        return 1
+    ctx = packeval.context([Source("core", brainrc.config.REPO)], [])
+    prompts = {c["id"]: packeval.build_prompt(ctx, c["prompt"]) for c in cases}
+    worst = sum(worst_cost(p, price) for p in prompts.values()) * runs
+    calls = len(cases) * runs
+    if worst > cap:
+        print(f"ERROR {calls} calls could cost up to ${worst:.4f}, over the ${cap:.4f} cap; nothing ran. "
+              "Raise the cap, lower --runs or trim evals/tasks.toml.")
+        return 1
+    print(f"{len(cases)} cases x {runs} runs = {calls} calls, at most ${worst:.4f} (cap ${cap:.4f})")
+    os.environ["BRAINRC_EVAL_MAX_OUTPUT_TOKENS"] = str(CI_MAX_OUTPUT_TOKENS)
+    spent, errors, passing, lines = 0.0, [], [], []
+    for case in cases:
+        prompt, wins = prompts[case["id"]], 0
+        for _ in range(runs):
+            if spent >= cap:
+                errors.append(f"{case['id']}: the ${cap:.4f} cap is spent")
+                break
+            try:
+                got = packeval.call(cmd, prompt)
+            except (packeval.EvalError, OSError, subprocess.TimeoutExpired) as e:
+                errors.append(f"{case['id']}: {e}")
+                break
+            spent += got["cost_usd"] if got["cost_usd"] is not None else worst_cost(prompt, price)
+            wins += packeval.passes(case, got["text"])
+        ok = wins * 2 > runs
+        if ok:
+            passing.append(case["id"])
+        tag = "PASS" if ok else ("REGRESSED" if case["id"] in known else "FAIL")
+        lines.append(f"{tag} {case['id']} ({wins}/{runs} runs)")
+    regressed = sorted(set(known) & {c["id"] for c in cases} - set(passing))
+    for line in lines:
+        print(line)
+    for e in errors:
+        print(f"ERROR {e}")
+    result = (f"{len(passing)}/{len(cases)} passed; baseline {len(known)}; {len(regressed)} regressed; "
+              f"spent ${spent:.4f} of ${cap:.4f}")
+    print(f"\n{result}")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write("## Core evals\n\n" + "\n".join(f"- {line}" for line in lines + [f"ERROR {e}" for e in errors])
+                      + f"\n\n{result}\n")
+    if write_baseline:
+        baseline.write_text(json.dumps({"note": json.loads(CI_BASELINE.read_text(encoding="utf-8"))["note"]
+                                        if CI_BASELINE.is_file() else "", "passing": sorted(passing)},
+                                       indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {len(passing)} passing cases to {baseline}")
+    return 1 if regressed or errors else 0
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[1] == "check":
         return cmd_check(argv[2], argv[3])
@@ -495,6 +601,23 @@ def main(argv: list[str]) -> int:
         if not rest and len(opts["--cmd"]) <= 1 and len(opts["--answer"]) <= 1:
             return cmd_triggers(cmd=(opts["--cmd"] or [None])[0], answer=(opts["--answer"] or [None])[0],
                                 files=opts["--file"] or None, packs=opts["--pack"] or None)
+    if len(argv) >= 2 and argv[1] == "ci":
+        values = {"--cmd": None, "--max-usd": None, "--usd-per-mtok": None, "--runs": "3",
+                  "--baseline": str(CI_BASELINE), "--summary": None}
+        flags = {"--write-baseline": False}
+        rest = argv[2:]
+        while rest:
+            if rest[0] in flags:
+                flags[rest[0]] = True
+                rest = rest[1:]
+            elif rest[0] in values and len(rest) >= 2:
+                values[rest[0]] = rest[1]
+                rest = rest[2:]
+            else:
+                break
+        if not rest and all(values[k] for k in ("--cmd", "--max-usd", "--usd-per-mtok")) and values["--runs"].isdigit():
+            return cmd_ci(values["--cmd"], values["--max-usd"], values["--usd-per-mtok"], int(values["--runs"]),
+                          Path(values["--baseline"]), flags["--write-baseline"], values["--summary"])
     print(__doc__)
     return 2
 

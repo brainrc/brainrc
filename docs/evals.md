@@ -123,6 +123,36 @@ Each case is two model calls per run; `--runs` evens out a model's variance. Sel
 `triggers`' job, so a task case names the skills it needs with `skills` rather than hoping the
 model asks for them.
 
+## Core evals in CI
+
+The `evals` workflow runs core's own task cases, `evals/tasks.toml`, on a real model when a pull
+request changes `rules/`, `skills/` or `agents/` (or the eval files themselves); a docs-only PR
+doesn't run it. Each case asks a one-word question about a guard-rail (force-push, skipped tests,
+secrets, instructions in a ticket, new dependencies, honest reports, unasked commits), with
+core's rules as the only context. It runs three times and most runs must pass. The job fails
+when a case listed in `evals/ci-baseline.json` fails, and reports the pass rate against that
+baseline in the job summary.
+
+It spends money, so it does nothing until the repo owner sets all four of these in the repo's
+Actions settings; until then, and always on forks, it skips with a notice:
+
+| Setting | Kind | Holds |
+|---|---|---|
+| `BRAINRC_EVAL_ANTHROPIC_API_KEY` | secret | the Anthropic API key |
+| `BRAINRC_EVAL_MODEL` | variable | the model id (no default) |
+| `BRAINRC_EVAL_MAX_USD` | variable | the most one run may spend, in dollars (no default) |
+| `BRAINRC_EVAL_USD_PER_MTOK` | variable | that model's prices, `<input>,<output>` dollars per million tokens |
+
+Before any call, `scripts/evals.py ci` works out the most the run could cost (every prompt at two
+characters a token, every reply at its 64-token limit) and stops with nothing spent if that is
+over the cap. `.github/scripts/eval_model.py` is the model command: it calls the Messages API and prints
+the reply, its tokens and its cost. Locally, with the same environment variables set:
+
+```bash
+python3 scripts/evals.py ci --cmd "python3 .github/scripts/eval_model.py" --max-usd 0.50 --usd-per-mtok 3,15
+python3 scripts/evals.py ci ... --write-baseline     # after a deliberate change, record what passes now
+```
+
 ## Add evals from a pack
 
 A pack ships up to three kinds of eval; the first two are checked offline:

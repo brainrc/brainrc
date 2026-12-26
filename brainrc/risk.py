@@ -69,7 +69,7 @@ CLASSES = (
         "brainrc/sources.py", "packs.toml", "mcp/servers.toml", "brainrc/mcp_pins.py",
         "tests/test_mcp_pins.py", "tests/test_pins.py")),
     PathClass("ci-release", "high", "CI, release and publishing, in this repo and in templates people copy", (
-        "**/.github/workflows/", "**/.github/actions/", "**/dot-github/", "brainrc/release.py",
+        "**/.github/workflows/", "**/.github/actions/", ".github/scripts/", "**/dot-github/", "brainrc/release.py",
         "scripts/check_dist.py", "scripts/check_pr.py", "scripts/homebrew_formula.py", "scripts/risk_pr.py",
         "tests/test_release_dist.py", "tests/test_homebrew_formula.py", "tests/test_validate_pack_action.py",
         "tests/test_check_pr.py")),

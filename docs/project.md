@@ -133,8 +133,9 @@ doesn't fail (`apply` puts it back).
 `brainrc install --frozen` after it also fetches each git pack at its locked commit and checks it.
 
 On pull requests, the `check` action runs the same command and comments what drifted and which
-pack permissions the PR adds or removes (from the base branch's `brainrc.lock` to the PR's), as one
-comment it keeps current. A PR with nothing to report gets no comment:
+pack permissions the PR adds or removes (from the base branch's `brainrc.lock` to the PR's; a PR
+that adds the first lock lists everything it grants), as one comment it keeps current. A PR with
+nothing to report gets no comment:
 
 ```yaml
 on: pull_request
@@ -152,7 +153,8 @@ jobs:
 ```
 
 The ref you pin is the brainrc that checks. A fork's pull request gets a read-only token, so there
-the job fails or passes without a comment.
+the job fails or passes without a comment. With a personal token in `token`, the action finds its
+comment by that token's account, so it still updates one comment instead of adding more.
 
 ## `brainrc.toml`
 

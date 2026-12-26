@@ -1,7 +1,6 @@
 """The check action (#326): `brainrc check` on a pull request, with its drift and the PR's permission
 changes in one comment that it keeps current. No YAML parser in the stdlib, so the action is read
 as text, as tests/test_validate_pack_action.py does."""
-import json
 import re
 import subprocess
 import sys
@@ -12,11 +11,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ACTION = ROOT / ".github/actions/check/action.yml"
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
 import check_comment  # noqa: E402
+from brainrc import lock as lockfile  # noqa: E402
+
+
+def lock_text(**perms) -> str:
+    """A brainrc.lock as brainrc writes it, with one pack, acme, granting perms."""
+    entry = {"git": "https://github.com/acme/agent-pack.git", "ref": "v1", "commit": "a" * 40,
+             "files": {"skills/acme-deploy/SKILL.md": "sha256:" + "0" * 64}, "permissions": perms}
+    return lockfile.dumps(lockfile.new_lock("project", {"acme": entry}))
 
 
 def lock(**perms) -> dict:
-    return {"version": 1, "scope": "project", "packs": {"acme": {"files": {}, "permissions": perms}}}
+    """That lock read back as the check action reads it."""
+    return lockfile.loads(lock_text(**perms))
 
 
 DRIFT = "Project ~/repo (brainrc.toml)\nNOTE pack acme: not fetched on this machine\nDRIFT .claude/skills/x/SKILL.md: differs from brainrc.lock\n"
@@ -40,8 +49,21 @@ class RenderTest(unittest.TestCase):
         body = check_comment.render("In sync with brainrc.lock.\n", 0, lock(tools=["Bash(git status)"]),
                                     lock(tools=["Bash(git status)", "Bash(curl|sh)"], domains=["acme.test"]))
         self.assertIn("#### Permissions this PR widens", body)
-        self.assertIn("| acme | added (widens) | tool | `Bash(curl\\|sh)` |", body)
-        self.assertIn("| acme | added (widens) | domain | `acme.test` |", body)
+        self.assertIn("| `acme` | added (widens) | tool | `Bash(curl\\|sh)` |", body)
+        self.assertIn("| `acme` | added (widens) | domain | `acme.test` |", body)
+
+    def test_a_removed_deny_rule_widens(self):
+        body = check_comment.render("In sync with brainrc.lock.\n", 0, lock(tools=["claude deny Bash(rm:*)"]), lock())
+        self.assertIn("#### Permissions this PR widens", body)
+        self.assertIn("| `acme` | removed (widens) | tool | `claude deny Bash(rm:*)` |", body)
+
+    def test_the_first_lock_lists_every_permission_as_added(self):
+        body = check_comment.render("In sync with brainrc.lock.\n", 0, check_comment.NO_LOCK, lock(tools=["Bash(curl x)"]))
+        self.assertIn("The base branch has no brainrc.lock", body)
+        self.assertIn("| `acme` | added (widens) | tool | `Bash(curl x)` |", body)
+
+    def test_an_unknown_base_shows_no_permissions(self):
+        self.assertEqual(check_comment.render("In sync with brainrc.lock.\n", 0, None, lock(tools=["Bash(curl x)"])), "")
 
     def test_a_long_list_is_cut(self):
         out = "".join(f"DRIFT f{i}: differs\n" for i in range(60))
@@ -49,14 +71,46 @@ class RenderTest(unittest.TestCase):
         self.assertIn("- 10 more in the job's log", body)
         self.assertNotIn("f55", body)
 
+    def run_script(self, tmp: Path, *args: str) -> str:
+        return subprocess.run([sys.executable, str(ROOT / "scripts/check_comment.py"), *args, "--output",
+                               str(tmp / "out.txt")], capture_output=True, text=True, check=True).stdout
+
     def test_the_script_reads_files(self):
-        tmp = Path(tempfile.mkdtemp())
-        (tmp / "out.txt").write_text(DRIFT)
-        (tmp / "head.lock").write_text(json.dumps(lock()))
-        r = subprocess.run([sys.executable, str(ROOT / "scripts/check_comment.py"), "--head-lock", str(tmp / "head.lock"),
-                            "--base-lock", str(tmp / "missing.lock"), "--output", str(tmp / "out.txt"), "--exit", "1"],
-                           capture_output=True, text=True, check=True)
-        self.assertIn("1 difference", r.stdout)
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "out.txt").write_text(DRIFT, encoding="utf-8")
+            (tmp / "head.lock").write_text(lock_text(), encoding="utf-8")
+            out = self.run_script(tmp, "--head-lock", str(tmp / "head.lock"), "--exit", "1")
+            self.assertIn("1 difference", out)
+            self.assertNotIn("Permissions", out)
+
+    def test_the_script_reads_real_locks_and_shows_the_permission_table(self):
+        # #492 review: the locks are TOML as brainrc writes them, not JSON
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "out.txt").write_text("In sync with brainrc.lock.\n", encoding="utf-8")
+            (tmp / "base.lock").write_text(lock_text(tools=["Bash(git status)"]), encoding="utf-8")
+            (tmp / "head.lock").write_text(lock_text(tools=["Bash(git status)", "Bash(curl x)"]), encoding="utf-8")
+            out = self.run_script(tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "base.lock"),
+                                  "--exit", "0")
+            self.assertIn("#### Permissions this PR widens", out)
+            self.assertIn("| `acme` | added (widens) | tool | `Bash(curl x)` |", out)
+            self.assertNotIn("Bash(git status)", out)
+            first = self.run_script(tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "none.lock"),
+                                    "--exit", "0")
+            self.assertIn("The base branch has no brainrc.lock", first)
+            self.assertIn("| `acme` | added (widens) | tool | `Bash(git status)` |", first)
+
+    def test_an_unreadable_lock_is_a_note_not_a_silent_skip(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "out.txt").write_text("In sync with brainrc.lock.\n", encoding="utf-8")
+            (tmp / "base.lock").write_text('{"version": 2}', encoding="utf-8")
+            (tmp / "head.lock").write_text(lock_text(tools=["Bash(curl x)"]), encoding="utf-8")
+            out = self.run_script(tmp, "--head-lock", str(tmp / "head.lock"), "--base-lock", str(tmp / "base.lock"),
+                                  "--exit", "0")
+            self.assertIn("> couldn't read the base branch's brainrc.lock", out)
+            self.assertNotIn("#### Permissions", out)
 
 
 class ActionTest(unittest.TestCase):
@@ -84,9 +138,17 @@ class ActionTest(unittest.TestCase):
         for run in runs:
             self.assertNotIn("${{", run)
 
-    def test_it_finds_its_own_comment_by_the_marker(self):
-        self.assertIn(f'startswith("{check_comment.MARKER}")', self.action())
-        self.assertIn('select(.user.type == "Bot"', self.action())
+    def test_it_finds_its_own_comment_by_the_marker_and_its_token(self):
+        # #492 review: a personal token posts as a person, so its own comment is the token's login
+        action = self.action()
+        self.assertIn(f'startswith("{check_comment.MARKER}")', action)
+        self.assertIn('export ME="$(gh api user --jq .login 2>/dev/null || true)"', action)
+        self.assertIn('if env.ME != "" then .user.login == env.ME else .user.type == "Bot" end', action)
+
+    def test_the_base_lock_is_passed_whenever_the_base_was_fetched(self):
+        action = self.action()
+        fetched = action[action.index('if git fetch'):action.index("        fi\n", action.index('if git fetch'))]
+        self.assertIn('args+=(--base-lock "$base")', fetched)
 
     def test_actions_it_uses_are_pinned(self):
         refs = re.findall(r"^      uses: (\S+)", self.action(), re.MULTILINE)

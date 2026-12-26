@@ -49,6 +49,9 @@ def problems(repo: Path = REPO) -> list[str]:
         matches = [row_hash for row, row_hash in table if row.startswith(key)]
         if not matches:
             out.append(f"{rel}: no row in docs/enforcement.md starts with `{key}`")
+        elif not any(matches):
+            out.append(f"{rel}: the row for `{key}` has no rule hash yet; check the row fits the rule, then "
+                       f"end its first cell with `<!-- {h} -->`")
         elif h not in matches:
             out.append(f"{rel}: the rule `{key}` changed since its row was written; check the row still "
                        f"fits, then end its first cell with `<!-- {h} -->`")
@@ -87,11 +90,27 @@ class EnforcementTableTest(unittest.TestCase):
         shutil.copy(TABLE, tmp / "docs" / "enforcement.md")
         shutil.copy(REPO / "AGENTS.md", tmp / "AGENTS.md")
         path = tmp / "rules" / "00-core.md"
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         old = next(line for line in text.splitlines() if line.startswith("- Read the relevant code"))
-        path.write_text(text.replace(old, old.rstrip(".") + ", or skip it when in a hurry."))
+        path.write_text(text.replace(old, old.rstrip(".") + ", or skip it when in a hurry."), encoding="utf-8")
         [problem] = problems(tmp)
         self.assertTrue(problem.startswith("rules/00-core.md: the rule `00: Read the relevant code` changed"), problem)
+
+    def test_a_row_without_a_hash_says_so(self):
+        import shutil
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        shutil.copytree(REPO / "rules", tmp / "rules")
+        shutil.copy(REPO / "AGENTS.md", tmp / "AGENTS.md")
+        (tmp / "docs").mkdir()
+        table = TABLE.read_text(encoding="utf-8")
+        row = next(line for line in table.splitlines() if line.startswith("| 00: Read the relevant code"))
+        (tmp / "docs" / "enforcement.md").write_text(
+            table.replace(row, re.sub(r" <!-- [0-9a-f]{8} -->", "", row)), encoding="utf-8")
+        [problem] = problems(tmp)
+        self.assertTrue(problem.startswith("rules/00-core.md: the row for `00: Read the relevant code` has no rule "
+                                           "hash yet"), problem)
 
 
 if __name__ == "__main__":

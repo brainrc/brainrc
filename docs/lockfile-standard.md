@@ -1,7 +1,7 @@
 <!-- divio: explanation -->
 # Proposal: a lockfile and permission manifest for agent configuration
 
-Status: draft for discussion (#334). Written to share with the
+Status: draft for discussion, first written for #334. Written to share with the
 [Agent Skills](https://agentskills.io) specification and the Agentic AI Foundation. Nothing here
 is a standard yet; brainrc's own formats are the working implementation it is drawn from.
 
@@ -73,8 +73,12 @@ The rules that make it portable:
 
 ## The permission manifest
 
-The lock's `permissions` table is computed by the installer from the package itself. The author
-also states it, in `permissions.toml` beside the package, with the same four lists:
+The lock's `permissions` table is computed by the installer from the package itself. This
+proposal adds that the author also states it, in `permissions.toml` beside the package, with the
+same four lists. brainrc core doesn't read that file yet: it is a convention of brainrc's official
+packs, where each pack's own test holds it to what brainrc computes (for example
+[`go/permissions.toml`](https://github.com/brainrc/packs/blob/main/go/permissions.toml) and
+[`go/tests/test_pack.py`](https://github.com/brainrc/packs/blob/main/go/tests/test_pack.py)).
 
 ```toml
 hooks = []
@@ -90,9 +94,9 @@ domains = []
 | `tools` | each tool an agent, skill or command is granted, and each settings grant (allow, ask, deny) |
 | `domains` | each host an MCP server or a grant reaches |
 
-The package's own tests fail when the manifest and what the installer computes differ, so a
-reviewer reads one short file instead of the whole package. brainrc's official packs work this
-way ([brainrc/packs](https://github.com/brainrc/packs)).
+The proposed rule: the package's own tests fail when the manifest and what the installer computes
+differ, so a reviewer reads one short file instead of the whole package. That is how brainrc's
+official packs work today; an installer checking the manifest itself is part of the proposal.
 
 ## When a change needs consent
 
@@ -100,8 +104,12 @@ Comparing the new lock's permissions with the old one's, per package:
 
 - An **added** entry widens what the package can do. An interactive install lists it and asks; an
   unattended one refuses unless told to accept it (brainrc's `--yes`).
-- A **removed** entry is listed and needs nothing.
-- A package with no earlier entry is listed in full and recorded as the baseline.
+- A **removed** entry narrows it, so it is listed and needs nothing, with one exception: removing a
+  `deny` or `ask` grant from `tools` lifts a restriction, so it widens and asks like an added entry.
+- A package new to an existing lock has no earlier entry: everything it grants counts as added and
+  asks.
+- Only a first install, with no lock at all, has nothing to compare with: every package's
+  permissions are listed once and recorded as the baseline.
 - A frozen install trusts the committed lock: review happens when the lock changes, in the pull
   request.
 
@@ -122,4 +130,4 @@ the hashes. That stays outside the lockfile so each ecosystem can use what it al
 4. **TOML or JSON.** TOML diffs well and allows a comment line; JSON is what most tools parse
    without a dependency.
 
-Comments are welcome on [issue #334](https://github.com/brainrc/brainrc/issues/334).
+Comments are welcome as a [new issue](https://github.com/brainrc/brainrc/issues/new) on brainrc.

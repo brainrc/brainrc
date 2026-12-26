@@ -34,11 +34,18 @@ ACT_AFTER = {"and", "or", "then", "to", "also", "it", "you", "we", "i", "they", 
 BAN_HEADING = re.compile(r"^(must not|never|don.t|do not)\b", re.I)
 # Where a ban starts in a sentence; the rest of the sentence is banned ("You must never edit files").
 BAN = re.compile(r"\b(never|don'?t|do not|must not|mustn'?t)\b", re.I)
+# Where a ban ends: a comma before and, but, then, so or instead, or before the clause that says
+# instead; a dash between spaces; but, until, unless or before. A bare comma doesn't end one, so
+# "Never write, edit or run commands" bans all three.
+BAN_END = re.compile(r",\s*(?:and|but|then|so|instead)\b|,(?=[^,]*\binstead\b)|\s+[\u2013\u2014-]{1,2}\s+"
+                     r"|\b(?:but|until|unless|before)\b", re.I)
+# A clause that opens with one of these is a condition: "If the tests never pass, fix them" bans nothing.
+CONDITION = re.compile(r"(if|when|while|once|until|unless)\b", re.I)
 
 HEADING = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.M)
 LEVEL_HEADING = re.compile(r"^(#{2,6})\s+(.+?)\s*$")
-SHELLS = ("bash", "sh", "shell", "console", "zsh")
-SHELL_BLOCK = re.compile(rf"^(```|~~~)\s*({'|'.join(SHELLS)})\b", re.M)
+SHELLS = ("bash", "sh", "shell", "console", "zsh", "shell-session", "sh-session", "shellsession")
+SHELL_BLOCK = re.compile(rf"^(```|~~~)[ \t]*({'|'.join(SHELLS)})(?![\w-])", re.M)
 FENCE = re.compile(r"^(```|~~~)[ \t]*([\w+-]*).*?^\1", re.S | re.M)
 
 
@@ -104,10 +111,29 @@ def _sentences(body: str):
             first = re.match(r"\s*(\w+)\s*(\w*)", sentence)
             if ban_level is not None and first and first[2] not in ("is", "are", "may", "can"):
                 continue
-            if ban := BAN.search(sentence):
-                sentence = sentence[:ban.start()]
-            if sentence.strip():
-                yield None, sentence
+            for part in _unbanned_parts(sentence):
+                if part.strip():
+                    yield None, part
+
+
+def _unbanned_parts(sentence: str) -> list[str]:
+    """The parts of a sentence outside its bans: each ban runs from never, don't or must not to the
+    sentence's end or a BAN_END, and doesn't start inside a CONDITION clause."""
+    parts, pos = [], 0
+    while True:
+        ban, at = None, pos
+        while m := BAN.search(sentence, at):
+            if not CONDITION.match(sentence[pos:m.start()].split(",")[-1].strip()):
+                ban = m
+                break
+            at = m.end()
+        if ban is None:
+            return parts + [sentence[pos:]]
+        parts.append(sentence[pos:ban.start()])
+        end = BAN_END.search(sentence, ban.end())
+        if end is None:
+            return parts
+        pos = end.end()
 
 
 def _acting_words(body: str) -> set[str]:

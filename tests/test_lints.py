@@ -155,14 +155,33 @@ class LintTest(unittest.TestCase):
             "Read the diff and report what you find.", "Run the tests, then fix what fails; never push.")
         self.assertEqual(lints.unused_tools(text), [])
 
+    def test_a_ban_ends_at_its_clause_and_a_condition_bans_nothing(self):
+        # second review of #493: a use after ", and", ", but", a dash or until isn't banned, nor one
+        # after a "never" inside an if or when clause; a bare comma in a verb list keeps the ban
+        for tools, line in (("Read, Bash", "Never push to main, and run the tests before each commit."),
+                            ("Read, Bash", "Don't push to main, run the tests instead."),
+                            ("Read, Bash", "Never push to main - run the tests first."),
+                            ("Read, Edit", "Do not touch tests, but fix the code."),
+                            ("Read, Edit", "Don't stop until you fix every failure."),
+                            ("Read, Edit", "If the tests never pass, fix them."),
+                            ("Read, Bash", "When CI never finishes, run it again.")):
+            with self.subTest(line=line):
+                text = AGENT.format(tools=tools).replace("Read the diff and report what you find.", line)
+                self.assertEqual(lints.unused_tools(text), [])
+        text = AGENT.format(tools="Read, Write, Edit, Bash").replace(
+            "Read the diff and report what you find.", "Never write, edit or run commands.")
+        self.assertEqual(lints.unused_tools(text), ["Write", "Edit", "Bash"])
+
     def test_only_a_shell_code_block_counts(self):
         # review of #493: "run 42 failed" in a text block runs nothing, update(cfg) in Python edits nothing
         for block in ("```text\nrun 42 failed\n```", "```python\nupdate(cfg)\n```", "```\nrun the tests\n```"):
             with self.subTest(block=block):
                 text = AGENT.format(tools="Read, Edit, Bash").replace("report what you find.", "report.\n\n" + block)
                 self.assertEqual(lints.unused_tools(text), ["Edit", "Bash"])
-        text = AGENT.format(tools="Read, Bash").replace("report what you find.", "report.\n\n```console\n$ make\n```")
-        self.assertEqual(lints.unused_tools(text), [])
+        for shell in ("console", "shell-session"):
+            block = f"report.\n\n```{shell}\n$ make\n```"
+            text = AGENT.format(tools="Read, Bash").replace("report what you find.", block)
+            self.assertEqual(lints.unused_tools(text), [], shell)
 
     def test_a_contraction_before_a_verb_acts(self):
         # review of #493: "you'll" split into "you" and "ll", so "you'll run" didn't count

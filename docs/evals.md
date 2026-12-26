@@ -102,9 +102,9 @@ brainrc eval --pack examples/pack-acme --runs 5 --json      # the model command 
 Keep those flags with `claude -p`: without them it loads your own CLAUDE.md, skills and plugins on
 both sides, and has its tools while it reads a pack you haven't adopted. Add `--max-budget-usd` to
 cap what each call may spend. Each call runs in a fresh empty folder, not the one you ran `eval`
-from. If a call fails, `eval` stops, prints the totals for the pairs of calls (with and without)
+from, so give a script in `--cmd` by absolute path (a program on `PATH` is fine). If a call fails, `eval` stops, prints the totals for the pairs of calls (with and without)
 that both finished, with no delta (in JSON, `complete` is false, `delta` is null and `error` says
-which call), and exits 1; a JSON reply with `is_error` true counts
+which call), and exits 1. `spent_usd` counts every call that finished, a dropped unpaired one too; a JSON reply with `is_error` true counts
 as a failed call, not a wrong answer.
 
 The report gives each side's pass count and success rate, input and output tokens and cost, and
@@ -113,7 +113,7 @@ the deltas. A command that prints JSON with `result`, `usage` and `total_cost_us
 text, its tokens are estimated (`estimated_tokens` is true) and cost is `null`. `--json` prints, for example:
 
 ```json
-{"pack": "acme", "cases": 2, "runs": 1, "estimated_tokens": false, "complete": true, "error": null,
+{"pack": "acme", "cases": 2, "runs": 1, "estimated_tokens": false, "spent_usd": 0.03, "complete": true, "error": null,
  "without": {"passed": 0, "total": 2, "success_rate": 0.0, "input_tokens": 2744, "output_tokens": 40, "cost_usd": 0.01},
  "with":    {"passed": 2, "total": 2, "success_rate": 1.0, "input_tokens": 4144, "output_tokens": 40, "cost_usd": 0.02},
  "delta":   {"success_rate": 1.0, "input_tokens": 1400, "output_tokens": 0, "cost_usd": 0.01}}

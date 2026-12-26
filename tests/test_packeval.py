@@ -75,6 +75,7 @@ class PackEvalTest(unittest.TestCase):
         self.assertTrue(report["estimated_tokens"])
         self.assertGreater(report["delta"]["input_tokens"], 0)  # the pack's rules and skill cost context
         self.assertIsNone(report["delta"]["cost_usd"])  # a plain-text reply reports no cost
+        self.assertIsNone(report["spent_usd"])
 
     def test_text_report_and_runs(self):
         code, out = quiet(packeval.cmd_eval, str(ACME), self.model(TEXT_MODEL), 2, False)
@@ -93,6 +94,7 @@ class PackEvalTest(unittest.TestCase):
         self.assertEqual(report["without"]["input_tokens"], 200)
         self.assertEqual(report["with"]["input_tokens"], 600)
         self.assertEqual(report["delta"]["cost_usd"], 0.02)
+        self.assertEqual(report["spent_usd"], 0.06)
         self.assertEqual(report["with"]["success_rate"], 1.0)
 
     def test_the_cli_reads_the_command_from_the_environment(self):
@@ -221,9 +223,12 @@ print(json.dumps({{"result": "Refs: ACME-42", "usage": {{"input_tokens": 10, "ou
         self.assertIsNone(report["delta"])
         self.assertEqual((report["without"]["total"], report["with"]["total"]), (1, 1))
         self.assertEqual(report["without"]["input_tokens"], report["with"]["input_tokens"])
+        self.assertEqual(report["without"]["cost_usd"] + report["with"]["cost_usd"], 1.0)
+        self.assertEqual(report["spent_usd"], 1.5)  # the dropped unpaired call was still paid for
         code, out = quiet(packeval.cmd_eval, str(ACME), self.model(flaky.replace("n == 4", "n == 8")), 1, False)
         self.assertIn("FAIL case prod-digest without acme", out)  # the unpaired result still shows per case
         self.assertIn("without: 1/1 passed", out)
+        self.assertIn("spent:   $1.5000 on every call that finished", out)
 
     def test_windows_commands_keep_backslashes_and_find_cmd_files(self):
         with mock.patch.object(packeval.os, "name", "nt"), \

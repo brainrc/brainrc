@@ -356,7 +356,7 @@ loads on use. No options ([packs](packs.md#context-cost)).
 
 Run a pack's task cases, `evals/tasks.toml`, on a model command with and without the pack, and print
 each side's success, tokens and cost, and the deltas ([evals](evals.md#measure-a-pack)). The
-command reads the prompt on stdin and runs in a fresh empty folder; every case is two model calls
+command reads the prompt on stdin and runs in a fresh empty folder, so give a script by absolute path; every case is two model calls
 per run. It and `scripts/evals.py triggers --cmd` are the only places brainrc calls a model.
 
 | Option | Does |

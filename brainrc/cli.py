@@ -899,7 +899,8 @@ def _parser() -> argparse.ArgumentParser:
             "core and your enabled packs load, then with the pack added. Prints each side's success, "
             "tokens and cost, and the deltas. Every case is two model calls per run.")
     p.add_argument("--pack", required=True, metavar="DIR", help="the pack to measure")
-    p.add_argument("--cmd", dest="model_cmd", metavar="CMD", help=f"the model command; reads the prompt on stdin (default: ${EVAL_CMD_ENV})")
+    p.add_argument("--cmd", dest="model_cmd", metavar="CMD", help=f"the model command; reads the prompt on stdin and runs in an empty temporary folder, so give "
+                   f"a script by absolute path (default: ${EVAL_CMD_ENV})")
     p.add_argument("--runs", type=int, default=1, metavar="N", help="run every case N times (default: 1)")
     p.add_argument("--file", action="append", metavar="TOML", help="task cases to run instead of the pack's")
     p.add_argument("--json", action="store_true", help="print the report as JSON, for the pack registry")

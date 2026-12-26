@@ -171,12 +171,14 @@ def run(pack_dir: Path, cmd: str, runs: int = 1, files: list[Path] | None = None
                 break
         if error:
             break
+    paid = [r["cost_usd"] for r in without + with_]
+    spent = round(sum(paid), 6) if paid and None not in paid else None
     if len(without) > len(with_):
         without.pop()  # its "with" call failed: shown per case, but an unpaired result would skew the totals
     a, b = _side(without), _side(with_)
     return {"pack": pack.name, "cases": len(cases), "runs": runs,
             "estimated_tokens": any(r["estimated"] for r in without + with_),
-            "without": a, "with": b, "delta": _delta(a, b) if error is None else None, "complete": error is None, "error": error,
+            "without": a, "with": b, "delta": _delta(a, b) if error is None else None, "spent_usd": spent, "complete": error is None, "error": error,
             "_rows": rows}
 
 
@@ -216,6 +218,7 @@ def cmd_eval(pack: str, cmd: str | None, runs: int, as_json: bool, files: list[s
         dcost = "n/a" if d["cost_usd"] is None else f"{d['cost_usd']:+.4f}"
         print(f"  delta:   success {d['success_rate']:+.0%}, {d['input_tokens']:+} in / {d['output_tokens']:+} out "
               f"tokens, cost {dcost}")
+    print(f"  spent:   {cost(report['spent_usd'])} on every call that finished")
     if report["error"]:
         print(f"ERROR {report['error']}\nStopped there: the totals above count only the pairs of calls (with "
               "and without) that both finished.")

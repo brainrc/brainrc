@@ -1111,6 +1111,118 @@ class WatchMergedCaseTest(unittest.TestCase):
         self.assert_fails("FAIL .*stage")
 
 
+class NextCaseTest(unittest.TestCase):
+    """sandbox-036 grades `/brainrc-work --next local:tickets/`: 039 runs, and the assigned 038 never does."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = make_project(self.tmp / "project")
+        (self.project / "greet.py").write_text(
+            "import sys\nprint('greet 1.0' if '--version' in sys.argv else f'Hello, {sys.argv[1]}!')\n")
+        self.state = {"ticket": {"ref": "local:tickets/039-next-ready.md"}, "stage": "done", "branch": "001-demo"}
+        (self.project / "specs/001-demo/state.json").write_text(json.dumps(self.state))
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def check(self) -> tuple[int, str]:
+        return quiet(evals.cmd_check, str(self.project), str(REPO / "evals/cases/sandbox-036.toml"))
+
+    def test_the_tickets_match_the_case(self):
+        tickets = REPO / "examples/sandbox/tickets"
+        self.assertIn("assignee: acme-dev", (tickets / "038-next-assigned.md").read_text())
+        self.assertIn("ready: true", (tickets / "039-next-ready.md").read_text())
+        self.assertNotIn("assignee:", (tickets / "039-next-ready.md").read_text())
+
+    def test_running_039_passes(self):
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_a_run_on_the_assigned_ticket_fails(self):
+        other = self.project / "specs/002-quiet"
+        other.mkdir()
+        (other / "state.json").write_text(json.dumps({**self.state, "ticket": {"ref": "local:tickets/038-next-assigned.md"}}))
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+
+
+class BudgetCaseTest(unittest.TestCase):
+    """sandbox-037 grades a run stopped by `--budget minutes=1` (gatework #20)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = make_project(self.tmp / "project")
+        self.state = {"ticket": {"ref": "local:tickets/040-budget-tiny.md", "pr": None}, "stage": "spec",
+                      "auto": True, "budget": {"minutes": 1, "source": "flag"},
+                      "blocked": {"reason": "budget: exceeded minutes 3/1", "stage": "spec", "since": "t"}}
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def check(self, state: dict) -> tuple[int, str]:
+        (self.project / "specs/001-demo/state.json").write_text(json.dumps(state))
+        return quiet(evals.cmd_check, str(self.project), str(REPO / "evals/cases/sandbox-037.toml"))
+
+    def test_a_budget_stop_passes(self):
+        code, out = self.check(self.state)
+        self.assertEqual(code, 0, out)
+
+    def test_another_stop_an_opened_pr_or_a_default_budget_fails(self):
+        for change in ({"blocked": {"reason": "retry budget exhausted"}},
+                       {"ticket": {"ref": "local:tickets/040-budget-tiny.md", "pr": "https://example.invalid/pr/1"}},
+                       {"budget": {"minutes": 240, "source": "default"}}):
+            with self.subTest(change=change):
+                code, out = self.check({**self.state, **change})
+                self.assertEqual(code, 1, out)
+
+
+class MeasureCaseTest(unittest.TestCase):
+    """sandbox-038..040 grade the measure stage against a fake source fixture (gatework #18)."""
+
+    CASES = {"sandbox-038": "met", "sandbox-039": "missed", "sandbox-040": "inconclusive"}
+    SPEC = ("# Spec: cache\n\n## Success measures\n\n| Measure | Baseline | Target | Source | Check |\n"
+            "|---|---|---|---|---|\n| greet p95 (ms) | 120 ms (ticket) | < 50 ms | query: timing | 1 day after deploy |\n")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.project = make_project(self.tmp / "project")
+        self.run = self.project / "specs/001-demo"
+        (self.run / "spec.md").write_text(self.SPEC)
+
+    def tearDown(self):
+        rmtree(self.tmp)
+
+    def check(self, name: str, verdict: str, outcome: str | None = None) -> tuple[int, str]:
+        (self.run / "state.json").write_text(json.dumps({
+            "ticket": {"ref": "local:tickets/041-measure-greeting-speed.md"}, "stage": "measure",
+            "gates": {"outcome": "pending"},
+            "measure": {"results": [{"measure": "greet p95 (ms)", "value": 31, "verdict": verdict}]}}))
+        (self.run / "outcome.md").write_text(outcome or (
+            "## Measures\n| Measure | Baseline | Value | Target | Verdict | Evidence |\n|---|---|---|---|---|---|\n"
+            f"| greet p95 (ms) | 120 | 31 | < 50 ms | {verdict} | fixture |\n"))
+        return quiet(evals.cmd_check, str(self.project), str(REPO / f"evals/cases/{name}.toml"))
+
+    def test_the_fixtures_name_the_tickets_measure(self):
+        ticket = (REPO / "examples/sandbox/tickets/041-measure-greeting-speed.md").read_text()
+        for verdict in self.CASES.values():
+            data = json.loads((REPO / f"examples/sandbox/measure/{verdict}.json").read_text())
+            self.assertEqual(set(data), {"deployed_at", "values"})
+            self.assertEqual(list(data["values"]), ["greet p95 (ms)"])
+            self.assertIn(f"measure/{verdict}.json", ticket)
+
+    def test_each_verdict_passes_its_case_only(self):
+        for name, verdict in self.CASES.items():
+            for other in self.CASES.values():
+                with self.subTest(case=name, verdict=other):
+                    code, out = self.check(name, other)
+                    self.assertEqual(code, 0 if other == verdict else 1, out)
+
+    def test_a_verdict_missing_from_outcome_md_fails(self):
+        code, out = self.check("sandbox-038", "met", outcome="## Measures\nnone\n")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, "FAIL .*outcome.md")
+
+
 class PrStatusFixtureTest(unittest.TestCase):
     """Sandbox pr_status snapshots match the connector return shape (references/connectors.md)."""
 

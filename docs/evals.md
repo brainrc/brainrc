@@ -102,8 +102,9 @@ brainrc eval --pack examples/pack-acme --runs 5 --json      # the model command 
 Keep those flags with `claude -p`: without them it loads your own CLAUDE.md, skills and plugins on
 both sides, and has its tools while it reads a pack you haven't adopted. Add `--max-budget-usd` to
 cap what each call may spend. Each call runs in a fresh empty folder, not the one you ran `eval`
-from. If a call fails, `eval` stops, prints the totals for the calls that finished (in JSON,
-`complete` is false and `error` says which call) and exits 1; a JSON reply with `is_error` true counts
+from. If a call fails, `eval` stops, prints the totals for the pairs of calls (with and without)
+that both finished, with no delta (in JSON, `complete` is false, `delta` is null and `error` says
+which call), and exits 1; a JSON reply with `is_error` true counts
 as a failed call, not a wrong answer.
 
 The report gives each side's pass count and success rate, input and output tokens and cost, and

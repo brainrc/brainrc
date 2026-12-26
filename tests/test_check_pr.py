@@ -77,6 +77,22 @@ class SilencedChecksTest(unittest.TestCase):
         self.assertEqual(silence("self.skipTest(", '    "the fixture needs git"', ")"), [])
         self.assertEqual(len(silence("@unittest.skipIf(", '    sys.platform == "win32"', ")")), 1)
 
+    def test_an_indented_skip_reads_from_its_own_column(self):
+        # #501 review: the first line stays as written, so an indented skip reads from the right place.
+        self.assertEqual(silence('    @unittest.skipIf(sys.platform == "win32", "no symlinks on Windows")'), [])
+        self.assertEqual(silence("        self.skipTest(", '            "the fixture needs git"', "        )"), [])
+        self.assertEqual(len(silence("        self.skipTest(", "            reason", "        )")), 1)
+
+    def test_a_bracket_or_string_in_the_condition_is_not_the_reason(self):
+        self.assertEqual(
+            len(silence('@unittest.skipIf(x == "(",)', "def test_x(self):", '    """A body string."""')), 1
+        )
+        self.assertEqual(len(silence('@unittest.skipIf(name == "win32")')), 1)
+        self.assertEqual(len(silence("@unittest.skipIf(x)  # no Windows here")), 1)
+        self.assertEqual(silence('@unittest.skipIf(x == "(", "a bracket in the condition")'), [])
+        self.assertEqual(silence('@unittest.skipUnless(x, reason="needs a network")'), [])
+        self.assertEqual(silence('self.skipTest(f"needs {tool} on PATH")'), [])
+
     def test_an_import_after_a_path_insert_needs_no_reason(self):
         self.assertEqual(silence("import guard_gate  # noqa: E402"), [])
         self.assertEqual(len(silence("import guard_gate  # noqa: E402, F401")), 1)

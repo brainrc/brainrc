@@ -21,6 +21,7 @@ line per problem, with its file and line; exits 1 on any.
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import re
 import subprocess
@@ -47,7 +48,6 @@ COMMENT_MARKERS = (
 # SkipTest("why"), and skipIf/skipUnless(cond, "why") with the string after the condition.
 SKIP = re.compile(r"(?:\bunittest\.|@)(skip)\b(?!If|Unless)|\.(skipTest)\b|\braise\s+(?:unittest\.)?(SkipTest)\b")
 SKIP_COND = re.compile(r"(?:\bunittest\.|@)(skipIf|skipUnless)\b")
-STRING = re.compile(r"""(?P<q>["'])(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
 
 
 def git(*args: str) -> str:
@@ -121,19 +121,50 @@ def split_lines(source: str) -> dict[int, tuple[str, str]]:
     return {n: (comments.get(n, ""), code[n]) for n in code}
 
 
-def _call(source: str, number: int, text: str) -> str:
-    """The line at number joined with the lines after it until its brackets close, so a skip call
-    a formatter wrapped (`skipIf(\n    cond, "why"\n)`) reads as one line."""
+def _call(source: str, parsed: dict[int, tuple[str, str]], number: int, col: int) -> ast.Call | None:
+    """The call whose name ends at (number, col), read over as many lines as its brackets span, so a
+    skip a formatter wrapped (`skipIf(\n    cond, "why"\n)`) reads whole. Brackets are counted on
+    the code with strings blanked, so a "(" inside a string doesn't count. None when there is no
+    call there, or it doesn't parse."""
     lines = source.splitlines()
-    if not 0 < number <= len(lines) or lines[number - 1] != text:
-        return text
-    joined, depth = "", 0
-    for line in lines[number - 1 : number + 20]:
-        joined += (" " if joined else "") + line.strip()
-        depth += sum(line.count(c) for c in "([{") - sum(line.count(c) for c in ")]}")
-        if depth <= 0:
-            break
-    return joined
+    text, depth, opened = "", 0, False
+    for n in range(number, min(number + 40, len(lines) + 1)):
+        raw, code = lines[n - 1], parsed.get(n, ("", lines[n - 1]))[1]
+        start = col if n == number else 0
+        for i in range(start, len(raw)):
+            ch = code[i] if i < len(code) else " "
+            if not opened and not ch.isspace() and ch != "(":
+                return None  # `@unittest.skip` with no call
+            if ch in "([{":
+                depth, opened = depth + 1, True
+            elif ch in ")]}":
+                depth -= 1
+            if opened:
+                text += raw[i] if i < len(code) else ""
+            if opened and depth == 0:
+                try:
+                    node = ast.parse("f" + text, mode="eval").body
+                except SyntaxError:
+                    return None
+                return node if isinstance(node, ast.Call) else None
+        text += "\n" if opened else ""
+    return None
+
+
+def _reason(call: ast.Call | None, position: int) -> bool:
+    """The call passes a reason string with a word in it, at that position or as reason=."""
+    if call is None:
+        return False
+    arg = next((k.value for k in call.keywords if k.arg == "reason"), None)
+    if arg is None and len(call.args) > position:
+        arg = call.args[position]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return _has_reason(arg.value)
+    if isinstance(arg, ast.JoinedStr):
+        return _has_reason(
+            "".join(v.value for v in arg.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
+        )
+    return False
 
 
 def silence_problems(lines: list[tuple[str, int, str]], sources: dict[str, str]) -> list[str]:
@@ -154,15 +185,17 @@ def silence_problems(lines: list[tuple[str, int, str]], sources: dict[str, str])
                 problems.append(
                     f"{where}: `{name}` needs a reason on the same line, e.g. `{name}  (<why it can't be fixed>)`"
                 )
+        if path in sources:
+            source, at, lines_of = sources[path], number, parsed[path]
+        else:  # no text at head: read the added line alone
+            source, at = text + "\n", 1
+            lines_of = split_lines(source)
         if m := SKIP_COND.search(code):
-            rest = _call(sources.get(path, ""), number, text)[m.end() :]
-            strings = [s.group("s") for s in STRING.finditer(rest)]
-            if not (rest.lstrip().startswith("(") and "," in rest and strings and _has_reason(strings[-1])):
+            if not _reason(_call(source, lines_of, at, m.end()), 1):
                 problems.append(f"{where}: `{m.group(1)}` needs a reason string after its condition")
         elif m := SKIP.search(code):
-            name, rest = next(g for g in m.groups() if g), _call(sources.get(path, ""), number, text)[m.end() :]
-            strings = [s.group("s") for s in STRING.finditer(rest)]
-            if not (rest.lstrip().startswith("(") and strings and _has_reason(strings[0])):
+            name = next(g for g in m.groups() if g)
+            if not _reason(_call(source, lines_of, at, m.end()), 0):
                 problems.append(f'{where}: `{name}` needs a reason string, e.g. `{name}("<why>")`')
     return problems
 

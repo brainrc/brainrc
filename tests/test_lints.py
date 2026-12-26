@@ -164,7 +164,8 @@ class LintTest(unittest.TestCase):
                             ("Read, Edit", "Do not touch tests, but fix the code."),
                             ("Read, Edit", "Don't stop until you fix every failure."),
                             ("Read, Edit", "If the tests never pass, fix them."),
-                            ("Read, Bash", "When CI never finishes, run it again.")):
+                            ("Read, Bash", "When CI never finishes, run it again."),
+                            ("Read, Bash", "Never push to main and always run the tests.")):
             with self.subTest(line=line):
                 text = AGENT.format(tools=tools).replace("Read the diff and report what you find.", line)
                 self.assertEqual(lints.unused_tools(text), [])
@@ -178,7 +179,7 @@ class LintTest(unittest.TestCase):
             with self.subTest(block=block):
                 text = AGENT.format(tools="Read, Edit, Bash").replace("report what you find.", "report.\n\n" + block)
                 self.assertEqual(lints.unused_tools(text), ["Edit", "Bash"])
-        for shell in ("console", "shell-session"):
+        for shell in ("console", "shell-session", "shellscript"):
             block = f"report.\n\n```{shell}\n$ make\n```"
             text = AGENT.format(tools="Read, Bash").replace("report what you find.", block)
             self.assertEqual(lints.unused_tools(text), [], shell)

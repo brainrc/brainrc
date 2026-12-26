@@ -35,16 +35,17 @@ BAN_HEADING = re.compile(r"^(must not|never|don.t|do not)\b", re.I)
 # Where a ban starts in a sentence; the rest of the sentence is banned ("You must never edit files").
 BAN = re.compile(r"\b(never|don'?t|do not|must not|mustn'?t)\b", re.I)
 # Where a ban ends: a comma before and, but, then, so or instead, or before the clause that says
-# instead; a dash between spaces; but, until, unless or before. A bare comma doesn't end one, so
-# "Never write, edit or run commands" bans all three.
+# instead; a dash between spaces; but, until, unless, before or always. A bare comma doesn't end
+# one, so "Never write, edit or run commands" bans all three.
 BAN_END = re.compile(r",\s*(?:and|but|then|so|instead)\b|,(?=[^,]*\binstead\b)|\s+[\u2013\u2014-]{1,2}\s+"
-                     r"|\b(?:but|until|unless|before)\b", re.I)
+                     r"|\b(?:but|until|unless|before|always)\b", re.I)
 # A clause that opens with one of these is a condition: "If the tests never pass, fix them" bans nothing.
 CONDITION = re.compile(r"(if|when|while|once|until|unless)\b", re.I)
 
 HEADING = re.compile(r"^#{2,6}\s+(.+?)\s*$", re.M)
 LEVEL_HEADING = re.compile(r"^(#{2,6})\s+(.+?)\s*$")
-SHELLS = ("bash", "sh", "shell", "console", "zsh", "shell-session", "sh-session", "shellsession")
+SHELLS = ("bash", "sh", "shell", "console", "zsh", "shell-session", "sh-session", "shellsession",
+          "shellscript")
 SHELL_BLOCK = re.compile(rf"^(```|~~~)[ \t]*({'|'.join(SHELLS)})(?![\w-])", re.M)
 FENCE = re.compile(r"^(```|~~~)[ \t]*([\w+-]*).*?^\1", re.S | re.M)
 

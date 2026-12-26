@@ -26,6 +26,7 @@ SPEC = ("command", "args", "env_from")
 def client():
     """The hook module: one MCP client and one tool hash for the hook and this command."""
     spec = importlib.util.spec_from_file_location("brainrc_check_mcp_pins", config.REPO / HOOK)
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -161,12 +162,12 @@ def cmd_pin_mcp(names: list[str], yes: bool = False) -> int:
             continue
         hashes = {t["name"]: mcp.tool_hash(t) for t in tools}
         marks = {t["name"]: mcp.hints(t) for t in tools if mcp.hints(t)}
-        old = pins.get(name) if isinstance(pins.get(name), dict) else {}
+        old = got if isinstance(got := pins.get(name), dict) else {}
         was, was_marks = old.get("tools", {}), old.get("annotations")
-        flipped = lambda n: isinstance(was_marks, dict) and was_marks.get(n, {}) != marks.get(n, {})  # noqa: E731
+        flipped = lambda n: isinstance(was_marks, dict) and was_marks.get(n, {}) != marks.get(n, {})  # noqa: E731, B023 - used only in this iteration
         # The guard runs a pinned read-only tool with no prompt (#413), so say which ones (#453).
         def ro(n: str) -> str:
-            return "  (read-only: runs with no prompt)" if runs_unasked(name, n, marks.get(n, {})) else ""
+            return "  (read-only: runs with no prompt)" if runs_unasked(name, n, marks.get(n, {})) else ""  # noqa: B023 - used only in this iteration
         lines = [("+", n, ro(n)) for n in sorted(set(hashes) - set(was))]
         lines += [("~", n, ("  (annotations changed)" if flipped(n) else "  (definition changed)") + ro(n))
                   for n in sorted(set(hashes) & set(was)) if hashes[n] != was[n]]

@@ -9,12 +9,13 @@ entry the user had first is never brainrc's to remove.
 """
 from __future__ import annotations
 
+from collections.abc import Set
 import copy
 import json
 import os
 import re
 import stat
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from . import adapters
@@ -28,19 +29,19 @@ SANDBOX_LISTS = (("filesystem", "denyRead"), ("filesystem", "denyWrite"), ("netw
 SANDBOX_KINDS = tuple(f"sandbox.{section}.{key}" for section, key in SANDBOX_LISTS)
 
 
-def _owned(group: dict, markers: set[str] = frozenset()) -> bool:
+def _owned(group: dict, markers: Set[str] = frozenset()) -> bool:
     # Claude groups hold their commands under "hooks"; Cursor's entries are flat {command}s.
     for h in [group, *group.get("hooks", [])]:
         # Claude Code's Windows form (#178) names the guard in `args`, Codex's in `commandWindows`.
         parts = [h.get("command", ""), h.get("commandWindows", ""), h.get("powershell", ""),
-                 *(h.get("args") if isinstance(h.get("args"), list) else [])] if isinstance(h, dict) else []
+                 *(got if isinstance(got := h.get("args"), list) else [])] if isinstance(h, dict) else []
         command = " ".join(str(p) for p in parts)
         if OWNED_HOOK.search(command) or any(m in command for m in markers):
             return True
     return False
 
 
-def merge_settings(current: dict, fragment: dict, markers: set[str] = frozenset(),
+def merge_settings(current: dict, fragment: dict, markers: Set[str] = frozenset(),
                    owned: dict[str, list[str]] | None = None) -> dict:
     """Return current with brainrc's hook groups replaced by the fragment's.
 
@@ -133,13 +134,13 @@ def _merge_sandbox(merged: dict, current: dict, wanted, owned: dict[str, list[st
     for key, value in wanted.items():
         if key not in {section for section, _ in SANDBOX_LISTS}:
             box.setdefault(key, copy.deepcopy(value))
-    had = current.get("sandbox") if isinstance(current.get("sandbox"), dict) else {}
+    had = got if isinstance(got := current.get("sandbox"), dict) else {}
     for section in dict.fromkeys(section for section, _ in SANDBOX_LISTS):
         part = box.get(section)
         if part is not None and not isinstance(part, dict):
             continue
         part = dict(part or {})
-        extra = wanted.get(section) if isinstance(wanted.get(section), dict) else {}
+        extra = got if isinstance(got := wanted.get(section), dict) else {}
         for key, value in extra.items():  # e.g. network.allowLocalBinding from a fragment
             if not isinstance(value, list):
                 part.setdefault(key, copy.deepcopy(value))
@@ -305,7 +306,7 @@ def replace_file(dest: Path, text: str, before: str | None) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
     if mode is not None:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         _create(target.with_name(f"{target.name}.bak-brainrc-{stamp}"), target.read_bytes(), mode)
         # Old backups carry the former name; order both by the timestamp at the end of the name.
         # Only real files named exactly like a backup count: a user's look-alike is never pruned.

@@ -75,6 +75,28 @@ report it, open nothing, print a suggested follow-up), `unverified` (nothing cou
 never claimed as pass), or `pass`. A PR closed unmerged ends the run as `abandoned` with no
 verify.
 
+## Stage: `measure`
+
+The phases after delivery: deliver → `watch` → merge → deploy (outside the run) → `measure`. Built in
+[`references/measure.md`](https://github.com/brainrc/gatework/blob/main/skills/brainrc-gatework/references/measure.md).
+
+- The spec gains an optional `## Success measures` table (`Measure | Baseline | Target | Source |
+  Check`), or `None.` (the default when the ticket states no outcome). The analyst drafts it and the
+  Spec gate shows it. A baseline is read from an approved read-only source, else `unknown`.
+- At deliver, the Deliver gate lists a check scheduled in the harness, or a dated follow-up ticket
+  draft. Once the deploy time is known (asked, or `merged_at` plus a stated delay), `measure.due_at`
+  is set and the run waits at `stage: measure`.
+- On resume at or after `due_at`, each measure is read through its source (`manual`: the user gives
+  the value, recorded with who and when) and marked `met`, `missed` or `inconclusive`. `outcome.md`
+  holds the evidence. An Outcome gate stands before the ticket comment and any follow-up ticket for
+  a missed target, and `retro.md` gains an `## Outcome` section.
+
+`state.json` gains `measure: { due_at, deployed_at, checked_at, results: [{measure, value, verdict}] }`.
+Its build steps, each with an eval: (6) the spec section, analyst draft and gates; (7) the measure
+stage with a fake source fixture (`SPEC_MEASURE_FIXTURE`): met, missed and inconclusive cases
+(`sandbox-038`–`040`). **Done.** The rollup's share of measured runs that met their targets is not
+built yet.
+
 ## State and retro
 
 `state.json` additions:

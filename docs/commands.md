@@ -12,7 +12,7 @@ there is.
 [new skill](#brainrc-new-skill) · [new agent](#brainrc-new-agent) · [new rule](#brainrc-new-rule) ·
 [new command](#brainrc-new-command) ·
 **Install**: [status](#brainrc-status) · [apply](#brainrc-apply) · [update](#brainrc-update) · [search](#brainrc-search) · [add](#brainrc-add) · [install](#brainrc-install) · [uninstall](#brainrc-uninstall) ·
-**Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [audit-facts](#brainrc-audit-facts) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [risk](#brainrc-risk) · [tokens](#brainrc-tokens) ·
+**Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [audit-facts](#brainrc-audit-facts) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [risk](#brainrc-risk) · [tokens](#brainrc-tokens) · [eval](#brainrc-eval) ·
 **Other**: [pin-mcp](#brainrc-pin-mcp) · [migrate](#brainrc-migrate)
 
 ## brainrc init
@@ -351,6 +351,21 @@ A new approval replaces the last one ([gate approvals](guardrails.md#gate-approv
 
 Estimate the context cost of each skill, agent and command: what loads in every session and what
 loads on use. No options ([packs](packs.md#context-cost)).
+
+## brainrc eval
+
+Run a pack's task cases, `evals/tasks.toml`, on a model command with and without the pack, and print
+each side's success, tokens and cost, and the deltas ([evals](evals.md#measure-a-pack)). The
+command reads the prompt on stdin and runs in a fresh empty folder, so give a script by absolute path; every case is two model calls
+per run. It and `scripts/evals.py triggers --cmd` are the only places brainrc calls a model.
+
+| Option | Does |
+|---|---|
+| `--pack DIR` | the pack to measure (required) |
+| `--cmd CMD` | the model command (default: `$BRAINRC_EVAL_CMD`), for example `claude -p --output-format json --safe-mode --tools "" --no-session-persistence` |
+| `--runs N` | run every case N times (default 1) |
+| `--file TOML` | task cases to run instead of the pack's (repeat it) |
+| `--json` | print the report as JSON, for the pack registry |
 
 ## brainrc pin-mcp
 

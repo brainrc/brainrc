@@ -8,7 +8,6 @@ from .sources import (
     Source,
     _markdown_under,
     frontmatter,
-    items,
     markdown_files,
     render_instructions,
     rule_text,

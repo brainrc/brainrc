@@ -107,7 +107,7 @@ def main() -> int:
         report("uninstall leaves nothing", result.returncode == 0 and not left,
                (result.stderr if result.returncode else "") + "\n".join(left))
     finally:
-        shutil.rmtree(tmp, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _writable_retry})
+        shutil.rmtree(tmp, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _writable_retry})  # pyright: ignore[reportArgumentType] - typed in #486
     return 1 if failed else 0
 
 

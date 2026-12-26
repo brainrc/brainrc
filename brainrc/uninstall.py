@@ -14,9 +14,9 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from . import adapters, config, copies
 from .config import (
@@ -129,7 +129,7 @@ def _delete_step(name: str, dest: Path, note: str, forget: Callable[[], None]) -
 
 def _set_aside(path: Path) -> None:
     """Delete a file that holds nothing of the user's, keeping it as a backup like apply does."""
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     os.replace(path, path.with_name(f"{path.name}.bak-brainrc-{stamp}"))  # rename's POSIX behaviour, on Windows too
 
 
@@ -204,17 +204,17 @@ def _mcp_file_steps(name: str, dest: Path, problems: list[str]) -> list[Step]:
     if state == "ok":
         return []
     before = read_current(dest)
-    if text.strip() in ("", "{}"):
+    if text.strip() in ("", "{}"):  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
         return [_delete_step(name, dest, "only brainrc's MCP servers were in it", lambda: record_owned(m, []))]
     def unmerge() -> None:
         base, new = _rebased(dest, before), text
         if base != before:  # this run took brainrc's hooks out of it first (one file, Gemini CLI's)
             state, new, _, _ = mcp_change(m)
-            if state != "merge" or new.strip() in ("", "{}"):
+            if state != "merge" or new.strip() in ("", "{}"):  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
                 _settle(dest, state == "merge")
                 record_owned(m, [])
                 return
-        write_mcp(m, new, [], base)
+        write_mcp(m, new, [], base)  # pyright: ignore[reportArgumentType] - typed in #486
         _wrote[dest.resolve()] = read_current(dest)
     return [Step("UNMERGE", name, dest, unmerge, "mcp")]
 
@@ -324,7 +324,7 @@ def plan_uninstall(purge: bool = False) -> tuple[list[Step], list[str], list[str
         removed.add(p)  # either way the path is free afterwards, for init's backup to go back
         name = entry.get("harness", "")
         if copies.edited(p, entry):  # it holds the user's change: renamed to a backup beside it, so its folder stays
-            steps.append(Step("SETASIDE", name, p, lambda p=p: (_set_aside(p), copies.forget(p)),
+            steps.append(Step("SETASIDE", name, p, lambda p=p: (_set_aside(p), copies.forget(p)),  # pyright: ignore[reportArgumentType] - typed in #486
                               "a copy edited since apply wrote it; kept as a backup beside it"))
             continue
         steps.append(Step("REMOVE", name, p, lambda p=p: copies.remove(p), removes={p}))

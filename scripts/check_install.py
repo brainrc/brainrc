@@ -113,7 +113,7 @@ def main() -> int:
     if missing:
         print(f"REFUSE {', '.join(missing)} not on PATH; put the install's bin dir first")
         return 2
-    stray = [f"{n} -> {p}" for n, p in scripts.items() if Path(p).parent.resolve() != bindir]
+    stray = [f"{n} -> {p}" for n, p in scripts.items() if Path(p).parent.resolve() != bindir]  # pyright: ignore[reportArgumentType] - typed in #486
     if stray:
         print(f"REFUSE not from this interpreter's scripts dir {bindir}: {'; '.join(stray)}")
         return 2
@@ -125,7 +125,7 @@ def main() -> int:
         env = {**os.environ, "HOME": str(home), "BRAINRC_HOME": str(home / "brainrc"), "USERPROFILE": str(home)}
         env.pop("PYTHONWARNINGS", None)
         env.pop("PYTHONPATH", None)
-        checks(work, env, scripts)
+        checks(work, env, scripts)  # pyright: ignore[reportArgumentType] - typed in #486
     except Exception as e:  # a crash is a FAIL line, never a traceback
         report("check_install", False, f"{type(e).__name__}: {e}")
     finally:

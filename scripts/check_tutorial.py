@@ -50,7 +50,7 @@ def parse(text: str) -> dict[int, tuple[str, str]]:
     for line in text.splitlines():
         if block is not None:
             if line.startswith("```"):
-                found.setdefault(num, (title, "\n".join(block) + "\n"))
+                found.setdefault(num, (title, "\n".join(block) + "\n"))  # pyright: ignore[reportArgumentType] - typed in #486
                 block = None
             else:
                 block.append(line)
@@ -64,8 +64,8 @@ def parse(text: str) -> dict[int, tuple[str, str]]:
     if missing:
         raise ValueError(f"tutorial steps without a heading and bash block: {missing}")
     found = {n: found[n] for n in STEPS}
-    title, block = found[1]
-    found[1] = (title, "".join(l + "\n" for l in block.splitlines() if not l.startswith("git clone")))
+    title, block = found[1]  # pyright: ignore[reportAssignmentType] - typed in #486
+    found[1] = (title, "".join(ln + "\n" for ln in block.splitlines() if not ln.startswith("git clone")))  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess] - typed in #486
     return found
 
 
@@ -84,7 +84,7 @@ def parse_readme(text: str) -> dict[int, tuple[str, str]]:
     for line in text.splitlines():
         if block is not None:
             if line.startswith("```"):
-                return {1: ("quickstart", "".join(l + "\n" for l in block if not l.startswith("git clone")))}
+                return {1: ("quickstart", "".join(ln + "\n" for ln in block if not ln.startswith("git clone")))}
             block.append(line)
         elif line.startswith("## "):
             in_section = line[3:].strip() == "Quickstart"
@@ -168,7 +168,7 @@ def run(parsed: dict[int, tuple[str, str]], expected: dict[int, list[str]], *, i
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--doc", default=str(REPO / "docs" / "tutorial.md"), help="tutorial to run")
     ap.add_argument("--readme", nargs="?", const=str(REPO / "README.md"), default=None, metavar="PATH",
                     help="run the README quickstart instead of the tutorial")

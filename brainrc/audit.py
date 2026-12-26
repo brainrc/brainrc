@@ -28,7 +28,7 @@ SECRET_FLAG = re.compile(r"(?i)^-{1,2}[\w-]*(token|key|secret|passw|auth|credent
 SECRET_PAIR = re.compile(r"(?i)^(-{1,2}[\w-]*(?:token|key|secret|passw|auth|credential)[\w-]*=).+$")
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _hash(path: Path) -> str:
     """A file's sha256, or a directory's: the sha256 of each file's path and hash, one per line."""
     if path.is_dir():
@@ -135,7 +135,7 @@ def _hooks(harness: str, merges, srcs: list[Source]) -> list[dict]:
                         script = SCRIPT.search(command)
                         path = fragment.parent / "hooks" / script[1] if script else None
                         done_group = rendered["hooks"][event][g]
-                        done = hookcmd.runs((done_group["hooks"][h] if nested else done_group)) or command
+                        done = hookcmd.runs(done_group["hooks"][h] if nested else done_group) or command
                         found.append({"kind": "hook", "name": f"{event} [{group.get('matcher', '*')}] "
                                       f"{script[1] if script else _redact_cmd(command)}",
                                       "source": src.key or src.name, "file": src.rel(path if path and path.is_file() else fragment),
@@ -233,7 +233,7 @@ def collect() -> dict:
         for e in entries:
             if e["source"] in origins and origins[e["source"]].get("commit"):
                 e["commit"] = origins[e["source"]]["commit"]
-    return _scrub({"version": 1, "brainrc": ".".join(map(str, core_version())), "scope": "user",
+    return _scrub({"version": 1, "brainrc": ".".join(map(str, core_version())), "scope": "user",  # pyright: ignore[reportReturnType] - typed in #486
                    "lock": tilde(lock.user_lock_path()) if locked else None,
                    "sources": origins, "tools": tools})
 

@@ -144,7 +144,7 @@ def digest(text: str) -> str:
 def version_tuple(version: str) -> tuple[int, int, int]:
     """'1.0' -> (1, 0, 0), padded as parse_constraint pads its bounds."""
     parts = [int(n) for n in version.split(".")]
-    return tuple(parts + [0] * (3 - len(parts)))
+    return tuple(parts + [0] * (3 - len(parts)))  # pyright: ignore[reportReturnType] - typed in #486
 
 
 def _frozen(version: str) -> list[str]:
@@ -154,8 +154,8 @@ def _frozen(version: str) -> list[str]:
 def check() -> list[str]:
     """Problems with the frozen contracts: [] while the live contract is PACK_API's, every frozen
     file is unchanged, and each MINOR bump keeps every entry of the version before it."""
-    fix = (f"bump PACK_API (MINOR if nothing was removed, MAJOR otherwise), run "
-           f"`python3 scripts/pack_api.py --write` and add the digest it prints to FROZEN")
+    fix = ("bump PACK_API (MINOR if nothing was removed, MAJOR otherwise), run "
+           "`python3 scripts/pack_api.py --write` and add the digest it prints to FROZEN")
     files = {p.stem for p in frozen_path(PACK_API).parent.glob("*.json")}
     problems = []
     for version in sorted(set(FROZEN) | files, key=version_tuple):
@@ -171,7 +171,7 @@ def check() -> list[str]:
     versions = sorted(FROZEN, key=version_tuple)
     if PACK_API != versions[-1]:
         return [f"PACK_API is {PACK_API}, but FROZEN goes up to {versions[-1]}"]
-    for old, new in zip(versions, versions[1:]):
+    for old, new in zip(versions, versions[1:], strict=False):
         gone = sorted(set(_frozen(old)) - set(_frozen(new)))
         if version_tuple(old)[0] == version_tuple(new)[0] and gone:
             problems.append(f"pack API {new} drops what {old} promised, so it needs a MAJOR bump: {gone}")

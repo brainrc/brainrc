@@ -18,6 +18,7 @@ Matched secret values are never echoed back; only the pattern name is reported.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 import fnmatch
 import json
 import os
@@ -365,7 +366,7 @@ def _cd_target(words: list[str], cur: str | None, prev: str | None,
 
 
 def _sees_hidden(prog: str, words: list[str], assigned: dict[str, str] | None = None,
-                 prefix: list[str] = ()) -> bool:
+                 prefix: Sequence[str] = ()) -> bool:
     """A searcher that skips hidden folders by default was told to walk them (`rg --hidden`,
     `rg -uu`, `fd -H`), or reads a config file that could tell it to: RIPGREP_CONFIG_PATH from the
     environment, set earlier in the command, or set before the program (`env NAME=value rg`)."""

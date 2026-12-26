@@ -248,6 +248,7 @@ def _hook():
     """Core's guard hook as a module: the same evaluator every harness's guard runs."""
     path = config.REPO / "overrides" / "claude" / "hooks" / "guard_outward.py"
     spec = importlib.util.spec_from_file_location("brainrc_guard_outward", path)
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -299,7 +300,7 @@ def run(claims: list[Claim], srcs: dict[str, Source], pack_rules: list[dict]) ->
         for c in claims:
             src = srcs[c.pack]
             entry = _extractors(src)[c.entry]
-            check = entry.get("check") if isinstance(entry.get("check"), list) else []
+            check = got if isinstance(got := entry.get("check"), list) else []
             c.command = _argv(check, c.claim)
             key = (c.pack, tuple(c.command))
             if key not in done:

@@ -48,11 +48,12 @@ class ReleaseFilesTest(unittest.TestCase):
 class SilencedChecksTest(unittest.TestCase):
     def test_bare_markers_fail_and_ones_with_a_reason_pass(self):
         bare = silence("x = f()  # noqa", "y = g  # noqa: E731", "z = h()  # type: ignore[attr-defined]",
-                       "if win:  # pragma: no cover")
-        self.assertEqual(len(bare), 4)
+                       "if win:  # pragma: no cover", "v = w.x  # pyright: ignore[reportOptionalMemberAccess]")
+        self.assertEqual(len(bare), 5)
         self.assertEqual(silence("x = f()  # noqa: E731  (a table of one-line handlers)",
                                  "z = h()  # type: ignore[attr-defined]  (set by the loader at runtime)",
                                  "if win:  # pragma: no cover - Windows only",
+                                 "v = w.x  # pyright: ignore[reportOptionalMemberAccess] - typed in #486",
                                  "except Exception:  # noqa: BLE001: a hook that fails must fail open"), [])
 
     def test_an_import_after_a_path_insert_needs_no_reason(self):
@@ -87,7 +88,7 @@ class WorkflowTest(unittest.TestCase):
     def test_validate_runs_it_on_prs_and_the_gate_needs_it(self):
         text = (REPO / ".github/workflows/validate.yml").read_text()
         self.assertIn('python3 scripts/check_pr.py --base "$BASE" --head "$HEAD" $flag', text)
-        self.assertIn("needs: [validate, tripwires, pr-files]", text)
+        self.assertIn("needs: [validate, tripwires, lint, pr-files]", text)
         self.assertIn('if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi', text)
 
     def test_the_gate_step_fails_unless_every_job_passed(self):
@@ -100,9 +101,9 @@ class WorkflowTest(unittest.TestCase):
         bash = shutil.which("bash")
         if bash is None:
             self.skipTest("no bash on this machine to run the gate's script")
-        ok = {"RESULT": "success", "TRIPWIRES": "success", "PR_FILES": "success", "IS_PR": "true"}
+        ok = {"RESULT": "success", "TRIPWIRES": "success", "LINT": "success", "PR_FILES": "success", "IS_PR": "true"}
         cases = [(ok, 0), ({**ok, "IS_PR": "false", "PR_FILES": "skipped"}, 0)]
-        for key in ("RESULT", "TRIPWIRES", "PR_FILES"):
+        for key in ("RESULT", "TRIPWIRES", "LINT", "PR_FILES"):
             cases += [({**ok, key: "failure"}, 1), ({**ok, "IS_PR": "false", "PR_FILES": "skipped", key: "failure"}, 1)
                       if key != "PR_FILES" else ({**ok, "IS_PR": "false"}, 1)]
         for env, want in cases:

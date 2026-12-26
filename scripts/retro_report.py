@@ -11,7 +11,7 @@ import json
 import os
 import sys
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -64,11 +64,11 @@ def run_dates(run_dirs: list) -> tuple | None:
         stamps += list(stage.values()) if isinstance(stage, dict) else []
         for s in stamps:
             try:
-                ts = datetime.fromisoformat(s)
+                ts = datetime.fromisoformat(s)  # pyright: ignore[reportArgumentType] - typed in #486
             except (TypeError, ValueError):
                 continue
             if ts.tzinfo is not None:
-                days.append(ts.astimezone(timezone.utc).date())
+                days.append(ts.astimezone(UTC).date())
     # ccusage buckets by local day, stamps are UTC: widen by a day each side
     return (min(days) - timedelta(days=1), max(days) + timedelta(days=1)) if days else None
 

@@ -194,7 +194,7 @@ def cmd_new_pack(name: str | None = None, to: str | None = None, prefix: str = "
         if dry_run:
             for rel in files:
                 print(f"  would write {rel}")
-            print(f"Would write {tilde(dest)}: {summary(spec, files)}.")
+            print(f"Would write {tilde(dest)}: {summary(spec, files)}.")  # pyright: ignore[reportArgumentType] - typed in #486
             if enable_pack:
                 print(enable(spec.name, dest, dry_run=True))
             return 0
@@ -205,7 +205,7 @@ def cmd_new_pack(name: str | None = None, to: str | None = None, prefix: str = "
     except OSError as e:
         print(f"ERROR {tilde(Path(e.filename)) + ': ' if e.filename else ''}{e.strerror or e}")
         return 1
-    print(f"Wrote {tilde(dest)}: {summary(spec, files)}.")
+    print(f"Wrote {tilde(dest)}: {summary(spec, files)}.")  # pyright: ignore[reportArgumentType] - typed in #486
     root = next((p for p in dest.parents if (p / ".git").exists()), None)
     if root and not (dest / ".git").exists():
         print(f"NOTE {tilde(dest)} is inside the repository {tilde(root)}, where its "

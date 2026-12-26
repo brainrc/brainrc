@@ -215,12 +215,12 @@ def _write_frozen(proj: Project, files: dict[str, bytes], blocks: dict[str, str]
         current = path.read_bytes().decode("utf-8") if path.is_file() else None
         new = with_block(current, block)
         if new != current:
-            changes[rel] = new.encode("utf-8")
+            changes[rel] = new.encode("utf-8")  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     tops = proj.skill_tops
     tmp = proj.root / f".brainrc-install-{os.getpid()}"
     rmtree(tmp, ignore_errors=True)
     try:
-        for n, (rel, data) in enumerate(sorted(changes.items())):
+        for n, (_rel, data) in enumerate(sorted(changes.items())):
             (tmp / str(n)).parent.mkdir(parents=True, exist_ok=True)
             (tmp / str(n)).write_bytes(data)
         states: dict[str, str] = {}

@@ -52,7 +52,7 @@ def command_text(value, patch: bool = False) -> str:
 def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
     """Codex PreToolUse payload -> (guard, Claude tool name, tool input) calls the guards understand."""
     tool = str(payload.get("tool_name") or "")
-    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    tool_input = got if isinstance(got := payload.get("tool_input"), dict) else {}
     if tool == "Bash":
         return guard_bridge.shell_calls(command_text(tool_input.get("command")))
     if tool.startswith("mcp__"):

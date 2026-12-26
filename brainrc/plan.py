@@ -226,7 +226,7 @@ def _join_sandbox(box: dict, more: dict) -> None:
             part = box[key]
             for k, v in value.items():
                 if isinstance(v, list):
-                    have = part.get(k) if isinstance(part.get(k), list) else []
+                    have = got if isinstance(got := part.get(k), list) else []
                     part[k] = list(dict.fromkeys([*have, *(e for e in v if isinstance(e, str))]))
                 else:
                     part.setdefault(k, v)

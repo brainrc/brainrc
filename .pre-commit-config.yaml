@@ -15,6 +15,20 @@ repos:
         entry: python3 -m unittest discover -s tests -q
         language: system
         pass_filenames: false
+      - id: ruff
+        name: ruff check (dev only, never a dependency of brainrc)
+        entry: ruff check
+        language: python
+        additional_dependencies: ["ruff==0.16.9"]
+        types: [python]
+        pass_filenames: false
+      - id: pyright
+        name: pyright (dev only, never a dependency of brainrc)
+        entry: pyright
+        language: python
+        additional_dependencies: ["pyright==1.1.414"]
+        types: [python]
+        pass_filenames: false
       - id: no-home-paths
         name: no absolute home paths
         entry: '(/Users/|/home/)[A-Za-z0-9_.-]+'

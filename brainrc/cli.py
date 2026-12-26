@@ -20,7 +20,6 @@ from .config import (
     home_extensions_file,
     legacy_extensions,
     legacy_instructions,
-    rendered_agents_dir,
     rendered_instructions,
     settings_home,
     tilde,
@@ -50,6 +49,7 @@ from .plugins import machine_findings, render_extensions
 from .scope import cmd_scope
 from .release import cmd_release, cmd_release_notes
 from .tokens import cmd_tokens
+from .packeval import CMD_ENV as EVAL_CMD_ENV, cmd_eval
 from .validate import cmd_validate, pack_errors
 from .doctor import cmd_doctor
 from .manifest import checked_manifest, updated_manifest, write_manifest
@@ -178,7 +178,7 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         print(f"ERROR {e}")
         return 1
     if apply:
-        for key, cfg, root in packs:
+        for _key, cfg, root in packs:
             adopt_record(cfg, root)
     for key, cfg, root in pending:
         print(describe(key, cfg, pins[key]))
@@ -349,7 +349,7 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         owned = settings_owned(m) if state != "conflict" else None
         if state == "ok":
             if apply and owned != read_owned(m.dest):
-                record_settings_owned(m.dest, owned)  # e.g. an entry the user took out by hand
+                record_settings_owned(m.dest, owned)  # e.g. an entry the user took out by hand  # pyright: ignore[reportArgumentType] - typed in #486
             continue
         print(f"{state.upper():9} {m.harness:9} {tilde(m.dest)}"
               + (f"  ({conflict_reason(m)}, fix by hand)" if state == "conflict" else "  (hooks)"))
@@ -359,12 +359,12 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         changes += 1
         if apply:
             try:
-                write_settings(m.dest, merged, before)
+                write_settings(m.dest, merged, before)  # pyright: ignore[reportArgumentType] - typed in #486
             except FileChanged:
                 changed += 1
                 print(f"{'CHANGED':9} {m.harness:9} {tilde(m.dest)}  {CHANGED_HINT}")
             else:
-                record_settings_owned(m.dest, owned)
+                record_settings_owned(m.dest, owned)  # pyright: ignore[reportArgumentType] - typed in #486
     for s in mcp_plan(srcs):
         before = read_current(s.dest)
         state, text, clashing, owned = mcp_change(s)
@@ -380,7 +380,7 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
             print(f"{'MERGE':9} {s.harness:9} {tilde(s.dest)}  (mcp)")
             if apply:
                 try:
-                    write_mcp(s, text, owned, before)
+                    write_mcp(s, text, owned, before)  # pyright: ignore[reportArgumentType] - typed in #486
                 except FileChanged:
                     changed += 1
                     print(f"{'CHANGED':9} {s.harness:9} {tilde(s.dest)}  {CHANGED_HINT}")
@@ -439,7 +439,7 @@ def cmd_install(frozen: bool, scope: str | None = None, force: bool = False, yes
         print(f"ERROR no {PROJECT_MANIFEST} here or above, up to the repo root")
         return 2
     if scope == "project":
-        return _locked(lambda: frozen_install.project(root, force))
+        return _locked(lambda: frozen_install.project(root, force))  # pyright: ignore[reportArgumentType] - typed in #486
     return _locked(lambda: frozen_install.user(lambda: _sync(True, relock=False)))
 
 
@@ -451,7 +451,7 @@ def cmd_check(scope: str | None = None) -> int:
     if scope == "project" and root is None:
         print(f"ERROR no {PROJECT_MANIFEST} here or above, up to the repo root")
         return 2
-    return drift.project(root) if scope == "project" else drift.user()
+    return drift.project(root) if scope == "project" else drift.user()  # pyright: ignore[reportArgumentType] - typed in #486
 
 
 def cmd_update(names: list[str] | None = None, yes: bool = False) -> int:
@@ -490,7 +490,7 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False, no_verify:
             return 1
         new = pack_index.head(pack_index.clone_root(entry.cfg(), staged)) or "?"
         same = cfg is not None and cfg.get("ref") == entry.tag and old == new
-        if same and cfg.get("enabled", True) is not False:
+        if same and cfg.get("enabled", True) is not False:  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
             print(f"{'CURRENT':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, already added")
             return 0
         if cfg is not None and not same:
@@ -893,6 +893,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print the verdict, or the table, as JSON")
     p.add_argument("--table", action="store_true", help="print the table of path classes instead")
     add("tokens", "estimate the context cost of every skill, agent and command")
+    p = add("eval", "run a pack's task cases with and without it, and compare success, tokens and cost",
+            "Run each case in the pack's evals/tasks.toml on a model command twice: with the context "
+            "core and your enabled packs load, then with the pack added. Prints each side's success, "
+            "tokens and cost, and the deltas. Every case is two model calls per run.")
+    p.add_argument("--pack", required=True, metavar="DIR", help="the pack to measure")
+    p.add_argument("--cmd", dest="model_cmd", metavar="CMD", help=f"the model command; reads the prompt on stdin and runs in an empty temporary folder, so give "
+                   f"a script by absolute path (default: ${EVAL_CMD_ENV})")
+    p.add_argument("--runs", type=int, default=1, metavar="N", help="run every case N times (default: 1)")
+    p.add_argument("--file", action="append", metavar="TOML", help="task cases to run instead of the pack's")
+    p.add_argument("--json", action="store_true", help="print the report as JSON, for the pack registry")
     add("plugin", "write the plugin manifests and plugins/brainrc/", hidden=True)
     p = add("capabilities", "print the capability matrix from harnesses.toml", hidden=True)
     p.add_argument("--write", action="store_true", help=f"rewrite its table in {capabilities.PAGE}")
@@ -960,6 +970,8 @@ def _dispatch(argv: list[str]) -> int:
             return 2
         return cmd_validate(args.pack, fetch_defaults=args.fetch_defaults,
                             local_tripwires=args.local_tripwires)
+    if cmd == "eval":
+        return cmd_eval(args.pack, args.model_cmd, args.runs, args.json, args.file)
     if cmd == "plugin":
         return cmd_plugin()
     if cmd == "capabilities":

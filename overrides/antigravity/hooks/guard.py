@@ -25,7 +25,7 @@ REPLY = {"deny": "deny", "ask": "force_ask"}
 
 def claude_calls(call: dict) -> list[tuple[str, str, dict]]:
     """Antigravity tool call -> (guard, Claude tool name, tool input) calls the guards understand."""
-    args = call.get("args") if isinstance(call.get("args"), dict) else {}
+    args = got if isinstance(got := call.get("args"), dict) else {}
     if call.get("name") == "run_command":
         return guard_bridge.shell_calls(str(args.get("CommandLine") or ""))
     return []
@@ -33,7 +33,7 @@ def claude_calls(call: dict) -> list[tuple[str, str, dict]]:
 
 def where(payload: dict, call: dict) -> str | None:
     """The directory the command runs in: args.Cwd, else the first workspace path."""
-    args = call.get("args") if isinstance(call.get("args"), dict) else {}
+    args = got if isinstance(got := call.get("args"), dict) else {}
     if isinstance(args.get("Cwd"), str) and args["Cwd"]:
         return args["Cwd"]
     roots = payload.get("workspacePaths")
@@ -46,7 +46,7 @@ def main() -> None:
     except ValueError:
         payload = {}
     payload = payload if isinstance(payload, dict) else {}
-    call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    call = got if isinstance(got := payload.get("toolCall"), dict) else {}
     found = guard_bridge.decide(claude_calls(call), where(payload, call))
     reply = {"decision": "allow"}
     if found:

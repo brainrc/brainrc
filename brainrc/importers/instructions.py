@@ -34,7 +34,7 @@ def _lines(path: Path, out: Imported, depth: int = 0, chain: tuple[Path, ...] = 
     text = BLOCK.sub(lambda m: "\n" * m[0].count("\n"), path.read_text(encoding="utf-8-sig"))  # keep line numbers
     lines = text.splitlines()
     result = []
-    for i, (line, in_fence) in enumerate(zip(lines, fenced(lines))):
+    for i, (line, in_fence) in enumerate(zip(lines, fenced(lines), strict=False)):
         m = None if in_fence else AT_IMPORT.match(line)
         if m:
             target = (expand(m[1]) if m[1].startswith("~") else path.parent / m[1]).resolve()

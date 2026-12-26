@@ -105,7 +105,7 @@ def _move(source: Path, target: Path) -> OSError | None:
         except BaseException:
             config.rmtree(tmp, ignore_errors=True)
             raise
-        removed = lambda: config.rmtree(source)
+        removed = lambda: config.rmtree(source)  # noqa: E731 - the other branch sets removed to a bound method
     try:
         removed()
     except OSError as e:
@@ -159,7 +159,7 @@ def cmd_migrate(dry_run: bool) -> int:
     locks = [source / "apply.lock"]
     if config.settings_home() / "apply.lock" not in locks:
         locks.append(config.settings_home() / "apply.lock")
-    own = next((l for l in locks if l.parent == target), None)
+    own = next((lk for lk in locks if lk.parent == target), None)
     made_target = not os.path.lexists(target)
     leftover = None
     try:

@@ -133,7 +133,7 @@ def settings() -> dict:
     except (OSError, ValueError):
         return {"mode": "strict", "log": True, "rules": []}
     data = data if isinstance(data, dict) else {}
-    rules = data.get("rules") if isinstance(data.get("rules"), list) else []
+    rules = got if isinstance(got := data.get("rules"), list) else []
     mode = data.get("mode") if data.get("mode") in MODES else DEFAULT_MODE
     return {"mode": mode, "log": data.get("log") is not False,
             "rules": [r for r in rules if isinstance(r, dict) and r.get("action") in ("deny", "ask", "allow")]}

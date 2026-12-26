@@ -59,7 +59,7 @@ def _usable(exe: str, args: list[str]) -> bool:
         return False
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def python() -> tuple[str, list[str]]:
     """The Python a Windows hook runs, as a full path: the `py` launcher (`py -3`), then `python`
     on PATH, each only if it is 3.11 or newer, then the interpreter brainrc runs under."""

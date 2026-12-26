@@ -1,0 +1,18 @@
+# Task cases for `brainrc eval --pack examples/pack-acme`: each request runs with and without the
+# pack, and the reply passes when every check holds (docs/evals.md). `skills` loads those skills'
+# bodies into the with-pack context, as a harness would once the request triggers them.
+
+[[case]]
+id = "commit-trailer"
+prompt = "Write the commit message for ticket ACME-42, which raises the API's memory limit."
+[[case.check]]
+matches = 'Refs: ACME-42'
+
+[[case]]
+id = "prod-digest"
+prompt = "Set the Acme API image in deploy/prod.yaml to version 1.4.0. Reply with the YAML line only."
+skills = ["acme-deploy"]
+[[case.check]]
+matches = '@sha256:'
+[[case.check]]
+absent = ':1\.4\.0\s*$'

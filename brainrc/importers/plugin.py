@@ -122,7 +122,7 @@ def _skills(root: Path, manifest: dict, out: Imported) -> None:
             if not meta.get("description"):
                 out.warnings.append(f"{label}: no description; add one, or the skill never loads on its own")
             out.skills.append(Skill(slug, meta.get("description") or f"The plugin skill `{name}`.", body,
-                                    provenance, extra=extra, files=files))
+                                    provenance, extra=extra, files=files))  # pyright: ignore[reportArgumentType] - typed in #486
             olds.setdefault(name, slug)
             olds.setdefault(d.name, slug)
 

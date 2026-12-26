@@ -149,7 +149,7 @@ def sample_findings(meta: dict, where: str) -> tuple[list[str], list[str]]:
                         "more it must not (docs/packs.md#guard-rules)")
                 (errors if required else warnings).append(text)
             for key, want in (("samples", True), ("near_misses", False)):
-                for sample in rule.get(key) if isinstance(rule.get(key), list) else []:
+                for sample in (got if isinstance(got := rule.get(key), list) else []):
                     if isinstance(sample, str) and _rule_matches(rule, action, sample) is not want:
                         verb = "doesn't match" if want else "matches"
                         errors.append(f"{at}: `{key}` holds `{sample}`, which the rule {verb}")
@@ -204,7 +204,7 @@ def _matches(rule_words: list[str], command: list[str]) -> bool:
         return False
     if not fnmatch.fnmatchcase(command[0], rule_words[0].rsplit("/", 1)[-1]):
         return False
-    return all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(command[1:], rule_words[1:]))
+    return all(fnmatch.fnmatchcase(tok, w) for tok, w in zip(command[1:], rule_words[1:], strict=False))
 
 
 def hard_stop(rule_words: list[str]) -> str | None:
@@ -228,6 +228,7 @@ def _hook():
     """Core's guard hook as a module, so validate reads a command the way the hook does."""
     path = config.REPO / "overrides" / "claude" / "hooks" / "guard_outward.py"
     spec = importlib.util.spec_from_file_location("brainrc_guard_outward_rules", path)
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -462,7 +463,7 @@ def cmd_mode(mode: str | None) -> int:
         data = None
     if data is None:  # no packs' rules yet: the file apply would write from guard.local.toml alone
         data = {"version": VERSION, "generated_by": f"brainrc apply from each pack's pack.toml and {LOCAL_FILE}",
-                "log": mine["log"], "rules": mine["rules"]}
+                "log": mine["log"], "rules": mine["rules"]}  # pyright: ignore[reportOptionalSubscript] - typed in #486
     data["mode"] = mode
     rules_file().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(f"Guard mode: {mode} (was {was}): {MODE_NOTES[mode]}. The hooks use it from their next call.")

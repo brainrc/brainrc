@@ -369,7 +369,7 @@ def _forced() -> set[str]:
 def missing_harnesses() -> dict[str, Path]:
     """Enabled harnesses that brainrc skips because they aren't installed, with the home it looked for."""
     managed = load_harnesses()
-    return {n: harness_home(h) for n, h in load_harnesses(include_missing=True).items()
+    return {n: harness_home(h) for n, h in load_harnesses(include_missing=True).items()  # pyright: ignore[reportReturnType] - typed in #486
             if n not in managed and harness_home(h) is not None}
 
 
@@ -425,7 +425,7 @@ def rmtree(path, ignore_errors: bool = False) -> None:
         func(p)
     handler = {"onexc" if sys.version_info >= (3, 12) else "onerror": writable_retry}
     try:
-        shutil.rmtree(path, **handler)
+        shutil.rmtree(path, **handler)  # pyright: ignore[reportArgumentType] - typed in #486
     except OSError:
         if not ignore_errors:
             raise

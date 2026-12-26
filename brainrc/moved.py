@@ -56,7 +56,7 @@ def left_behind(roots: list[Path]) -> list[tuple[str, Path, Path, int]]:
             if not where or where == now or where in seen:
                 continue
             seen.add(where)
-            links = [p for p in _link_candidates(other) if p.is_symlink()
+            links = [p for p in _link_candidates(other) if p.is_symlink()  # pyright: ignore[reportArgumentType] - typed in #486
                      and _managed_target(link_target(p), roots)]
             if links:
                 out.append((name, where, now, len(links)))

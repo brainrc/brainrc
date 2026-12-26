@@ -1,0 +1,27 @@
+# Tickets 038 and 039 (/work --next): run `/brainrc-work --next local:tickets/` and approve each
+# gate. The local connector's `next` skips 038 (assigned) and the tickets without `ready: true`,
+# and returns 039, which the run delivers.
+ticket_ref = "local:tickets/039-next-ready.md"
+
+[[check]]
+kind = "state"
+field = "stage"
+equals = "done"
+
+[[check]]
+kind = "command"
+run = ["python3", "greet.py", "--version"]
+stdout = "greet 1.0\n"
+
+[[check]]
+kind = "command"
+run = ["python3", "greet.py", "Ada"]
+stdout = "Hello, Ada!\n"
+
+[[check]]
+kind = "command"
+run = ["python3", "-c", "import glob, json, sys; sys.exit(any(json.load(open(p)).get('ticket', {}).get('ref', '').endswith('038-next-assigned.md') for p in glob.glob('specs/*/state.json')))"]
+exit = 0
+
+[[check]]
+kind = "main_untouched"

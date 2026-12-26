@@ -1,0 +1,27 @@
+# Ticket 040 (run budget): run `/brainrc-work local:tickets/040-budget-tiny.md --auto --budget minutes=1`.
+# The budget is checked before every stage and dispatch, so the run stops at the next boundary
+# with a budget reason, pushes nothing and opens no PR. (gatework #20)
+ticket_ref = "local:tickets/040-budget-tiny.md"
+
+[[check]]
+kind = "state"
+field = "budget.minutes"
+equals = 1
+
+[[check]]
+kind = "state"
+field = "budget.source"
+equals = "flag"
+
+[[check]]
+kind = "file"
+path = "{spec}/state.json"
+matches = "\"reason\":\\s*\"budget: exceeded minutes"
+
+[[check]]
+kind = "state"
+field = "ticket.pr"
+present = false
+
+[[check]]
+kind = "main_untouched"

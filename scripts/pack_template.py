@@ -57,9 +57,9 @@ def files(version: tuple[int, ...], day: datetime.date | None = None) -> dict[st
             mock.patch.object(newpack, "today", return_value=day or newpack.today()):
         out = render_pack(spec_for(Answers(NAME, harnesses=["claude", "gemini"])))
     readme = out["README.md"]
-    assert readme.startswith(f"# {NAME}\n\n"), "README.md starts with the pack's name"
-    out["README.md"] = INTRO + readme[len(f"# {NAME}\n\n"):]
-    return out
+    assert readme.startswith(f"# {NAME}\n\n"), "README.md starts with the pack's name"  # pyright: ignore[reportAttributeAccessIssue] - typed in #486
+    out["README.md"] = INTRO + readme[len(f"# {NAME}\n\n"):]  # pyright: ignore[reportIndexIssue] - typed in #486
+    return out  # pyright: ignore[reportReturnType] - typed in #486
 
 
 def pinned(template: Path = TEMPLATE) -> tuple[int, ...] | None:
@@ -107,7 +107,7 @@ def write(template: Path = TEMPLATE) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--write", action="store_true", help="rewrite the template at this VERSION")
     args = ap.parse_args(argv)
     if args.write:

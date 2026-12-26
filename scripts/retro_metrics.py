@@ -111,14 +111,14 @@ def _stage_times(metrics: dict, warnings: list) -> dict:
 def _per_stage(starts: dict, waits: dict | None, state_gates: dict, warnings: list) -> dict | None:
     present = [s for s in STAGES if s in starts]
     bad = set()
-    for prev, nxt in zip(present, present[1:]):
+    for prev, nxt in zip(present, present[1:], strict=False):
         if starts[nxt] < starts[prev]:
             warnings.append(f"stage_started_at: {nxt} starts before {prev} (out of order)")
             bad.update((prev, nxt))
     if waits is None or len(present) < 2:
         return None
     out = {}
-    for prev, nxt in zip(present, present[1:]):
+    for prev, nxt in zip(present, present[1:], strict=False):
         if prev in bad or nxt in bad:
             out[prev] = None
             continue

@@ -97,7 +97,7 @@ def render(output: str, code: int, base: dict | None, head: dict | None, sha: st
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--head-lock")
     ap.add_argument("--base-lock")
     ap.add_argument("--output", help="a file holding `brainrc check`'s output")

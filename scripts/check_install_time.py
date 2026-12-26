@@ -32,6 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # Loaded by path: scripts/ on sys.path would let scripts/brainrc.py hide the brainrc package.
 _spec = importlib.util.spec_from_file_location("homebrew_formula", REPO / "scripts" / "homebrew_formula.py")
+assert _spec is not None and _spec.loader is not None  # a .py path always gets a source loader
 homebrew_formula = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(homebrew_formula)
 render, sha256_of, version_of = homebrew_formula.render, homebrew_formula.sha256_of, homebrew_formula.version_of
@@ -246,7 +247,7 @@ def report(result: str, route: str, detail: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--path", action="append", choices=PATHS, help="route to time (repeatable; default all)")
     ap.add_argument("--limit", type=float, help="seconds allowed to first status, for every route "
                     "(default: 60; 90 for brew, which warns up to 180 s and fails over it)")

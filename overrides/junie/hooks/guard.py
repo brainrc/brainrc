@@ -24,14 +24,14 @@ import guard_bridge  # noqa: E402
 def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
     """Junie PreToolUse payload -> (guard, Claude tool name, tool input) calls."""
     tool = payload.get("tool_name") if isinstance(payload.get("tool_name"), str) else ""
-    args = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    args = got if isinstance(got := payload.get("tool_input"), dict) else {}
     if tool == "Bash":
         command = args.get("command")
         return guard_bridge.shell_calls(command if isinstance(command, str) else "")
     if tool in ("Read", "Write", "Edit", "Grep"):
         return [(guard_bridge.SECRETS, tool, args)]
-    if tool.startswith("mcp__"):
-        return [(guard_bridge.OUTWARD, tool, args)]
+    if tool.startswith("mcp__"):  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
+        return [(guard_bridge.OUTWARD, tool, args)]  # pyright: ignore[reportReturnType] - typed in #486
     return []
 
 

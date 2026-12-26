@@ -49,7 +49,7 @@ def _links(top: str) -> tuple[Path, ...]:
     except OSError:
         st = None
     if st is None:  # nothing to key a cache on: ask git each time
-        return _read_links(top)
+        return _read_links(top)  # pyright: ignore[reportReturnType] - typed in #486
     return _cached_links(top, (st.st_mtime_ns, st.st_size))
 
 

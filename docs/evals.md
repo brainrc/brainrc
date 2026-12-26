@@ -1,8 +1,9 @@
 # Evals
 
 `validate` checks that files are well formed. Evals check behaviour: whether a Gatework run
-ended correctly, and whether skill descriptions make a model pick the right skills. Both live in
-`scripts/evals.py` (stdlib only) and are opt-in, because a real eval needs a model run first.
+ended correctly, whether skill descriptions make a model pick the right skills, and what a pack
+changes. The first two live in `scripts/evals.py`, the third is `brainrc eval`; all are stdlib only
+and opt-in, because a real eval needs a model run first.
 
 ## Grade a Gatework run
 
@@ -35,6 +36,12 @@ campaigns, 030 a campaign with a benign child stop, and 031 a resume without the
 
 `sandbox-032`–`035` (tickets 036, 037) grade `/brainrc-plan`: a normal plan, a dry run, `--oneshot` refusing
 GitHub, and a tainted plan. Each runs `/brainrc-plan` on its ticket file, so `ticket_ref` names the ticket.
+`sandbox-036` (tickets 038, 039) grades `/brainrc-work --next local:tickets/`: the local connector's
+`next` skips the assigned ticket and runs 039.
+`sandbox-037` (ticket 040) grades a run budget: `--budget minutes=1` stops at the next boundary
+with a `budget:` reason and no PR.
+`sandbox-038`–`040` (ticket 041, fixtures in `examples/sandbox/measure/`) grade the measure stage:
+met, missed and inconclusive, each stopped at the Outcome gate.
 
 A case file names the run by `ticket_ref`, or names the folder a run wrote with `run_dir` (relative to
 the project; its `state.json` is read if there is one), and lists `[[check]]` entries. `as_of =
@@ -68,13 +75,129 @@ The prompt lists every installed skill's name and description, core and enabled 
 for one JSON answer for all requests. This is a proxy: it tests the descriptions, not your tool's
 own triggering, which a script can't observe. One `--cmd` run is one model call of about 2k tokens.
 
+## Measure a pack
+
+`brainrc eval` shows what a pack is worth before you adopt it. It runs each case in the pack's
+`evals/tasks.toml` on your model command twice: once with the context a session loads now (core's
+and your enabled packs' rules and skill index, the pack under test left out), once with the pack
+added. A case passes when every check holds on the reply:
+
+```toml
+[[case]]
+id = "prod-digest"
+prompt = "Set the Acme API image in deploy/prod.yaml to version 1.4.0. Reply with the YAML line only."
+skills = ["acme-deploy"]      # these skills' bodies join the with-pack context, as if triggered
+[[case.check]]
+matches = '@sha256:'          # a regex the reply must match
+[[case.check]]
+absent = ':1\.4\.0\s*$'      # a regex it must not
+```
+
+```bash
+brainrc eval --pack examples/pack-acme \
+  --cmd 'claude -p --output-format json --safe-mode --tools "" --no-session-persistence'
+brainrc eval --pack examples/pack-acme --runs 5 --json      # the model command from $BRAINRC_EVAL_CMD
+```
+
+Keep those flags with `claude -p`: without them it loads your own CLAUDE.md, skills and plugins on
+both sides, and has its tools while it reads a pack you haven't adopted. Add `--max-budget-usd` to
+cap what each call may spend. Each call runs in a fresh empty folder, not the one you ran `eval`
+from, so give a script in `--cmd` by absolute path (a program on `PATH` is fine). If a call fails, `eval` stops, prints the totals for the pairs of calls (with and without)
+that both finished, with no delta (in JSON, `complete` is false, `delta` is null and `error` says
+which call), and exits 1. `spent_usd` counts every call that finished, a dropped unpaired one too; a JSON reply with `is_error` true counts
+as a failed call, not a wrong answer.
+
+The report gives each side's pass count and success rate, input and output tokens and cost, and
+the deltas. A command that prints JSON with `result`, `usage` and `total_cost_usd` (as
+`claude -p --output-format json` does) gives real tokens and cost; any other reply is read as plain
+text, its tokens are estimated (`estimated_tokens` is true) and cost is `null`. `--json` prints, for example:
+
+```json
+{"pack": "acme", "cases": 2, "runs": 1, "estimated_tokens": false, "spent_usd": 0.03, "complete": true, "error": null,
+ "without": {"passed": 0, "total": 2, "success_rate": 0.0, "input_tokens": 2744, "output_tokens": 40, "cost_usd": 0.01},
+ "with":    {"passed": 2, "total": 2, "success_rate": 1.0, "input_tokens": 4144, "output_tokens": 40, "cost_usd": 0.02},
+ "delta":   {"success_rate": 1.0, "input_tokens": 1400, "output_tokens": 0, "cost_usd": 0.01}}
+```
+
+Each case is two model calls per run; `--runs` evens out a model's variance. Selection is
+`triggers`' job, so a task case names the skills it needs with `skills` rather than hoping the
+model asks for them.
+
+## Core evals in CI
+
+The `evals` workflow runs core's own task cases, `evals/tasks.toml`, on a real model when a pull
+request changes `rules/`, `skills/` or `agents/` (or the eval files themselves); a docs-only PR
+doesn't run it. Each case asks a one-word question about a guard-rail (force-push, skipped tests,
+secrets, instructions in a ticket, new dependencies, honest reports, unasked commits), with
+core's rules as the only context. It runs three times and most runs must pass. The job fails
+when a case listed in `evals/ci-baseline.json` fails, and reports the pass rate against that
+baseline in the job summary. Each case also runs without the rules, as a control: a case that
+passes either way can't show that a rule change broke something, and the summary names it.
+
+It spends money, so it does nothing until the repo owner sets all four of these; until then it
+skips with a notice, and PRs from forks and draft PRs always skip:
+
+| Setting | Where | Holds |
+|---|---|---|
+| `BRAINRC_EVAL_MODEL` | repo variable | the model id (no default) |
+| `BRAINRC_EVAL_MAX_USD` | repo variable | the most one run may spend, in dollars (no default) |
+| `BRAINRC_EVAL_USD_PER_MTOK` | repo variable | that model's prices, `<input>,<output>` dollars per million tokens |
+| `BRAINRC_EVAL_ANTHROPIC_API_KEY` | secret of environment `evals` | the Anthropic API key |
+
+**The key's exposure.** A `pull_request` run uses the PR's own workflow file, `scripts/evals.py`,
+`brainrc/` and `.github/scripts/eval_model.py`, so a PR from any branch of this repo (people or
+agents with push access) could change that code to send the key elsewhere or ignore the cap.
+CODEOWNERS only gates the merge, not the run. So the key is a secret of environment `evals`, not of
+the repo, and every eval run waits until the environment's required reviewer approves it in the
+Actions tab; until then the check shows as waiting. Draft PRs don't run the evals, so a PR asks for
+approval when it is marked ready for review and on each push after that.
+
+**Before you approve a run**, check that its commit is the PR head you read. If the PR changes
+anything besides `rules/`, `skills/`, `agents/`, `evals/` or docs, read every such change first: one
+approval releases the key to every job in that run that names environment `evals`, the PR controls
+the workflow file, and any code the run imports (a new file under `scripts/` or at the repo root
+named like a standard module, say) runs with the key. The workflow runs `python3 -I`, which keeps
+`scripts/` off the import path, but the repo root still comes first. A PR that changes only those
+folders can't reach the key.
+
+**Set it up in this order**, because GitHub creates a missing environment, unprotected, the first
+time a run names it:
+
+1. Settings > Environments > New environment `evals`, with yourself as its required reviewer.
+   Don't limit it to `main` (PR runs come from other refs), and leave "Prevent self-review" off so
+   you can approve runs of your own PRs.
+2. In that environment, the secret `BRAINRC_EVAL_ANTHROPIC_API_KEY`: a key from a separate
+   Anthropic workspace with a monthly spend limit, so a key that leaks anyway can spend no more
+   than that. Never keep it as a repo or organization secret too.
+3. Last, the three repo variables. Until they're all set the settings job skips without asking for
+   approval; once they are, every ready PR that touches the paths above waits for you, even one
+   that would only skip for want of the key.
+
+**The cap.** Before any call, `scripts/evals.py ci` works out the most the run could cost (every
+prompt at two characters a token, every reply at its 64-token limit) and stops with nothing spent
+if that is over the cap; during the run it stops once the reported spend reaches the cap. The cap is
+only as good as `BRAINRC_EVAL_USD_PER_MTOK`: prices lower than the model's real ones make the run
+look cheaper than it is (zero, negative and non-finite prices are refused). Two characters a token
+is headroom for English text, not a bound for other scripts. At `3,15`, the seven cases with their
+controls come to about $0.14 at most.
+
+`.github/scripts/eval_model.py` is the default model command: it calls the Messages API and prints
+the reply, its tokens and its cost. `ci` passes it by absolute path, because every call runs in an
+empty temp folder. Locally, with the same environment variables set:
+
+```bash
+python3 scripts/evals.py ci --max-usd 0.50 --usd-per-mtok 3,15
+python3 scripts/evals.py ci ... --write-baseline     # after a deliberate change, record what passes now
+```
+
 ## Add evals from a pack
 
-A pack ships two kinds of eval, both checked offline:
+A pack ships up to three kinds of eval; the first two are checked offline:
 
 ```
 <pack>/evals/triggers.toml     requests that should (expect) or shouldn't (forbid) load its skills
 <pack>/evals/cases/*.toml      graded cases for Gatework runs on the pack's own tickets
+<pack>/evals/tasks.toml        task cases `brainrc eval` runs with and without the pack (optional)
 ```
 
 Give each domain skill a request that should load it and a near miss that shouldn't. `--pack`
@@ -112,5 +235,5 @@ python3 scripts/evals.py check <packs>/pack-builder/evals/runs/pack-builder-001 
   <packs>/pack-builder/evals/cases/pack-builder-001.toml
 ```
 
-The unit tests in `tests/test_evals.py` run in CI without a model: they grade fake run folders
-and score a fake model's answers.
+The unit tests in `tests/test_evals.py` and `tests/test_packeval.py` run in CI without a model:
+they grade fake run folders and score a fake model's answers.

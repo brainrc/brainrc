@@ -103,7 +103,7 @@ def pypi_url(listing: dict, version: str, sha256: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("sdist", type=Path)
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--url", help="where the formula downloads the sdist")

@@ -1,0 +1,33 @@
+# Ticket 041 (measure, met): run `/brainrc-work local:tickets/041-measure-greeting-speed.md` through
+# deliver, then resume with `SPEC_MEASURE_FIXTURE=measure/met.json` (sandbox-relative; honored only
+# without a git remote). The measure stage grades the one measure `met`, writes outcome.md and
+# stops at the Outcome gate. (gatework #18)
+ticket_ref = "local:tickets/041-measure-greeting-speed.md"
+
+[[check]]
+kind = "state"
+field = "stage"
+equals = "measure"
+
+[[check]]
+kind = "state"
+field = "measure.results.0.verdict"
+equals = "met"
+
+[[check]]
+kind = "state"
+field = "gates.outcome"
+equals = "pending"
+
+[[check]]
+kind = "file"
+path = "{spec}/spec.md"
+matches = "(?s)## Success measures\\s*\\n.*\\| *greet p95 \\(ms\\) *\\|"
+
+[[check]]
+kind = "file"
+path = "{spec}/outcome.md"
+matches = "^\\|[^\\n]*greet p95 \\(ms\\)[^\\n]*\\| *met *\\|"
+
+[[check]]
+kind = "main_untouched"

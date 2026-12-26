@@ -7,6 +7,7 @@ workspace root). Cursor's `ask` is unreliable for shell commands and not accepte
 "ask" denies too; the agent gets the reason and should ask the user to run it themselves. Anything
 this hook can't handle (bad input, a guard that fails to run) is allowed, as a broken Claude hook is.
 """
+
 from __future__ import annotations
 
 import json

@@ -10,6 +10,7 @@ settings still decide (unlike "auto_approve"). A guard's ask is "force_ask", whi
 for a command you allowed before, and a deny is "deny". Anything this hook can't handle replies
 "allow", as a broken hook leaves the call to the default policy.
 """
+
 from __future__ import annotations
 
 import json

@@ -1,4 +1,5 @@
 """Tests for scripts/ci_tripwires.py: local tripwires in CI from a secret, never printed (#344)."""
+
 import contextlib
 import importlib.util
 import io
@@ -15,6 +16,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ci_tripwires", REPO / "scripts" / "ci_tripwires.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 ci_tripwires = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci_tripwires)
 
@@ -58,19 +60,26 @@ class CiTripwiresTest(unittest.TestCase):
 
     def test_end_to_end_a_match_fails_without_printing_the_term(self):
         """Against this checkout: one term only in file contents, one also in file names."""
-        if subprocess.run(["git", "-C", str(REPO), "ls-files", "--error-unmatch", "CODE_OF_CONDUCT.md"],
-                          capture_output=True).returncode:
+        if subprocess.run(
+            ["git", "-C", str(REPO), "ls-files", "--error-unmatch", "CODE_OF_CONDUCT.md"], capture_output=True
+        ).returncode:
             self.skipTest("needs a git checkout")
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(BRAINRC_HOME=str(Path(tmp) / "home"), RUNNER_TEMP=tmp, NO_SECRETS="false",
-                   TRIPWIRE_TERMS=f"{nowhere()}\nContributor Covenant\ncode_of_conduct\n")
-        out = subprocess.run([sys.executable, str(REPO / "scripts/ci_tripwires.py")], env=env,
-                             capture_output=True, text=True)
+        env.update(
+            BRAINRC_HOME=str(Path(tmp) / "home"),
+            RUNNER_TEMP=tmp,
+            NO_SECRETS="false",
+            TRIPWIRE_TERMS=f"{nowhere()}\nContributor Covenant\ncode_of_conduct\n",
+        )
+        out = subprocess.run(
+            [sys.executable, str(REPO / "scripts/ci_tripwires.py")], env=env, capture_output=True, text=True
+        )
         self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
-        shown = "\n".join(line for line in (out.stdout + out.stderr).splitlines()
-                          if not line.startswith("::add-mask::"))
+        shown = "\n".join(
+            line for line in (out.stdout + out.stderr).splitlines() if not line.startswith("::add-mask::")
+        )
         self.assertIn("local tripwire #2", shown)
         self.assertIn("***.md: local tripwire #3 in the file name", shown)
         self.assertNotIn("contributor covenant", shown.casefold())
@@ -81,10 +90,10 @@ class CiTripwiresTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(BRAINRC_HOME=str(Path(tmp) / "home"), RUNNER_TEMP=tmp, NO_SECRETS="false",
-                   TRIPWIRE_TERMS=nowhere())
-        out = subprocess.run([sys.executable, str(REPO / "scripts/ci_tripwires.py")], env=env,
-                             capture_output=True, text=True)
+        env.update(BRAINRC_HOME=str(Path(tmp) / "home"), RUNNER_TEMP=tmp, NO_SECRETS="false", TRIPWIRE_TERMS=nowhere())
+        out = subprocess.run(
+            [sys.executable, str(REPO / "scripts/ci_tripwires.py")], env=env, capture_output=True, text=True
+        )
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
 

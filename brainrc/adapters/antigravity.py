@@ -1,5 +1,6 @@
 """Antigravity CLI: its hooks.json keeps each hook set under a name ({"<name>": {"PreToolUse": [...]}}).
 brainrc's groups go under ENTRY, and a hook set the user named stays theirs."""
+
 from __future__ import annotations
 
 import copy

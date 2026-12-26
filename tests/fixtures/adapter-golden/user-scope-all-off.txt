@@ -107,7 +107,7 @@ path = "packs/gatework"
 "skills/brainrc-ticket-jira/SKILL.md" = "sha256:446808d3c80bcba6a1aaecf51db9a6818a4c5aea95fec135fae862030d66bed6"
 "skills/brainrc-work/SKILL.md" = "sha256:6636ac33b9cc88d51fc7f08c2d7bd44c35b0fbc8a115095fab487012cdab5bc3"
 "skills/spec-agent/SKILL.md" = "sha256:453980a3d6a4ba373d8b2ac1f945ecdc7815086bb954c7f64e84803f9d9e98d3"
-"validator.py" = "sha256:3604180f32febef59843eccb3d2a8af9fb8473d20e3c9261dd1346e5cefab358"
+"validator.py" = "sha256:29464efe8ba213360f3695593cbc5a142a84e24075f08c06edbc5d1d6401a778"
 
 [packs.gatework.permissions]
 hooks = [

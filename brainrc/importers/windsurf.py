@@ -7,6 +7,7 @@ Gatework's Domains table for its `globs`, as Cursor's scoped rules do; `model_de
 with its `description`; `manual`, or no trigger, a skill the model loads only when asked, with a
 warning. Files are read in path order, which is Windsurf's order.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -54,15 +55,23 @@ def _rule_file(path: Path, slug: str, label: str, out: Imported) -> None:
     if trigger == "glob" and not scoped:
         out.warnings.append(f"{label}: `trigger: glob` with no globs")
     description = " ".join(meta.get("description", "").split()) if trigger != "manual" else ""
-    out.add_skill(slug, description, scoped, body, provenance, label,
-                  f"Windsurf's manual rule `{path.stem}`; use when asked to apply it.",
-                  "trigger: always_on, glob or model_decision")
+    out.add_skill(
+        slug,
+        description,
+        scoped,
+        body,
+        provenance,
+        label,
+        f"Windsurf's manual rule `{path.stem}`; use when asked to apply it.",
+        "trigger: always_on, glob or model_decision",
+    )
 
 
 def read(path: Path) -> Imported:
     out = Imported()
-    plain = path.is_file() and (path.name in NAMES or not _in_rules(path) and not path.read_text(
-        encoding="utf-8-sig").startswith("---"))
+    plain = path.is_file() and (
+        path.name in NAMES or not _in_rules(path) and not path.read_text(encoding="utf-8-sig").startswith("---")
+    )
     if plain:  # plain markdown, always applied
         out.read.add(path.resolve())
         out.rules += to_rules(split(path.read_text(encoding="utf-8-sig")), tilde(path), "windsurf")

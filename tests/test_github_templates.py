@@ -1,5 +1,6 @@
 """CODEOWNERS, PR template, and issue forms exist with the expected content (AC1, AC5 to AC7, AC11).
 CODEOWNERS names the maintainer for the high-risk paths only (E35, #418)."""
+
 import re
 import unittest
 from pathlib import Path
@@ -17,16 +18,22 @@ def text(rel):
 
 class GithubTemplatesTest(unittest.TestCase):
     def test_files_exist(self):
-        for rel in (".github/CODEOWNERS", ".github/pull_request_template.md",
-                    ".github/ISSUE_TEMPLATE/config.yml",
-                    *(f".github/ISSUE_TEMPLATE/{f}" for f in FORMS)):
+        for rel in (
+            ".github/CODEOWNERS",
+            ".github/pull_request_template.md",
+            ".github/ISSUE_TEMPLATE/config.yml",
+            *(f".github/ISSUE_TEMPLATE/{f}" for f in FORMS),
+        ):
             self.assertTrue((ROOT / rel).is_file(), rel)
 
     def test_codeowners_lists_exactly_the_high_risk_classes(self):
         """#418: an owner line for each high pattern in brainrc risk's table, in order, and no other
         line, so neither the file nor the table can change alone."""
-        lines = [ln.split() for ln in text(".github/CODEOWNERS").splitlines()
-                 if ln.strip() and not ln.lstrip().startswith("#")]
+        lines = [
+            ln.split()
+            for ln in text(".github/CODEOWNERS").splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")
+        ]
         self.assertTrue(lines)
         owners = lines[0][1:]
         self.assertIn("@bxker", owners)
@@ -55,13 +62,24 @@ class GithubTemplatesTest(unittest.TestCase):
 
     def test_pr_template_sections(self):
         pr = text(".github/pull_request_template.md")
-        for want in ("Why", "What changed", "How to verify", "Closes #", "changelog.d/",
-                     "python3 scripts/brainrc.py validate", "python3 -m unittest discover -s tests"):
+        for want in (
+            "Why",
+            "What changed",
+            "How to verify",
+            "Closes #",
+            "changelog.d/",
+            "python3 scripts/brainrc.py validate",
+            "python3 -m unittest discover -s tests",
+        ):
             self.assertIn(want, pr)
 
     def test_no_personal_paths_or_emails(self):
-        files = [".github/CODEOWNERS", ".github/pull_request_template.md",
-                 ".github/ISSUE_TEMPLATE/config.yml", *(f".github/ISSUE_TEMPLATE/{f}" for f in FORMS)]
+        files = [
+            ".github/CODEOWNERS",
+            ".github/pull_request_template.md",
+            ".github/ISSUE_TEMPLATE/config.yml",
+            *(f".github/ISSUE_TEMPLATE/{f}" for f in FORMS),
+        ]
         for rel in files:
             body = text(rel)
             self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+|/Users/|/home/", body), rel)

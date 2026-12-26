@@ -1,4 +1,5 @@
 """Doctor's settings-home findings (spec 206, AC14), against a temp HOME with an explicit env."""
+
 import os
 import tempfile
 import unittest
@@ -105,9 +106,11 @@ class TestHomeFindings(unittest.TestCase):
         (self.new / "instructions.md").write_text("x\n")
         env = {k: v for k, v in os.environ.items() if k not in HOME_VARS}
         env.update(home_env(self.home))
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch("brainrc.doctor.doctor_findings", return_value=_home_findings()), \
-                mock.patch("builtins.print"):
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch("brainrc.doctor.doctor_findings", return_value=_home_findings()),
+            mock.patch("builtins.print"),
+        ):
             self.assertEqual(cmd_doctor(), 0)
 
 

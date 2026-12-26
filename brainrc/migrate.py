@@ -1,4 +1,5 @@
 """`brainrc migrate`: move the settings home (AICFG_HOME or ~/.config/ai-config) to the new one."""
+
 from __future__ import annotations
 
 import errno
@@ -21,13 +22,21 @@ def _source() -> Path:
 # Names only brainrc writes into a settings home, plus the user's local files: a dir with none of
 # these (and no rules/*.local.md) is not a settings home and is never moved. Generic names such as
 # `rules`, `hooks` or `packs` alone don't count.
-HOME_MARKERS = ("apply.lock", "extensions.md", "instructions.md", "packs.local.toml",
-                "harnesses.local.toml", "guard.local.toml", "mcp-owned.json", "active-run", "guard-log.jsonl")
+HOME_MARKERS = (
+    "apply.lock",
+    "extensions.md",
+    "instructions.md",
+    "packs.local.toml",
+    "harnesses.local.toml",
+    "guard.local.toml",
+    "mcp-owned.json",
+    "active-run",
+    "guard-log.jsonl",
+)
 
 
 def _looks_like_home(source: Path) -> bool:
-    return (any(os.path.lexists(source / m) for m in HOME_MARKERS)
-            or any((source / "rules").glob("*.local.md")))
+    return any(os.path.lexists(source / m) for m in HOME_MARKERS) or any((source / "rules").glob("*.local.md"))
 
 
 def _occupied(target: Path, ignore: Path | None = None) -> bool:
@@ -58,8 +67,9 @@ def _refusal(source: Path, target: Path) -> str | None:
     if not source.is_dir():
         return f"{tilde(source)} is not a directory."
     if not _looks_like_home(source):
-        return (f"{tilde(source)} does not look like a settings home "
-                f"(none of {', '.join(HOME_MARKERS)}, rules/*.local.md).")
+        return (
+            f"{tilde(source)} does not look like a settings home (none of {', '.join(HOME_MARKERS)}, rules/*.local.md)."
+        )
     return None
 
 
@@ -116,6 +126,7 @@ def _move(source: Path, target: Path) -> OSError | None:
 def _lock_all(stack: ExitStack, paths: list[Path]) -> Path | None:
     """Hold each lock file (once per file); returns the path of one another process holds, or None."""
     from . import cli
+
     seen = set()
     for lock in paths:
         lock.parent.mkdir(parents=True, exist_ok=True)
@@ -131,6 +142,7 @@ def _lock_all(stack: ExitStack, paths: list[Path]) -> Path | None:
 
 def cmd_migrate(dry_run: bool) -> int:
     from . import cli  # cli imports this module
+
     if os.environ.get("AICFG_HOME") and not os.environ.get("BRAINRC_HOME"):
         print("ERROR AICFG_HOME is set and BRAINRC_HOME is not.")
         print("\nNothing moved. Set BRAINRC_HOME to the new location (or unset AICFG_HOME), then re-run.")

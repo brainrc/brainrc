@@ -1,8 +1,8 @@
 """Tests for scripts/retro_ccusage.py: period totals from `ccusage daily --json`, using a stub
 `ccusage` executable on PATH. Never needs the real tool or network."""
+
 import json
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -82,8 +82,7 @@ class CcusageTest(unittest.TestCase):
         self.assertEqual(args[args.index("--until") + 1], "20261020")
 
     def test_success_sums_daily_when_no_totals(self):
-        out = {"daily": [{"totalTokens": 100, "totalCost": 0.5},
-                         {"totalTokens": 200, "totalCost": 0.25}]}
+        out = {"daily": [{"totalTokens": 100, "totalCost": 0.5}, {"totalTokens": 200, "totalCost": 0.25}]}
         self.stub(f"print({json.dumps(json.dumps(out))})")
         r = retro_ccusage.period_totals(SINCE, UNTIL)
         self.assertTrue(r["available"])

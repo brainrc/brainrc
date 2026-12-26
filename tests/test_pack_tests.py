@@ -1,5 +1,6 @@
 """A pack's own tests (#138): pack.toml `test` names them, `validate --pack` runs them, and
 brainrc.testing runs a guard hook for them."""
+
 import json
 import os
 import shutil
@@ -13,8 +14,14 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_brainrc import TempRepoCase, brainrc, quiet  # noqa: E402
 from brainrc import testing  # noqa: E402
-from brainrc.testing import (assert_allows, assert_asks, assert_denies, assert_no_opinion,  # noqa: E402
-                             bash, run_hook)
+from brainrc.testing import (  # noqa: E402
+    assert_allows,
+    assert_asks,
+    assert_denies,
+    assert_no_opinion,  # noqa: E402
+    bash,
+    run_hook,
+)
 from support import rmtree  # noqa: E402
 
 HOOK = "overrides/claude/hooks/guard_homelab.py"
@@ -32,7 +39,9 @@ class HelpersTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(rmtree, self.dir)
-        self.hook = write(self.dir / "hook.py", """import json, sys
+        self.hook = write(
+            self.dir / "hook.py",
+            """import json, sys
 cmd = json.load(sys.stdin).get("tool_input", {}).get("command", "")
 if cmd == "block":
     sys.exit(2)
@@ -46,11 +55,18 @@ elif cmd == "context":
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "x"}}))
 elif cmd in ("allow", "ask", "deny", "maybe"):
     print(json.dumps({"hookSpecificOutput": {"permissionDecision": cmd}}))
-""")
+""",
+        )
 
     def test_run_hook_reads_each_decision(self):
-        for cmd, want in [("allow", "allow"), ("ask", "ask"), ("deny", "deny"), ("block", "deny"), ("ls", None),
-                          ("context", None)]:
+        for cmd, want in [
+            ("allow", "allow"),
+            ("ask", "ask"),
+            ("deny", "deny"),
+            ("block", "deny"),
+            ("ls", None),
+            ("context", None),
+        ]:
             with self.subTest(cmd=cmd):
                 self.assertEqual(run_hook(self.hook, bash(cmd)), want)
 
@@ -68,8 +84,7 @@ elif cmd in ("allow", "ask", "deny", "maybe"):
     def test_a_failed_assert_lists_every_wrong_case(self):
         with self.assertRaises(AssertionError) as raised:
             assert_asks(self.hook, "ask", "ls", "deny")
-        self.assertEqual(str(raised.exception),
-                         "hook.py should ask, but:\n  'ls': no opinion\n  'deny': deny")
+        self.assertEqual(str(raised.exception), "hook.py should ask, but:\n  'ls': no opinion\n  'deny': deny")
         with self.assertRaises(AssertionError) as raised:
             assert_allows(self.hook, "ask")
         self.assertIn("'ask': ask", str(raised.exception))
@@ -125,11 +140,13 @@ class ValidateRunsPackTestsTest(TempRepoCase):
     def test_fetch_defaults_uses_clones_of_its_own_at_the_pinned_ref(self):
         from unittest import mock
         from brainrc import packs
+
         home = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(rmtree, home)
         gatework = ROOT / "tests/fixtures/default-pack"
-        (self.repo / "packs.toml").write_text('[gatework]\ngit = "https://example.invalid/gatework.git"\n'
-                                              'ref = "v9.9.9"\n')
+        (self.repo / "packs.toml").write_text(
+            '[gatework]\ngit = "https://example.invalid/gatework.git"\nref = "v9.9.9"\n'
+        )
         fetched = []
 
         def fake_fetch(key, cfg, root, commit=None, depth=1):
@@ -138,8 +155,10 @@ class ValidateRunsPackTestsTest(TempRepoCase):
             (root / ".git").mkdir()
             (root / packs.FETCHED).write_text(json.dumps(packs._wanted(cfg)) + "\n")
 
-        with mock.patch.dict(os.environ, {"BRAINRC_HOME": str(home)}), \
-                mock.patch.object(packs, "fetch_pack", fake_fetch):
+        with (
+            mock.patch.dict(os.environ, {"BRAINRC_HOME": str(home)}),
+            mock.patch.object(packs, "fetch_pack", fake_fetch),
+        ):
             for _ in range(2):
                 code, out = quiet(brainrc.cmd_validate, str(self.pack), "", True)
                 self.assertEqual(code, 0, out)
@@ -158,10 +177,15 @@ class ValidateRunsPackTestsTest(TempRepoCase):
 
     def test_the_report_stays_in_view_when_a_test_prints(self):
         test = self.pack / "tests/test_guard.py"
-        test.write_text(test.read_text().replace("    def test_asks_before_changing_a_guest(self):\n",
-                                                 "    def test_asks_before_changing_a_guest(self):\n"
-                                                 "        print('\\n'.join(f'debug {i}' for i in range(40)))\n"
-                                                 "        self.fail('the rule is gone')\n", 1))
+        test.write_text(
+            test.read_text().replace(
+                "    def test_asks_before_changing_a_guest(self):\n",
+                "    def test_asks_before_changing_a_guest(self):\n"
+                "        print('\\n'.join(f'debug {i}' for i in range(40)))\n"
+                "        self.fail('the rule is gone')\n",
+                1,
+            )
+        )
         code, out = self.validate()
         self.assertEqual(code, 1, out)
         self.assertIn("the rule is gone", out)
@@ -185,7 +209,9 @@ class ValidateRunsPackTestsTest(TempRepoCase):
                 self.toml.write_text(self.toml.read_text().replace(self.current(), f'test = "{value}"'))
                 code, out = self.validate()
                 self.assertEqual(code, 1, out)
-                self.assertIn(f"homelab:pack.toml: `test` must name a directory or a .py file in the pack ({value})", out)
+                self.assertIn(
+                    f"homelab:pack.toml: `test` must name a directory or a .py file in the pack ({value})", out
+                )
 
     def test_a_directory_with_no_tests_fails(self):
         (self.pack / "empty").mkdir()
@@ -201,8 +227,9 @@ class ValidateRunsPackTestsTest(TempRepoCase):
         self.assertIn("homelab:pack.toml: test: must be a string", out)
 
     def current(self) -> str:
-        return next(line.split("#")[0].strip() for line in self.toml.read_text().splitlines()
-                    if line.startswith("test ="))
+        return next(
+            line.split("#")[0].strip() for line in self.toml.read_text().splitlines() if line.startswith("test =")
+        )
 
     def edit(self, old: str, new: str) -> None:
         text = self.toml.read_text()

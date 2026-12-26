@@ -29,15 +29,17 @@ class BackupTests(unittest.TestCase):
 
     def test_prune_spans_both_names_by_timestamp(self):
         # Interleaved names: prefix order and timestamp order disagree.
-        old = [f"settings.json.bak-{p}-2026010{n}T000000Z" for n, p in enumerate(
-            ["brainrc", "aicfg", "brainrc", "aicfg", "brainrc", "aicfg", "brainrc"])]
+        old = [
+            f"settings.json.bak-{p}-2026010{n}T000000Z"
+            for n, p in enumerate(["brainrc", "aicfg", "brainrc", "aicfg", "brainrc", "aicfg", "brainrc"])
+        ]
         for name in old:
             (self.dir / name).write_text("{}")
         replace_file(self.target, '{"a": 1}', "{}")
         names = self.names()
         self.assertEqual(len(names), BACKUPS_KEPT)
         # the newest seeded ones survive, the oldest are gone
-        keep = old[len(old) - (BACKUPS_KEPT - 1):]
+        keep = old[len(old) - (BACKUPS_KEPT - 1) :]
         for name in keep:
             self.assertIn(name, names)
         self.assertNotIn(old[0], names)
@@ -48,8 +50,11 @@ class BackupTests(unittest.TestCase):
         # Six real backups force pruning; the look-alikes and a symlinked backup must survive it.
         for n in range(6):
             (self.dir / f"settings.json.bak-aicfg-2026010{n}T000000Z").write_text("{}")
-        lookalikes = ["settings.json.bak-aicfg-1", "settings.json.bak-brainrc-manual",
-                      "settings.json.bak-aicfg-20260101T000000Z.keep"]
+        lookalikes = [
+            "settings.json.bak-aicfg-1",
+            "settings.json.bak-brainrc-manual",
+            "settings.json.bak-aicfg-20260101T000000Z.keep",
+        ]
         for name in lookalikes:
             (self.dir / name).write_text("mine")
         elsewhere = self.dir / "elsewhere.json"
@@ -64,6 +69,7 @@ class BackupTests(unittest.TestCase):
 
     def test_prune_ignores_mtime(self):
         import os
+
         a = self.dir / "settings.json.bak-aicfg-20260101T000000Z"
         a.write_text("{}")
         rest = []

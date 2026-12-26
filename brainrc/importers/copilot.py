@@ -5,6 +5,7 @@ copilot-instructions.md applies to every request, so it becomes rules, one per s
 A path-specific file with `applyTo: "**"` applies everywhere too and becomes one rule; one scoped
 to other globs becomes a skill with a row in Gatework's Domains table for them, as Cursor's do.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -33,7 +34,7 @@ def _path_specific(path: Path, root: Path, label: str, out: Imported) -> None:
         return
     meta, body, first, last = whole
     provenance = f"imported by brainrc from {label}, lines {first}-{last}"
-    name = path.relative_to(root).as_posix()[:-len(SUFFIX)].replace("/", "-")
+    name = path.relative_to(root).as_posix()[: -len(SUFFIX)].replace("/", "-")
     slug = out.unique(slugify(name, "instructions"))
     if "coding-agent" in globs(meta.get("excludeAgent", "")):
         out.warnings.append(f"{label}: only for Copilot code review (excludeAgent: coding-agent); skipped")
@@ -42,8 +43,16 @@ def _path_specific(path: Path, root: Path, label: str, out: Imported) -> None:
     if any(g in EVERYWHERE for g in scoped):  # one glob for every file covers them all
         out.rules.append(Rule(slug, body, provenance))
         return
-    out.add_skill(slug, " ".join(meta.get("description", "").split()), scoped, body, provenance, label,
-                  f"Copilot instructions `{path.name}`; use when asked to apply them.", "description or applyTo")
+    out.add_skill(
+        slug,
+        " ".join(meta.get("description", "").split()),
+        scoped,
+        body,
+        provenance,
+        label,
+        f"Copilot instructions `{path.name}`; use when asked to apply them.",
+        "description or applyTo",
+    )
 
 
 def read(path: Path) -> Imported:

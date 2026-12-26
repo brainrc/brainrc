@@ -1,8 +1,8 @@
 """Each harness's own env var moves its paths (#110): CLAUDE_CONFIG_DIR (#132), CODEX_HOME (#133)
 and XDG_CONFIG_HOME for OpenCode (#134). Set, they win; unset, empty or relative, the default does."""
+
 import json
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -21,12 +21,18 @@ from support import home_env, rmtree  # noqa: E402
 HARNESSES = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude", "", ".claude.json", ".claude.json"),
     "codex": ("CODEX_HOME", ".codex", "", ".codex/config.toml", "config.toml"),
-    "opencode": ("XDG_CONFIG_HOME", ".config/opencode", "opencode", ".config/opencode/opencode.json",
-                 "opencode/opencode.json"),
+    "opencode": (
+        "XDG_CONFIG_HOME",
+        ".config/opencode",
+        "opencode",
+        ".config/opencode/opencode.json",
+        "opencode/opencode.json",
+    ),
 }
 
 
 OPT = "C:/opt" if os.name == "nt" else "/opt"  # an absolute path outside home on this OS
+
 
 class EnvDirTest(unittest.TestCase):
     def setUp(self):
@@ -173,8 +179,11 @@ class EmptyTest(HarnessEnvCase):
 
 class RelativeTest(HarnessEnvCase):
     def test_a_relative_value_is_ignored(self):
-        d, _ = self.lifecycle("codex", "rel/codex", "CODEX_HOME is set but not to an absolute path, "
-                              "so brainrc ignores it and uses the default dir")
+        d, _ = self.lifecycle(
+            "codex",
+            "rel/codex",
+            "CODEX_HOME is set but not to an absolute path, so brainrc ignores it and uses the default dir",
+        )
         self.assertEqual(d, self.home / ".codex")
 
 
@@ -253,8 +262,9 @@ class OpencodeJsoncTest(HarnessEnvCase):
 class JsoncTest(unittest.TestCase):
     def test_loads_comments_and_trailing_commas(self):
         self.assertEqual(jsonc.loads(JSONC)["mcp"]["mine"]["command"], ["x"])
-        self.assertEqual(jsonc.loads('{"a": "// /* not comments */", "b": [1, 2,],}'),
-                         {"a": "// /* not comments */", "b": [1, 2]})
+        self.assertEqual(
+            jsonc.loads('{"a": "// /* not comments */", "b": [1, 2,],}'), {"a": "// /* not comments */", "b": [1, 2]}
+        )
 
     def test_set_replaces_adds_and_removes_one_key(self):
         out = jsonc.set_key(JSONC, "mcp", {"x": {"type": "remote"}})

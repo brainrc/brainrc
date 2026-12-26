@@ -1,4 +1,5 @@
 """`brainrc import` (E12, #118): instruction files from other tools become a pack that validates."""
+
 import json
 import os
 import re
@@ -38,8 +39,9 @@ def rendered_pack_text(pack: Path) -> str:
 class SplitTest(unittest.TestCase):
     def test_splits_at_the_shallowest_level_used_twice(self):
         text = "# Title\n\nIntro.\n\n## A\n\nOne.\n\n### A.1\n\nDeep.\n\n## B\n\nTwo.\n"
-        self.assertEqual([(s.title, s.first, s.last) for s in split(text)],
-                         [("Title", 1, 3), ("A", 5, 11), ("B", 13, 15)])
+        self.assertEqual(
+            [(s.title, s.first, s.last) for s in split(text)], [("Title", 1, 3), ("A", 5, 11), ("B", 13, 15)]
+        )
 
     def test_text_without_headings_is_one_section(self):
         [section] = split("\n\nJust a paragraph.\nAnd a second line.\n\n")
@@ -48,11 +50,11 @@ class SplitTest(unittest.TestCase):
 
     def test_headings_inside_code_fences_do_not_count(self):
         text = "## A\n\n```sh\n# comment\n## also a comment\n```\n\n~~~\n# x\n~~~\n## B\n"
-        self.assertEqual([t for _, _, t in headings(text.splitlines())], ["A", "B"])
+        self.assertEqual([t for _, _, t in headings(text.splitlines())], ["A", "B"])  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
 
     def test_a_longer_fence_closes_only_on_a_long_enough_line(self):
         text = "````\n```\n# inside\n```\n````\n# outside\n"
-        self.assertEqual([t for _, _, t in headings(text.splitlines())], ["outside"])
+        self.assertEqual([t for _, _, t in headings(text.splitlines())], ["outside"])  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
 
     def test_empty_text_has_no_sections(self):
         self.assertEqual(split("\n  \n"), [])
@@ -81,18 +83,18 @@ class ScaffoldTest(unittest.TestCase):
     def test_skills_get_the_prefix_and_a_quoted_description(self):
         files = render_pack(PackSpec("team", prefix="tm-", skills=[Skill("api", 'Use for "api"\n files.', "Body.")]))
         text = files["skills/tm-api/SKILL.md"]
-        self.assertTrue(text.startswith('---\nname: tm-api\ndescription: "Use for \\"api\\" files."\n---\n'))
+        self.assertTrue(text.startswith('---\nname: tm-api\ndescription: "Use for \\"api\\" files."\n---\n'))  # pyright: ignore[reportAttributeAccessIssue] - test code: a wrong type fails the test
 
     def test_pack_toml_parses_and_names_this_core(self):
-        files = render_pack(PackSpec("team", description='Has "quotes"', domains=[
-            {"files": "`src/**/*.ts`", "skills": ["team-ts"]}]))
-        meta = tomllib.loads(files["pack.toml"])
+        files = render_pack(
+            PackSpec("team", description='Has "quotes"', domains=[{"files": "`src/**/*.ts`", "skills": ["team-ts"]}])
+        )
+        meta = tomllib.loads(files["pack.toml"])  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         self.assertEqual(meta["name"], "team")
         self.assertEqual(meta["prefix"], "team-")
         self.assertEqual(meta["description"], 'Has "quotes"')
         self.assertEqual(meta["requires_api"], "^1")
-        self.assertEqual(meta["extensions"]["gatework"]["domains"],
-                         [{"files": "`src/**/*.ts`", "skills": ["team-ts"]}])
+        self.assertEqual(meta["extensions"]["gatework"]["domains"], [{"files": "`src/**/*.ts`", "skills": ["team-ts"]}])
 
     def test_bad_names_are_refused_before_anything_is_written(self):
         for name, prefix in (("Team", ""), ("team", "t-"), ("team", "team")):
@@ -164,8 +166,10 @@ class InstructionsImportTest(ImportCase):
         self.assertEqual(code, 0, out)
         self.assertIn("OK:", out)
         pack = self.tmp / "team"
-        self.assertEqual(sorted(p.name for p in (pack / "rules").iterdir()),
-                         ["10-team-conventions.md", "20-git.md", "30-testing.md", "40-review.md"])
+        self.assertEqual(
+            sorted(p.name for p in (pack / "rules").iterdir()),
+            ["10-team-conventions.md", "20-git.md", "30-testing.md", "40-review.md"],
+        )
         self.assertEqual(rendered_pack_text(pack).strip(), normalized(source.read_text()))
 
     def test_every_rule_names_its_file_and_lines(self):
@@ -178,15 +182,22 @@ class InstructionsImportTest(ImportCase):
             self.assertIsNotNone(m, first)
             self.assertEqual(m[1], brainrc.config.tilde(source))
             a, b = int(m[2]), int(m[3])
-            self.assertEqual(body.strip(), "\n".join(lines[a - 1:b]))
+            self.assertEqual(body.strip(), "\n".join(lines[a - 1 : b]))
 
     def test_claude_md_inlines_its_imports_in_place_and_drops_the_brainrc_block(self):
         code, out = self.run_import(str(FIXTURES / "instructions/CLAUDE.md"), "--to", "team")
         self.assertEqual(code, 0, out)
         self.assertIn("`@missing.md` not inlined (no such file); kept as text", out)
         text = rendered_pack_text(self.tmp / "team")
-        order = ["Be concise.", "# Team conventions", "## Git", "### Flaky tests", "## Review",
-                 "@missing.md", "## Claude Code only"]
+        order = [
+            "Be concise.",
+            "# Team conventions",
+            "## Git",
+            "### Flaky tests",
+            "## Review",
+            "@missing.md",
+            "## Claude Code only",
+        ]
         self.assertEqual([text.index(s) for s in order], sorted(text.index(s) for s in order))
         self.assertNotIn("brainrc:begin", text)
         self.assertNotIn(".brainrc/AGENTS.md", text)
@@ -237,9 +248,11 @@ class InstructionsImportTest(ImportCase):
         (self.tmp / "notes.txt").write_text("hi\n")
         (self.tmp / "empty").mkdir()
         (self.tmp / "empty/AGENTS.md").write_text("\n")
-        for args, message in ((["notes.txt"], "not a format brainrc imports"),
-                              (["nowhere.md"], "no such file or folder"),
-                              (["empty/AGENTS.md"], "nothing to import")):
+        for args, message in (
+            (["notes.txt"], "not a format brainrc imports"),
+            (["nowhere.md"], "no such file or folder"),
+            (["empty/AGENTS.md"], "nothing to import"),
+        ):
             code, out = self.run_import(*args, "--to", "team")
             self.assertEqual(code, 1, out)
             self.assertIn(message, out)
@@ -303,8 +316,10 @@ class InstructionsImportTest(ImportCase):
         self.assertIn("invalid TOML", out)
 
     def test_discover_and_resolve(self):
-        self.assertEqual([(f, p.name) for f, p in discover(FIXTURES / "instructions")],
-                         [("instructions", "CLAUDE.md"), ("instructions", "AGENTS.md")])
+        self.assertEqual(
+            [(f, p.name) for f, p in discover(FIXTURES / "instructions")],
+            [("instructions", "CLAUDE.md"), ("instructions", "AGENTS.md")],
+        )
         p = plan(resolve([str(FIXTURES / "instructions/AGENTS.md")]), "team")
         self.assertEqual(p.spec.description, "Imported by brainrc import from AGENTS.md")
 
@@ -321,8 +336,9 @@ class CursorImportTest(ImportCase):
 
     def test_always_apply_rules_become_rules_in_order(self):
         pack = self.import_fixture()
-        self.assertEqual(sorted(p.name for p in (pack / "rules").iterdir()),
-                         ["10-general.md", "20-security.md", "30-cursorrules.md"])
+        self.assertEqual(
+            sorted(p.name for p in (pack / "rules").iterdir()), ["10-general.md", "20-security.md", "30-cursorrules.md"]
+        )
         text = rendered_pack_text(pack)
         order = ["# General", "Never log secrets", "Answer in British English."]
         self.assertEqual([text.index(s) for s in order], sorted(text.index(s) for s in order))
@@ -332,9 +348,13 @@ class CursorImportTest(ImportCase):
     def test_glob_rules_become_skills_with_a_domains_row(self):
         pack = self.import_fixture()
         meta = tomllib.loads((pack / "pack.toml").read_text())
-        self.assertEqual(meta["extensions"]["gatework"]["domains"], [
-            {"files": "`*.py`, `scripts/**/*.py`", "skills": ["team-python"]},
-            {"files": "`src/**/*.tsx`, `src/**/*.jsx`", "skills": ["team-frontend-react"]}])
+        self.assertEqual(
+            meta["extensions"]["gatework"]["domains"],
+            [
+                {"files": "`*.py`, `scripts/**/*.py`", "skills": ["team-python"]},
+                {"files": "`src/**/*.tsx`, `src/**/*.jsx`", "skills": ["team-frontend-react"]},
+            ],
+        )
         skill = frontmatter(pack / "skills/team-python/SKILL.md")
         self.assertEqual(skill["description"], "Python conventions. Use when working on `*.py`, `scripts/**/*.py`.")
         body = (pack / "skills/team-python/SKILL.md").read_text()
@@ -343,17 +363,22 @@ class CursorImportTest(ImportCase):
 
     def test_described_and_manual_rules_become_skills(self):
         pack = self.import_fixture()
-        self.assertEqual(sorted(p.name for p in (pack / "skills").iterdir()),
-                         ["team-frontend-react", "team-manual", "team-python", "team-release"])
+        self.assertEqual(
+            sorted(p.name for p in (pack / "skills").iterdir()),
+            ["team-frontend-react", "team-manual", "team-python", "team-release"],
+        )
         release = frontmatter(pack / "skills/team-release/SKILL.md")
         self.assertEqual(release["description"], "Steps to cut a release; use when asked to release")
         code, out = self.run_import(str(FIXTURES / "cursor/.cursor/rules/40-manual.mdc"), "--to", "one")
-        self.assertIn("has no description, globs or alwaysApply, so it becomes a skill the model loads only when asked", out)
+        self.assertIn(
+            "has no description, globs or alwaysApply, so it becomes a skill the model loads only when asked", out
+        )
 
     def test_the_domains_rows_render_into_gateworks_extensions(self):
         code, out = self.run_import(str(FIXTURES / "cursor"), "--name", "team", "--enable")
         self.assertEqual(code, 0, out)
         from brainrc.validate import extension_warnings, validators
+
         srcs = sources()
         self.assertEqual([w for w in extension_warnings(srcs, validators(srcs)) if "team" in w], [])
 
@@ -370,7 +395,7 @@ class CursorImportTest(ImportCase):
 
     def test_globs(self):
         self.assertEqual(globs("*.py, scripts/**/*.py"), ["*.py", "scripts/**/*.py"])
-        self.assertEqual(globs('["src/*.ts", \'lib/*.ts\']'), ["src/*.ts", "lib/*.ts"])
+        self.assertEqual(globs("[\"src/*.ts\", 'lib/*.ts']"), ["src/*.ts", "lib/*.ts"])
         self.assertEqual(globs('"**/*.ts,**/*.tsx"'), ["**/*.ts", "**/*.tsx"])
         self.assertEqual(globs('"*.py, *.pyi"'), ["*.py", "*.pyi"])
         self.assertEqual(globs("src/**/*.{ts,tsx}, *.md"), ["src/**/*.{ts,tsx}", "*.md"])
@@ -382,22 +407,25 @@ class CursorImportTest(ImportCase):
         (rules / "10-python.mdc").write_text("---\nglobs: a/**\n---\nA.\n")
         (rules / "20-python.mdc").write_text("---\nglobs: b/**\n---\nB.\n")
         p = plan(resolve([".cursor/rules"]), "team")
-        self.assertEqual([(d["files"], d["skills"]) for d in p.spec.domains],
-                         [("`a/**`", ["team-python"]), ("`b/**`", ["team-python-2"])])
+        self.assertEqual(
+            [(d["files"], d["skills"]) for d in p.spec.domains],
+            [("`a/**`", ["team-python"]), ("`b/**`", ["team-python-2"])],
+        )
         self.assertIn("B.", p.files["skills/team-python-2/SKILL.md"])
 
     def test_yaml_frontmatter_forms(self):
         rules = self.tmp / ".cursor/rules"
         rules.mkdir(parents=True)
-        (rules / "a.mdc").write_text("\ufeff---\nalwaysApply: \"true\"\n---\nAlways.\n", encoding="utf-8")
-        (rules / "b.mdc").write_text("---\ndescription: >\n  Folded\n  text.\nglobs:\n  - \"src/**\"\n---\nB.\n")
+        (rules / "a.mdc").write_text('\ufeff---\nalwaysApply: "true"\n---\nAlways.\n', encoding="utf-8")
+        (rules / "b.mdc").write_text('---\ndescription: >\n  Folded\n  text.\nglobs:\n  - "src/**"\n---\nB.\n')
         (rules / "10-web").mkdir()
         (rules / "10-web/20-ui.mdc").write_text("---\nglobs: ui/**\n---\nUI.\n")
         p = plan(resolve([".cursor/rules"]), "team")
         self.assertEqual([r.text for r in p.spec.rules], ["Always."])
-        self.assertEqual([(s.slug, s.description) for s in p.spec.skills],
-                         [("web-ui", "Use when working on `ui/**`."),
-                          ("b", "Folded text. Use when working on `src/**`.")])
+        self.assertEqual(
+            [(s.slug, s.description) for s in p.spec.skills],
+            [("web-ui", "Use when working on `ui/**`."), ("b", "Folded text. Use when working on `src/**`.")],
+        )
 
     def test_an_empty_cursorrules_warns(self):
         (self.tmp / "p").mkdir()
@@ -413,8 +441,9 @@ class CursorImportTest(ImportCase):
         self.assertIn("alwaysApply: true", (self.tmp / "team/skills/imported-x/SKILL.md").read_text())
 
     def test_discover_finds_both_cursor_sources(self):
-        self.assertEqual([(f, p.name) for f, p in discover(FIXTURES / "cursor")],
-                         [("cursor", "rules"), ("cursor", ".cursorrules")])
+        self.assertEqual(
+            [(f, p.name) for f, p in discover(FIXTURES / "cursor")], [("cursor", "rules"), ("cursor", ".cursorrules")]
+        )
 
 
 class CopilotImportTest(ImportCase):
@@ -425,24 +454,36 @@ class CopilotImportTest(ImportCase):
         code, out = self.run_import(str(source), "--to", "team", "--name", "team")
         self.assertEqual(code, 0, out)
         self.assertIn("OK:", out)
-        self.assertEqual(sorted(p.name for p in (self.tmp / "team/rules").iterdir()),
-                         ["10-copilot.md", "20-build.md", "30-style.md", "40-pull-requests.md"])
+        self.assertEqual(
+            sorted(p.name for p in (self.tmp / "team/rules").iterdir()),
+            ["10-copilot.md", "20-build.md", "30-style.md", "40-pull-requests.md"],
+        )
         self.assertEqual(rendered_pack_text(self.tmp / "team").strip(), normalized(source.read_text()))
         first = (self.tmp / "team/rules/10-copilot.md").read_text()
-        self.assertTrue(first.startswith(f"<!-- imported by brainrc from {brainrc.config.tilde(source)}, lines 1-1 -->"))
+        self.assertTrue(
+            first.startswith(f"<!-- imported by brainrc from {brainrc.config.tilde(source)}, lines 1-1 -->")
+        )
 
     def test_a_repo_imports_both_kinds_in_order(self):
         code, out = self.run_import(str(FIXTURES / "copilot"), "--to", "team", "--name", "team")
         self.assertEqual(code, 0, out)
         self.assertNotIn("ERROR", out)
         pack = self.tmp / "team"
-        self.assertEqual(sorted(p.name for p in (pack / "rules").iterdir()),
-                         ["10-copilot.md", "20-build.md", "30-style.md", "40-pull-requests.md", "50-everywhere.md"])
-        self.assertEqual(sorted(p.name for p in (pack / "skills").iterdir()),
-                         ["team-backend-go", "team-review", "team-typescript"])
+        self.assertEqual(
+            sorted(p.name for p in (pack / "rules").iterdir()),
+            ["10-copilot.md", "20-build.md", "30-style.md", "40-pull-requests.md", "50-everywhere.md"],
+        )
+        self.assertEqual(
+            sorted(p.name for p in (pack / "skills").iterdir()), ["team-backend-go", "team-review", "team-typescript"]
+        )
         domains = tomllib.loads((pack / "pack.toml").read_text())["extensions"]["gatework"]["domains"]
-        self.assertEqual(domains, [{"files": "`api/**/*.go`", "skills": ["team-backend-go"]},
-                                   {"files": "`**/*.ts`, `**/*.tsx`", "skills": ["team-typescript"]}])
+        self.assertEqual(
+            domains,
+            [
+                {"files": "`api/**/*.go`", "skills": ["team-backend-go"]},
+                {"files": "`**/*.ts`, `**/*.tsx`", "skills": ["team-typescript"]},
+            ],
+        )
         ts = frontmatter(pack / "skills/team-typescript/SKILL.md")
         self.assertEqual(ts["description"], "TypeScript conventions. Use when working on `**/*.ts`, `**/*.tsx`.")
         review = frontmatter(pack / "skills/team-review/SKILL.md")
@@ -467,8 +508,10 @@ class CopilotImportTest(ImportCase):
         self.assertEqual(p.spec.skills, [])
 
     def test_discover_finds_both_copilot_sources(self):
-        self.assertEqual([(f, p.name) for f, p in discover(FIXTURES / "copilot")],
-                         [("copilot", "copilot-instructions.md"), ("copilot", "instructions")])
+        self.assertEqual(
+            [(f, p.name) for f, p in discover(FIXTURES / "copilot")],
+            [("copilot", "copilot-instructions.md"), ("copilot", "instructions")],
+        )
 
     def test_every_format_together(self):
         paths = [str(FIXTURES / d) for d in ("instructions", "cursor", "copilot")]
@@ -496,22 +539,27 @@ class WindsurfImportTest(ImportCase):
         self.assertEqual(code, 0, out)
         self.assertIn("OK:", out)
         pack = self.tmp / "team"
-        self.assertEqual(sorted(p.name for p in (pack / "rules").iterdir()),
-                         ["10-team-rules.md", "20-style.md", "30-testing.md"])
+        self.assertEqual(
+            sorted(p.name for p in (pack / "rules").iterdir()), ["10-team-rules.md", "20-style.md", "30-testing.md"]
+        )
         self.assertEqual(rendered_pack_text(pack).strip(), normalized(source.read_text()))
         first = (pack / "rules/20-style.md").read_text().splitlines()[0]
         self.assertEqual(first, f"<!-- imported by brainrc from {brainrc.config.tilde(source)}, lines 3-6 -->")
 
     def test_rules_map_by_trigger(self):
         pack = self.import_fixture()
-        self.assertEqual(sorted(p.name for p in (pack / "rules").iterdir()),
-                         ["10-general.md", "20-team-rules.md", "30-style.md", "40-testing.md"])
+        self.assertEqual(
+            sorted(p.name for p in (pack / "rules").iterdir()),
+            ["10-general.md", "20-team-rules.md", "30-style.md", "40-testing.md"],
+        )
         text = rendered_pack_text(pack)
         self.assertNotIn("trigger:", text)  # Windsurf's frontmatter stays behind
         self.assertNotIn("Validate every request body", text)  # a glob rule is a skill
         skills = {p.name: frontmatter(p / "SKILL.md") for p in (pack / "skills").iterdir()}
         self.assertEqual(sorted(skills), ["team-backend-api", "team-notes", "team-release"])
-        self.assertEqual(skills["team-backend-api"]["description"], "API handlers. Use when working on `api/**/*.py`, `*.proto`.")
+        self.assertEqual(
+            skills["team-backend-api"]["description"], "API handlers. Use when working on `api/**/*.py`, `*.proto`."
+        )
         self.assertEqual(skills["team-release"]["description"], "Release steps. Use when preparing a release.")
         self.assertIn("manual rule", skills["team-notes"]["description"])
         rows = tomllib.loads((pack / "pack.toml").read_text())["extensions"]["gatework"]["domains"]
@@ -528,8 +576,10 @@ class WindsurfImportTest(ImportCase):
         self.assertTrue(any("unknown trigger `sometimes`" in w for w in p.warnings))
 
     def test_discover_and_global_rules(self):
-        self.assertEqual([(f, p.name) for f, p in discover(FIXTURES / "windsurf")],
-                         [("windsurf", "rules"), ("windsurf", ".windsurfrules")])
+        self.assertEqual(
+            [(f, p.name) for f, p in discover(FIXTURES / "windsurf")],
+            [("windsurf", "rules"), ("windsurf", ".windsurfrules")],
+        )
         global_rules = self.tmp / "global_rules.md"
         global_rules.write_text("# Mine\n\n- Answer briefly.\n")
         self.assertEqual(resolve([str(global_rules)]), [("windsurf", global_rules)])
@@ -551,15 +601,21 @@ class PluginImportTest(ImportCase):
         skill = pack / "skills/team-deploy"
         meta = frontmatter(skill / "SKILL.md")
         self.assertEqual((meta["name"], meta["allowed-tools"]), ("team-deploy", "Bash, Read"))
-        self.assertEqual((skill / "references/runbook.md").read_text(),
-                         (FIXTURES / "plugin/skills/deploy/references/runbook.md").read_text())
+        self.assertEqual(
+            (skill / "references/runbook.md").read_text(),
+            (FIXTURES / "plugin/skills/deploy/references/runbook.md").read_text(),
+        )
         if os.name != "nt":
             self.assertTrue(os.access(skill / "scripts/check.sh", os.X_OK))
         agent = frontmatter(pack / "agents/team-auditor.md")
-        self.assertEqual((agent["name"], agent["tools"], agent["model"], agent["color"]),
-                         ("team-auditor", "Read, Grep, Glob, mcp__team-tracker__search", "sonnet", "red"))
-        self.assertEqual(frontmatter(pack / "commands/team-notes.md"),
-                         {"description": "Write release notes", "argument-hint": "<version>", "model": "haiku"})
+        self.assertEqual(
+            (agent["name"], agent["tools"], agent["model"], agent["color"]),
+            ("team-auditor", "Read, Grep, Glob, mcp__team-tracker__search", "sonnet", "red"),
+        )
+        self.assertEqual(
+            frontmatter(pack / "commands/team-notes.md"),
+            {"description": "Write release notes", "argument-hint": "<version>", "model": "haiku"},
+        )
 
     def test_names_in_the_text_follow_the_new_names(self):
         pack, _ = self.import_fixture()
@@ -573,12 +629,15 @@ class PluginImportTest(ImportCase):
         pack, out = self.import_fixture()
         fragment = json.loads((pack / "overrides/claude/settings.fragment.json").read_text())
         commands = [h["command"] for groups in fragment["hooks"].values() for g in groups for h in g["hooks"]]
-        self.assertEqual(commands, ['python3 "{{hooks_dir}}/guard.py"', "{{hooks_dir}}/scripts/hello.sh",
-                                    "{{hooks_dir}}/lint"])
+        self.assertEqual(
+            commands, ['python3 "{{hooks_dir}}/guard.py"', "{{hooks_dir}}/scripts/hello.sh", "{{hooks_dir}}/lint"]
+        )
         self.assertEqual(fragment["hooks"]["PostToolUse"][0]["matcher"], "mcp__team-tracker__.*")
         hooks = pack / "overrides/claude/hooks"
-        self.assertEqual(sorted(p.relative_to(hooks).as_posix() for p in hooks.rglob("*") if p.is_file()),
-                         ["guard.py", "lint", "scripts/hello.sh"])
+        self.assertEqual(
+            sorted(p.relative_to(hooks).as_posix() for p in hooks.rglob("*") if p.is_file()),
+            ["guard.py", "lint", "scripts/hello.sh"],
+        )
         if os.name != "nt":
             self.assertTrue(os.access(hooks / "guard.py", os.X_OK))
             self.assertTrue(os.access(hooks / "lint", os.X_OK))  # no `#!`: executable because it was
@@ -599,8 +658,13 @@ class PluginImportTest(ImportCase):
 
     def test_files_are_copied_byte_for_byte(self):
         crlf = b"line one\r\nline two\r\n"
-        root = self.plugin({"skills/x/SKILL.md": "---\nname: x\ndescription: X.\n---\n\nDo x.\n",
-                            "skills/x/notes.txt": crlf, "skills/x/blob.bin": b"\x00\xff\r\n"})
+        root = self.plugin(
+            {
+                "skills/x/SKILL.md": "---\nname: x\ndescription: X.\n---\n\nDo x.\n",
+                "skills/x/notes.txt": crlf,
+                "skills/x/blob.bin": b"\x00\xff\r\n",
+            }
+        )
         code, out = self.run_import(str(root), "--to", "kit", "--name", "kit")
         self.assertEqual(code, 0, out)
         self.assertEqual((self.tmp / "kit/skills/kit-x/notes.txt").read_bytes(), crlf)
@@ -608,16 +672,23 @@ class PluginImportTest(ImportCase):
 
     def test_same_names_are_numbered_and_references_follow_the_first(self):
         agent = "---\nname: reviewer\ndescription: Reviews.\n---\n\nReview.\n"
-        root = self.plugin({
-            ".claude-plugin/plugin.json": '{"name": "kit", "agents": ["more/a.md", "more/b.md"]}',
-            "agents/reviewer.md": agent, "more/a.md": agent, "more/b.md": agent,
-            "skills/x/SKILL.md": "---\nname: x\ndescription: X.\n---\n\nAsk [agent: reviewer].\n",
-            ".mcp.json": '{"mcpServers": {"my_tracker": {"command": "a"}, "my-tracker": {"command": "b"}}}'})
+        root = self.plugin(
+            {
+                ".claude-plugin/plugin.json": '{"name": "kit", "agents": ["more/a.md", "more/b.md"]}',
+                "agents/reviewer.md": agent,
+                "more/a.md": agent,
+                "more/b.md": agent,
+                "skills/x/SKILL.md": "---\nname: x\ndescription: X.\n---\n\nAsk [agent: reviewer].\n",
+                ".mcp.json": '{"mcpServers": {"my_tracker": {"command": "a"}, "my-tracker": {"command": "b"}}}',
+            }
+        )
         code, out = self.run_import(str(root), "--to", "kit", "--name", "kit")
         self.assertEqual(code, 0, out)
         pack = self.tmp / "kit"
-        self.assertEqual(sorted(p.name for p in (pack / "agents").iterdir()),
-                         ["kit-reviewer-2.md", "kit-reviewer-3.md", "kit-reviewer.md"])
+        self.assertEqual(
+            sorted(p.name for p in (pack / "agents").iterdir()),
+            ["kit-reviewer-2.md", "kit-reviewer-3.md", "kit-reviewer.md"],
+        )
         self.assertIn("[agent: kit-reviewer]", (pack / "skills/kit-x/SKILL.md").read_text())
         servers = tomllib.loads((pack / "mcp/servers.toml").read_text())["servers"]
         self.assertEqual(servers, {"kit-my-tracker": {"command": "a"}, "kit-my-tracker-2": {"command": "b"}})
@@ -626,9 +697,17 @@ class PluginImportTest(ImportCase):
     def test_mcp_servers_keep_env_names_only(self):
         pack, out = self.import_fixture()
         servers = tomllib.loads((pack / "mcp/servers.toml").read_text())["servers"]
-        self.assertEqual(servers, {
-            "team-tracker": {"command": "npx", "args": ["-y", "@example/tracker-mcp"], "env_from": ["TRACKER_TOKEN"]},
-            "team-docs": {"url": "https://docs.example.com/mcp"}})
+        self.assertEqual(
+            servers,
+            {
+                "team-tracker": {
+                    "command": "npx",
+                    "args": ["-y", "@example/tracker-mcp"],
+                    "env_from": ["TRACKER_TOKEN"],
+                },
+                "team-docs": {"url": "https://docs.example.com/mcp"},
+            },
+        )
         self.assertIn("env `LOG_LEVEL` is left out", out)
         self.assertIn("server `local` runs the plugin's own files", out)
         self.assertNotIn("debug", (pack / "mcp/servers.toml").read_text())
@@ -660,8 +739,10 @@ class PluginImportTest(ImportCase):
 
     def test_discover_and_detect(self):
         self.assertEqual([(f, p.name) for f, p in discover(FIXTURES / "plugin")], [("plugin", ".claude-plugin")])
-        self.assertEqual(resolve([str(FIXTURES / "plugin/.claude-plugin/plugin.json")]),
-                         [("plugin", FIXTURES / "plugin/.claude-plugin/plugin.json")])
+        self.assertEqual(
+            resolve([str(FIXTURES / "plugin/.claude-plugin/plugin.json")]),
+            [("plugin", FIXTURES / "plugin/.claude-plugin/plugin.json")],
+        )
 
     def test_a_plugin_with_nothing_in_it_fails_without_writing(self):
         (self.tmp / "empty/.claude-plugin").mkdir(parents=True)
@@ -693,8 +774,7 @@ class SetPackPathTest(unittest.TestCase):
     def test_replaces_the_tables_origin_turns_it_on_and_keeps_the_rest(self):
         text = '[team]\ngit = "https://x"\nref = "v1"\nenabled = false\nwhy = "x"\n\n[other]\npath = "~/o"\n'
         after = set_pack_path(text, "team", "~/p")
-        self.assertEqual(tomllib.loads(after), {"team": {"path": "~/p", "why": "x"},
-                                                "other": {"path": "~/o"}})
+        self.assertEqual(tomllib.loads(after), {"team": {"path": "~/p", "why": "x"}, "other": {"path": "~/o"}})
 
     def test_a_quoted_table_name_matches(self):
         after = set_pack_path('["team"]\npath = "~/old"\n', "team", "~/p")

@@ -6,6 +6,7 @@
 
 See brainrc/packapi.py and docs/packs.md#compatibility.
 """
+
 import sys
 from pathlib import Path
 

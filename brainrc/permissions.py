@@ -6,6 +6,7 @@ A machine's first lock (no brainrc.lock yet) has nothing to widen from: its perm
 and recorded as the baseline. A pack entry from a lock written before permissions were recorded
 is taken as that baseline only while the pack's files still hash as the lock says.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -65,6 +66,7 @@ def _hooks(src: Source) -> tuple[list[str], list[str]]:
 
 def _servers(src: Source) -> list[str]:
     from .mcp import _registry  # mcp imports settings, which imports nothing of ours; keep it lazy
+
     entries = []
     for name, s in sorted(_registry(src).items()):
         if not isinstance(s, dict):
@@ -118,15 +120,21 @@ def of_pack(src: Source, items: list[Path], hooks: bool, mcp: bool) -> dict[str,
     if isinstance(src.meta.get("validator"), str):  # pack code brainrc itself runs, in every scope
         hook_entries.append(f"brainrc validator {src.meta['validator']}")
     from .mcp import _registry
+
     servers = _registry(src) if mcp else {}
     tools = _tools(items) + settings
-    data = {"hooks": hook_entries, "mcp": _servers(src) if mcp else [], "tools": tools,
-            "domains": _domains(servers, tools)}
+    data = {
+        "hooks": hook_entries,
+        "mcp": _servers(src) if mcp else [],
+        "tools": tools,
+        "domains": _domains(servers, tools),
+    }
     return {k: sorted(set(v)) for k, v in data.items() if v}
 
 
 def user_items(src: Source) -> list[Path]:
     from .sources import installed_items
+
     return [p for kind in KINDS for p in installed_items(src, kind)]
 
 
@@ -200,8 +208,10 @@ def confirm(changes, yes: bool, where: str) -> bool:
         return True
     added = sum(_widening(sign, field, entry) for _, sign, field, entry in changes)
     if not interactive():
-        print(f"\nNothing written{where}. The packs would widen {added} permission(s) (PERMS above), and "
-              "there is no terminal to ask in. Re-run with --yes to accept them.")
+        print(
+            f"\nNothing written{where}. The packs would widen {added} permission(s) (PERMS above), and "
+            "there is no terminal to ask in. Re-run with --yes to accept them."
+        )
         return False
     try:
         answer = input(f"\nThe packs widen {added} permission(s) (PERMS above). Apply them? [y/N] ")
@@ -211,4 +221,3 @@ def confirm(changes, yes: bool, where: str) -> bool:
         return True
     print(f"Nothing written{where}.")
     return False
-

@@ -1,5 +1,6 @@
 """The adapter interface (#306): each shipped tool has an adapter, and a Python package can add a
 tool through the `brainrc.adapters` entry point group without a change to core."""
+
 import json
 import os
 import sys
@@ -15,7 +16,7 @@ from brainrc import adapters, capabilities, config, uninstall  # noqa: E402
 from brainrc.config import ConfigError  # noqa: E402
 from brainrc.plan import rendered_dirs  # noqa: E402
 
-ADAPTER_MODULE = '''
+ADAPTER_MODULE = """
 from brainrc.adapters import Adapter
 
 
@@ -30,7 +31,7 @@ class Misnamed(Adapter):
 
 
 NotAnAdapter = object()
-'''
+"""
 
 
 class BuiltinTest(unittest.TestCase):
@@ -44,8 +45,10 @@ class BuiltinTest(unittest.TestCase):
     def test_a_table_with_no_adapter_reads_content_as_claude_code_writes_it(self):
         mine = adapters.get("mytool")
         self.assertIsInstance(mine, adapters.Plain)
-        self.assertEqual((mine.label, adapters.agents_format("mytool", {}), adapters.settings_format("mytool", {})),
-                         ("mytool", "claude", "claude"))
+        self.assertEqual(
+            (mine.label, adapters.agents_format("mytool", {}), adapters.settings_format("mytool", {})),
+            ("mytool", "claude", "claude"),
+        )
         self.assertFalse(mine.writes_mcp)
         self.assertEqual(mine.sandbox, {})
 
@@ -57,8 +60,9 @@ class BuiltinTest(unittest.TestCase):
             adapters.agents_format("opencode", {"agents_format": "nope"})
 
     def test_the_mcp_writers_and_sandboxes_are_the_adapters_own(self):
-        self.assertEqual(brainrc.mcp.writers(),
-                         ["claude", "codex", "opencode", "gemini", "copilot", "devin", "kiro", "amp", "junie"])
+        self.assertEqual(
+            brainrc.mcp.writers(), ["claude", "codex", "opencode", "gemini", "copilot", "devin", "kiro", "amp", "junie"]
+        )
         self.assertEqual([n for n, a in adapters.BUILTIN.items() if a.sandbox], ["claude"])
         self.assertEqual(capabilities.LABELS["antigravity"], "Antigravity CLI")
 
@@ -83,8 +87,13 @@ class E31ToolsTest(TempRepoCase):
         self.assertEqual(code, 0, out)
 
     def test_kiro_keeps_the_user_s_own_hook_entries_as_they_are(self):
-        mine = {"name": "lint", "trigger": "PostToolUse", "matcher": "fs_write",
-                "action": {"type": "agent", "prompt": "Lint it."}, "enabled": False}
+        mine = {
+            "name": "lint",
+            "trigger": "PostToolUse",
+            "matcher": "fs_write",
+            "action": {"type": "agent", "prompt": "Lint it."},
+            "enabled": False,
+        }
         hooks = self.home / ".kiro/hooks/brainrc.json"
         hooks.parent.mkdir(parents=True)
         hooks.write_text(json.dumps({"version": "v1", "hooks": [mine]}))
@@ -120,8 +129,9 @@ class E31ToolsTest(TempRepoCase):
         server = {"command": "acme-docs-mcp", "env_from": ["ACME_DOCS_TOKEN"]}
         self.assertEqual(adapters.get("devin").mcp_entry(server)["env"], {"ACME_DOCS_TOKEN": "${env:ACME_DOCS_TOKEN}"})
         self.assertNotIn("env", adapters.get("junie").mcp_entry(server))  # Junie reads no references
-        self.assertEqual(adapters.get("gemini").mcp_entry({"url": "https://x.example/mcp"}),
-                         {"httpUrl": "https://x.example/mcp"})
+        self.assertEqual(
+            adapters.get("gemini").mcp_entry({"url": "https://x.example/mcp"}), {"httpUrl": "https://x.example/mcp"}
+        )
 
     def test_kiro_hooks_that_are_not_a_list_give_doctor_no_hooks_to_read(self):
         kiro = adapters.get("kiro")
@@ -224,8 +234,11 @@ class EntryPointTest(TempRepoCase):
 
     def test_its_own_agent_format_has_a_rendered_dir_brainrc_cleans(self):
         self.assertNotIn(config.rendered_agents_dir("acmetool"), rendered_dirs())
-        (self.site / "acme_tool.py").write_text(ADAPTER_MODULE.replace(
-            "    label = \"Acme Tool\"", "    label = \"Acme Tool\"\n    defines_agents_format = True"))
+        (self.site / "acme_tool.py").write_text(
+            ADAPTER_MODULE.replace(
+                '    label = "Acme Tool"', '    label = "Acme Tool"\n    defines_agents_format = True'
+            )
+        )
         sys.modules.pop("acme_tool", None)
         adapters.reset()
         self.assertIn(config.rendered_agents_dir("acmetool"), rendered_dirs())
@@ -236,16 +249,19 @@ class EntryPointTest(TempRepoCase):
         self.assertNotIn("codex", adapters.plugins())
 
     def test_a_broken_entry_point_names_itself(self):
-        for line, why in (("acmetool = acme_tool:Missing", "can't load it"),
-                          ("acmetool = acme_tool:NotAnAdapter", "isn't a brainrc.adapters.Adapter"),
-                          ("acmetool = acme_tool:Misnamed", "names itself `other`")):
+        for line, why in (
+            ("acmetool = acme_tool:Missing", "can't load it"),
+            ("acmetool = acme_tool:NotAnAdapter", "isn't a brainrc.adapters.Adapter"),
+            ("acmetool = acme_tool:Misnamed", "names itself `other`"),
+        ):
             self.points(line)
             with self.assertRaisesRegex(ConfigError, rf"adapter `acmetool` \(acme_tool:\w+\).*{why}"):
                 adapters.plugins()
 
     def test_a_bad_paths_value_is_a_config_error(self):
-        (self.site / "acme_tool.py").write_text(ADAPTER_MODULE.replace(
-            '"instructions": "~/.acmetool/AGENTS.md"', '"enabled": "yes"'))
+        (self.site / "acme_tool.py").write_text(
+            ADAPTER_MODULE.replace('"instructions": "~/.acmetool/AGENTS.md"', '"enabled": "yes"')
+        )
         sys.modules.pop("acme_tool", None)
         adapters.reset()
         with self.assertRaisesRegex(ConfigError, r"adapter `acmetool`: `enabled` in its paths must be true or false"):

@@ -1,5 +1,6 @@
 """The docs site (#197): mkdocs.yml's nav names real pages, and the build hook points links that
 leave docs/ at GitHub."""
+
 import importlib.util
 import os
 import re
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("mkdocs_hooks", REPO / "scripts" / "mkdocs_hooks.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 hooks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hooks)
 
@@ -38,7 +40,7 @@ class DocsSiteTest(unittest.TestCase):
         out = render(md)
         self.assertIn(f"]({BLOB}CHANGELOG.md)", out)
         self.assertIn(f"]({BLOB}examples/pack-acme/README.md#top)", out)
-        self.assertIn(f'](https://github.com/acme/brainrc/blob/main/VERSION "v")', out)
+        self.assertIn('](https://github.com/acme/brainrc/blob/main/VERSION "v")', out)
         self.assertIn("](packs.md)", out)
 
     def test_a_relative_link_that_stays_in_docs_is_left_alone(self):
@@ -83,6 +85,7 @@ class DocsSiteTest(unittest.TestCase):
         self.assertEqual(len(pins), len(re.findall(r"(?m)^[a-z0-9_.-]+==", reqs)))
         workflow = (REPO / ".github/workflows/docs.yml").read_text(encoding="utf-8")
         self.assertNotRegex(workflow, r"pip install (?!--require-hashes)")
+
 
 if __name__ == "__main__":
     unittest.main()

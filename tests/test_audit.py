@@ -1,6 +1,7 @@
 """`brainrc audit` (#291): every skill, agent, command, rule, hook and MCP server each harness loads,
 with its source, commit and hash, the lock's permissions and the MCP tool pins; `--json` too.
 It reads only: no network, nothing written, no absolute home path in the output."""
+
 import json
 import sys
 import unittest
@@ -38,7 +39,9 @@ class PackAuditTest(PinCase):
     def test_items_carry_their_source_and_hash(self):
         data = self.audit_json()
         skill = self.entry(data, "claude", "skill", "acme-deploy")
-        self.assertEqual((skill["source"], skill["file"], skill["installed"]), ("acme", "acme:skills/acme-deploy", True))
+        self.assertEqual(
+            (skill["source"], skill["file"], skill["installed"]), ("acme", "acme:skills/acme-deploy", True)
+        )
         self.assertEqual(skill["hash"], audit._hash(self.pack / "skills/acme-deploy"))
         self.assertEqual(skill["path"], "~/.claude/skills/acme-deploy")
         agent = self.entry(data, "claude", "agent", "acme-reviewer")
@@ -55,7 +58,9 @@ class PackAuditTest(PinCase):
         self.entry(data, "claude", "hook", "SessionStart [startup|resume] check_mcp_pins.py")
         server = self.entry(data, "claude", "mcp", "acme-local")
         self.assertEqual((server["source"], server["pin"], server["installed"]), ("acme", "not pinned", True))
-        self.assertEqual(server["server"]["command"], Path(sys.executable).as_posix().replace(self.home.as_posix(), "~"))
+        self.assertEqual(
+            server["server"]["command"], Path(sys.executable).as_posix().replace(self.home.as_posix(), "~")
+        )
         self.assertIn("hooks", data["sources"]["acme"]["permissions"])
         self.pin()
         self.assertEqual(self.entry(self.audit_json(), "claude", "mcp", "acme-local")["pin"], "2 tool(s) pinned")
@@ -79,14 +84,20 @@ class PackAuditTest(PinCase):
 
     def test_a_secret_in_the_server_url_or_args_is_not_printed(self):
         # Upper case and a hyphen: a temp folder's random name (in the printed paths) can't contain them.
-        self.add_servers('[servers.acme-docs]\nurl = "https://user:S3CRET-PW@docs.acme.example/mcp?api_key=K3Y-ONE"\n\n'
-                         '[servers.acme-cli]\ncommand = "acme"\nargs = ["serve", "--token", "T0KEN-ONE", "--api-key=K3Y-TWO"]\n')
+        self.add_servers(
+            '[servers.acme-docs]\nurl = "https://user:S3CRET-PW@docs.acme.example/mcp?api_key=K3Y-ONE"\n\n'
+            '[servers.acme-cli]\ncommand = "acme"\nargs = ["serve", "--token", "T0KEN-ONE", "--api-key=K3Y-TWO"]\n'
+        )
         code, out = quiet(brainrc.main, ["brainrc", "audit", "--json"])
         for secret in ("S3CRET", "K3Y", "T0KEN"):
             self.assertNotIn(secret, out)
         data = json.loads(out)
-        self.assertEqual(self.entry(data, "claude", "mcp", "acme-docs")["server"], {"url": "https://docs.acme.example/mcp?…"})
-        self.assertEqual(self.entry(data, "claude", "mcp", "acme-cli")["server"]["args"], ["serve", "--token", "…", "--api-key=…"])
+        self.assertEqual(
+            self.entry(data, "claude", "mcp", "acme-docs")["server"], {"url": "https://docs.acme.example/mcp?…"}
+        )
+        self.assertEqual(
+            self.entry(data, "claude", "mcp", "acme-cli")["server"]["args"], ["serve", "--token", "…", "--api-key=…"]
+        )
 
     def test_a_server_of_yours_with_the_same_name_is_not_counted_as_installed(self):
         claude_json = self.home / ".claude.json"
@@ -133,8 +144,10 @@ class GitPackAuditTest(GitLockCase):
 
 class NoServersTest(unittest.TestCase):
     def test_spec_has_no_env_values(self):
-        self.assertEqual(mcp_pins.spec({"command": "x", "env_from": ["TOKEN"], "harnesses": ["claude"]}),
-                         {"command": "x", "env_from": ["TOKEN"]})
+        self.assertEqual(
+            mcp_pins.spec({"command": "x", "env_from": ["TOKEN"], "harnesses": ["claude"]}),
+            {"command": "x", "env_from": ["TOKEN"]},
+        )
 
 
 if __name__ == "__main__":

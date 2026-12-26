@@ -57,22 +57,27 @@ packages = ["brainrc"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-include = ["brainrc/**/*.py", "scripts/**/*.py", "overrides/**/*.py"]
-extend-exclude = ["dist", "plugins", ".claude-plugin", ".cursor-plugin", "tests"]
+include = ["brainrc/**/*.py", "scripts/**/*.py", "overrides/**/*.py", "tests/**/*.py"]
+extend-exclude = ["dist", "plugins", ".claude-plugin", ".cursor-plugin", "examples/pack-template", "brainrc/_templates"]  # what `brainrc new pack` writes, kept byte for byte
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP"]
-ignore = ["E501"]  # long lines wait for the reformat, the second part of #427
+ignore = ["E501"]  # ruff format wraps what it can; a long string or URL stays on its line
 
 [tool.ruff.lint.per-file-ignores]
 "brainrc/__init__.py" = ["F401"]  # re-exports: the names scripts/brainrc.py and older callers import from brainrc
 # Hooks run on whatever python3 is first on PATH (3.9 on macOS, 3.10 on Ubuntu 22.04), not
 # brainrc's 3.11+, and a hook that crashes lets the call through: no zip(strict=) or datetime.UTC.
 "overrides/**" = ["B905", "UP017"]
+# Tests build tables of small lambdas used inside the loop that makes them, zip lists the test
+# itself sized, and use one-letter names in short comprehensions.
+"tests/**" = ["B023", "B905", "E731", "E741"]
 
 [tool.pyright]
 include = ["brainrc", "scripts", "overrides"]
 exclude = ["dist", "plugins", "**/__pycache__"]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
+reportUnnecessaryTypeIgnoreComment = "error"
 extraPaths = ["overrides/claude/hooks", "scripts"]
+# tests/ has its own settings, tests/pyrightconfig.json: CI runs `pyright -p tests`.

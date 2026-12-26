@@ -4,6 +4,7 @@ Each format has a module with `detect(path)` and `read(path) -> Imported`. `plan
 importers in the order the sources were given and joins what they return into one PackSpec;
 `brainrc.scaffold` writes it. Rules keep their order and a provenance comment.
 """
+
 from __future__ import annotations
 
 import json
@@ -18,8 +19,7 @@ from ..scaffold import PackSpec, render_pack, write_pack
 from . import copilot, cursor, instructions, plugin, windsurf
 
 # Format name -> importer module, in the order discover() lists what it finds.
-FORMATS = {"instructions": instructions, "cursor": cursor, "copilot": copilot, "windsurf": windsurf,
-           "plugin": plugin}
+FORMATS = {"instructions": instructions, "cursor": cursor, "copilot": copilot, "windsurf": windsurf, "plugin": plugin}
 DEFAULT_NAME = "imported"
 HOOKS_FRAGMENT = "overrides/claude/settings.fragment.json"
 
@@ -61,8 +61,7 @@ def plan(sources: list[tuple[str, Path]], name: str = DEFAULT_NAME, prefix: str 
         # A file another source inlines (CLAUDE.md's `@AGENTS.md`) comes in there, whatever the order.
         by = [p for j, (_, p) in enumerate(sources) if j != i and me in got[j].read and p.resolve() not in one.read]
         if me in kept_reads or by:
-            warnings.append(f"{tilde(path)}: already imported with "
-                            f"{tilde(by[0]) if by else 'a source above'}; skipped")
+            warnings.append(f"{tilde(path)}: already imported with {tilde(by[0]) if by else 'a source above'}; skipped")
             continue
         kept_reads |= one.read
         used.append((fmt, path))
@@ -75,8 +74,10 @@ def plan(sources: list[tuple[str, Path]], name: str = DEFAULT_NAME, prefix: str 
                     slug, n = f"{base}-{n}", n + 1
                 renamed[(kind, item.slug)], item.slug = slug, slug
                 taken.add((kind, slug))
-        names = {kind: {old: f"{spec.prefix}{renamed[(kind, slug)]}" for old, slug in olds.items()}
-                 for kind, olds in one.renames.items()}
+        names = {
+            kind: {old: f"{spec.prefix}{renamed[(kind, slug)]}" for old, slug in olds.items()}
+            for kind, olds in one.renames.items()
+        }
         server_slugs = {}
         for name, table in one.servers.items():
             base = name.removeprefix(spec.prefix) or name
@@ -94,8 +95,10 @@ def plan(sources: list[tuple[str, Path]], name: str = DEFAULT_NAME, prefix: str 
         spec.skills += one.skills
         spec.agents += one.agents
         spec.commands += one.commands
-        spec.domains += [{**row, "skills": [f"{spec.prefix}{renamed.get(('skills', s), s)}" for s in row["skills"]]}
-                         for row in one.domains]
+        spec.domains += [
+            {**row, "skills": [f"{spec.prefix}{renamed.get(('skills', s), s)}" for s in row["skills"]]}
+            for row in one.domains
+        ]
         for event, groups in one.hooks.items():
             hooks.setdefault(event, []).extend(json.loads(_rewrite_tools(json.dumps(groups), servers, one.namespace)))
         for rel, data in one.pack_files.items():
@@ -106,7 +109,8 @@ def plan(sources: list[tuple[str, Path]], name: str = DEFAULT_NAME, prefix: str 
     if hooks:
         spec.files[HOOKS_FRAGMENT] = json.dumps({"hooks": hooks}, indent=2) + "\n"
     spec.description = "Imported by brainrc import from " + ", ".join(
-        f"{p.parent.name}/{p.name}" if p.is_dir() else p.name for _, p in used)
+        f"{p.parent.name}/{p.name}" if p.is_dir() else p.name for _, p in used
+    )
     return Plan(spec, render_pack(spec), used, warnings)  # pyright: ignore[reportArgumentType] - typed in #486
 
 
@@ -161,12 +165,16 @@ def resolve(paths: list[str], fmt: str | None = None) -> list[tuple[str, Path]]:
 
 def summary(spec: PackSpec, files: dict[str, str]) -> str:
     from ..tokens import estimate_tokens
+
     always = sum(estimate_tokens(t) for rel, t in files.items() if rel.startswith("rules/"))
     always += sum(estimate_tokens(s.description) for s in spec.skills)
     always += sum(estimate_tokens(i.description) for i in (*spec.agents, *spec.commands))
     parts = [f"{len(spec.rules)} rules", f"{len(spec.skills)} skills"]
-    parts += [f"{len(found)} {kind}" for kind, found in (("agents", spec.agents), ("commands", spec.commands),
-                                                         ("MCP servers", spec.servers)) if found]
+    parts += [
+        f"{len(found)} {kind}"
+        for kind, found in (("agents", spec.agents), ("commands", spec.commands), ("MCP servers", spec.servers))
+        if found
+    ]
     if HOOKS_FRAGMENT in spec.files:
         parts.append("hooks")
     return f"{len(files)} files: {', '.join(parts)}, ~{always} always-loaded tokens"
@@ -216,14 +224,20 @@ def why(e: OSError | UnicodeDecodeError) -> str:
     return f"{tilde(Path(e.filename)) + ': ' if e.filename else ''}{e.strerror or e}"
 
 
-def cmd_import(paths: list[str], to: str | None = None, name: str = DEFAULT_NAME, prefix: str = "",
-               fmt: str | None = None, force: bool = False, dry_run: bool = False,
-               enable_pack: bool = False) -> int:
+def cmd_import(
+    paths: list[str],
+    to: str | None = None,
+    name: str = DEFAULT_NAME,
+    prefix: str = "",
+    fmt: str | None = None,
+    force: bool = False,
+    dry_run: bool = False,
+    enable_pack: bool = False,
+) -> int:
     try:
         sources = resolve(paths, fmt)
         p = plan(sources, name, prefix)
-        if not (p.spec.rules or p.spec.skills or p.spec.agents or p.spec.commands or p.spec.servers
-                or p.spec.files):
+        if not (p.spec.rules or p.spec.skills or p.spec.agents or p.spec.commands or p.spec.servers or p.spec.files):
             raise ConfigError("nothing to import: " + "; ".join(p.warnings or ["the sources are empty"]))
         dest = expand(to) if to else default_dest(name)
         dest = dest if dest.is_absolute() else Path.cwd() / dest
@@ -247,6 +261,7 @@ def cmd_import(paths: list[str], to: str | None = None, name: str = DEFAULT_NAME
         return 1
     print(f"Wrote {tilde(dest)}: {summary(p.spec, p.files)}.")
     from ..validate import cmd_validate
+
     code = cmd_validate(pack=str(dest))
     if code:
         return code
@@ -264,9 +279,10 @@ def next_steps(name: str, dest: Path, enable_pack: bool, again: str = "") -> int
             return 1
         print(f"Next: `{config.command('status')}` to see the changes, then `{config.command('apply')}`.")
         return 0
-    print(f"To load it on this machine, add it to packs.local.toml{again}:\n\n"
-          f"[{name}]\npath = \"{config_path(dest)}\"")
+    print(f'To load it on this machine, add it to packs.local.toml{again}:\n\n[{name}]\npath = "{config_path(dest)}"')
     if dest.is_relative_to(Path.cwd()):
-        print(f"\nOr, for this project only, to brainrc.toml:\n\n[packs.{name}]\n"
-              f"path = \"{dest.relative_to(Path.cwd()).as_posix()}\"")
+        print(
+            f"\nOr, for this project only, to brainrc.toml:\n\n[packs.{name}]\n"
+            f'path = "{dest.relative_to(Path.cwd()).as_posix()}"'
+        )
     return 0

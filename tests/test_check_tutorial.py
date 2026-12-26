@@ -1,4 +1,5 @@
 """Tests for scripts/check_tutorial.py: parsing, doc coupling, and an end-to-end run."""
+
 import contextlib
 import importlib.util
 import io
@@ -13,6 +14,7 @@ REPO = Path(__file__).resolve().parent.parent
 DOC = REPO / "docs" / "tutorial.md"
 
 spec = importlib.util.spec_from_file_location("check_tutorial", REPO / "scripts" / "check_tutorial.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 check_tutorial = importlib.util.module_from_spec(spec)
 sys.modules["check_tutorial"] = check_tutorial
 spec.loader.exec_module(check_tutorial)
@@ -45,8 +47,9 @@ def setUpModule():
     env = default_pack_env()
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
-    unittest.addModuleCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                       for k, v in old.items()])
+    unittest.addModuleCleanup(
+        lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in old.items()]
+    )
 
 
 def run_main(args: list[str]) -> tuple[int, str]:
@@ -98,7 +101,9 @@ class DocCouplingTest(unittest.TestCase):
         self.assertIn("FAIL", out)
 
     def test_missing_documented_output_fails(self):
-        code, out = run_main(["--doc", self.edited("| grep 'Everything in sync.'", "| grep 'Everything in sync.' >/dev/null; echo hi")])
+        code, out = run_main(
+            ["--doc", self.edited("| grep 'Everything in sync.'", "| grep 'Everything in sync.' >/dev/null; echo hi")]
+        )
         self.assertEqual(code, 1)
         self.assertIn("step 4", out)
 
@@ -166,8 +171,10 @@ class ReadmeParseTest(unittest.TestCase):
             check_tutorial.parse_readme(README_FIXTURE.replace("```bash", "```text", 1))
 
     def test_expected_patterns_are_stable_lines(self):
-        self.assertEqual(check_tutorial.EXPECTED_README[1],
-                         [re.escape("Dry run. Run `apply` to write."), re.escape("Everything in sync.")])
+        self.assertEqual(
+            check_tutorial.EXPECTED_README[1],
+            [re.escape("Dry run. Run `apply` to write."), re.escape("Everything in sync.")],
+        )
 
 
 class ReadmeCheckTest(unittest.TestCase):
@@ -232,10 +239,14 @@ class ReadmeCheckTest(unittest.TestCase):
         self.addCleanup(rmtree, stray, True)
         stub_command(bin_dir, "uvx", UVX)
         stub_command(bin_dir, "uv", "pass")  # "installs" nothing
-        stub_command(stray, "brainrc", UVX.replace('assert sys.argv[1] == "brainrc", sys.argv\n', "")
-                     .replace("sys.argv[2:]", "sys.argv[1:]"))  # a working brainrc from elsewhere
-        code, out = self.run_readme((REPO / "README.md").read_text(encoding="utf-8"),
-                                    path=os.pathsep.join([stray, bin_dir]))
+        stub_command(
+            stray,
+            "brainrc",
+            UVX.replace('assert sys.argv[1] == "brainrc", sys.argv\n', "").replace("sys.argv[2:]", "sys.argv[1:]"),
+        )  # a working brainrc from elsewhere
+        code, out = self.run_readme(
+            (REPO / "README.md").read_text(encoding="utf-8"), path=os.pathsep.join([stray, bin_dir])
+        )
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL step 1 quickstart", out)
 
@@ -259,13 +270,18 @@ class ReadmeCheckTest(unittest.TestCase):
     def test_run_drops_outside_settings_and_adds_extra_env(self):
         old = os.environ.get("UV_INDEX_URL")
         os.environ["UV_INDEX_URL"] = "https://index.acme.example/simple"
-        self.addCleanup(lambda: os.environ.pop("UV_INDEX_URL") if old is None
-                        else os.environ.__setitem__("UV_INDEX_URL", old))
+        self.addCleanup(
+            lambda: os.environ.pop("UV_INDEX_URL") if old is None else os.environ.__setitem__("UV_INDEX_URL", old)
+        )
         block = 'echo "index=${UV_INDEX_URL:-none} links=$UV_FIND_LINKS home=$HOME"'
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            ok = check_tutorial.run({1: ("env", block)}, {1: [r"index=none links=/\S+wheels home=/"]},
-                                    in_home=True, extra_env=check_tutorial.local_wheels("wheels"))
+            ok = check_tutorial.run(
+                {1: ("env", block)},
+                {1: [r"index=none links=/\S+wheels home=/"]},
+                in_home=True,
+                extra_env=check_tutorial.local_wheels("wheels"),
+            )
         self.assertTrue(ok, out.getvalue())
 
     def test_find_links_installs_from_local_wheels_offline(self):
@@ -278,6 +294,7 @@ class ReadmeCheckTest(unittest.TestCase):
 
 class RealReadmeTest(unittest.TestCase):
     """AC4/AC5/AC9: the checked patterns appear in the README transcript, which leaks nothing."""
+
     text = (REPO / "README.md").read_text(encoding="utf-8")
 
     def test_expected_output_is_shown_in_the_readme(self):
@@ -287,8 +304,7 @@ class RealReadmeTest(unittest.TestCase):
     def test_quickstart_previews_with_uvx_then_installs_and_applies(self):
         block = check_tutorial.parse_readme(self.text)[1][1]
         cmds = [l.split("#")[0].strip() for l in block.splitlines() if l.strip()]
-        self.assertEqual(cmds, ["uvx brainrc status", "uv tool install brainrc", "brainrc apply",
-                                "brainrc status"])
+        self.assertEqual(cmds, ["uvx brainrc status", "uv tool install brainrc", "brainrc apply", "brainrc status"])
         self.assertIn("pipx install brainrc", block)
         self.assertNotIn("git clone", block)
 

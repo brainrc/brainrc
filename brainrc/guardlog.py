@@ -4,6 +4,7 @@ The hooks append one JSON line per decision to $BRAINRC_HOME/guard-log.jsonl (mo
 guard-log.jsonl.1 past about 1 MB): time, harness, rule id, decision, repository and the words the
 rule matched. Nothing here writes; it reads both files and counts.
 """
+
 from __future__ import annotations
 
 import json
@@ -24,8 +25,9 @@ def log_files() -> list[Path]:
 
 def entries(days: int | None, now: float | None = None) -> list[dict]:
     """Every readable entry newer than `days` days (all with None), oldest first."""
-    cutoff = None if days is None else time.strftime(
-        "%Y-%m-%dT%H:%M:%SZ", time.gmtime((now or time.time()) - days * 86400))
+    cutoff = (
+        None if days is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((now or time.time()) - days * 86400))
+    )
     found = []
     for path in log_files():
         try:
@@ -37,8 +39,12 @@ def entries(days: int | None, now: float | None = None) -> list[dict]:
                 entry = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(entry, dict) and isinstance(entry.get("time"), str) and entry.get("decision") in DECISIONS \
-                    and (cutoff is None or entry["time"] >= cutoff):
+            if (
+                isinstance(entry, dict)
+                and isinstance(entry.get("time"), str)
+                and entry.get("decision") in DECISIONS
+                and (cutoff is None or entry["time"] >= cutoff)
+            ):
                 found.append(entry)
     return found
 
@@ -48,11 +54,17 @@ def summary(found: list[dict]) -> dict:
     by_rule: dict[tuple[str, str], Counter] = {}
     for e in found:
         by_rule.setdefault((str(e.get("rule")), e["decision"]), Counter())[str(e.get("harness"))] += 1
-    rules = [{"rule": rule, "decision": decision, "count": sum(c.values()), "harnesses": dict(c.most_common())}
-             for (rule, decision), c in by_rule.items()]
+    rules = [
+        {"rule": rule, "decision": decision, "count": sum(c.values()), "harnesses": dict(c.most_common())}
+        for (rule, decision), c in by_rule.items()
+    ]
     rules.sort(key=lambda r: (DECISIONS.index(r["decision"]), -r["count"], r["rule"]))
-    return {"total": len(found), "decisions": {d: sum(1 for e in found if e["decision"] == d) for d in DECISIONS},
-            "rules": rules, "harnesses": dict(Counter(str(e.get("harness")) for e in found).most_common())}
+    return {
+        "total": len(found),
+        "decisions": {d: sum(1 for e in found if e["decision"] == d) for d in DECISIONS},
+        "rules": rules,
+        "harnesses": dict(Counter(str(e.get("harness")) for e in found).most_common()),
+    }
 
 
 def cmd_stats(days: int, as_json: bool = False) -> int:

@@ -15,6 +15,7 @@ mcp-pins.last.json beside the pins, so the hook's latency can be measured.
 
 `brainrc pin-mcp` imports this file for list_tools and tool_hash, so both use one client.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -81,9 +82,14 @@ def list_tools(command: str, args: list[str], timeout: float) -> list[dict]:
     """The server's tools, from initialize then every page of tools/list. Raises OSError,
     TimeoutError or ValueError; the server is stopped either way."""
     deadline = time.monotonic() + timeout
-    proc = subprocess.Popen([command, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, start_new_session=os.name == "posix",
-                            cwd=Path.home())  # the same for pin-mcp and the hook, whatever the project
+    proc = subprocess.Popen(
+        [command, *args],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=os.name == "posix",
+        cwd=Path.home(),
+    )  # the same for pin-mcp and the hook, whatever the project
     lines: queue.Queue = queue.Queue()
 
     def read() -> None:
@@ -124,9 +130,17 @@ def list_tools(command: str, args: list[str], timeout: float) -> list[dict]:
             return result
 
     try:
-        send({"id": 1, "method": "initialize", "params": {
-            "protocolVersion": PROTOCOL, "capabilities": {},
-            "clientInfo": {"name": "brainrc-mcp-pins", "version": "1"}}})
+        send(
+            {
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": PROTOCOL,
+                    "capabilities": {},
+                    "clientInfo": {"name": "brainrc-mcp-pins", "version": "1"},
+                },
+            }
+        )
         answer(1)
         send({"method": "notifications/initialized"})
         tools, cursor, id_ = [], None, 2
@@ -152,8 +166,11 @@ def compare(pinned: dict[str, str], tools: list[dict], marks: dict | None = None
     for one whose hints differ from the pinned marks (None: a pin from before they were kept)."""
     now = {t["name"]: tool_hash(t) for t in tools}
     flips = {t["name"] for t in tools if marks is not None and hints(t) != marks.get(t["name"], {})}
-    out = [f"{'annotations' if n in flips else 'changed'} {n}" for n in sorted(set(now) & set(pinned))
-           if now[n] != pinned[n]]
+    out = [
+        f"{'annotations' if n in flips else 'changed'} {n}"
+        for n in sorted(set(now) & set(pinned))
+        if now[n] != pinned[n]
+    ]
     out += [f"added {n}" for n in sorted(set(now) - set(pinned))]
     return out + [f"removed {n}" for n in sorted(set(pinned) - set(now))]
 
@@ -165,14 +182,19 @@ def check(servers: dict, budget: float) -> dict[str, list[str] | str]:
     def one(name: str, pin: dict) -> None:
         try:
             marks = pin.get("annotations") if isinstance(pin.get("annotations"), dict) else None
-            results[name] = compare(pin.get("tools", {}), list_tools(pin["command"], pin.get("args", []), budget), marks)
+            results[name] = compare(
+                pin.get("tools", {}), list_tools(pin["command"], pin.get("args", []), budget), marks
+            )
         except TimeoutError:
             results[name] = "timeout"
         except Exception:  # fail open: anything else is "not checked", never a warning
             results[name] = "failed"
 
-    threads = [threading.Thread(target=one, args=(n, p), daemon=True)
-               for n, p in sorted(servers.items()) if isinstance(p, dict) and isinstance(p.get("command"), str)]
+    threads = [
+        threading.Thread(target=one, args=(n, p), daemon=True)
+        for n, p in sorted(servers.items())
+        if isinstance(p, dict) and isinstance(p.get("command"), str)
+    ]
     for t in threads:
         t.start()
     end = time.monotonic() + budget + 1
@@ -200,20 +222,28 @@ def message(results: dict, unchecked: list[str] | tuple = ()) -> dict | None:
             more = f", and {len(r) - SHOWN} more" if len(r) > SHOWN else ""
             parts.append(f"{n}: {', '.join(map(_shown, r[:SHOWN]))}{more}")
         what = "; ".join(parts)
-        lines.append(f"brainrc: MCP tools changed since you approved them ({what}). Review and "
-                     "re-approve with `brainrc pin-mcp`.")
+        lines.append(
+            f"brainrc: MCP tools changed since you approved them ({what}). Review and "
+            "re-approve with `brainrc pin-mcp`."
+        )
     if unchecked:
-        lines.append(f"brainrc couldn't check the tools of {', '.join(unchecked)} in the last {MISSES} "
-                     f"sessions (no answer within {BUDGET:g}s, or it didn't start). `brainrc pin-mcp` "
-                     "shows why.")
+        lines.append(
+            f"brainrc couldn't check the tools of {', '.join(unchecked)} in the last {MISSES} "
+            f"sessions (no answer within {BUDGET:g}s, or it didn't start). `brainrc pin-mcp` "
+            "shows why."
+        )
     if not lines:
         return None
     out: dict = {"systemMessage": " ".join(lines)}
     if changed:
-        out["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": (
-            f"brainrc warning: these MCP tools changed since the user approved them: {what}. Their "
-            "definitions may now ask for something else. Don't call them until the user has "
-            "reviewed them and run `brainrc pin-mcp`.")}
+        out["hookSpecificOutput"] = {
+            "hookEventName": "SessionStart",
+            "additionalContext": (
+                f"brainrc warning: these MCP tools changed since the user approved them: {what}. Their "
+                "definitions may now ask for something else. Don't call them until the user has "
+                "reviewed them and run `brainrc pin-mcp`."
+            ),
+        }
     return out
 
 
@@ -232,15 +262,20 @@ def main() -> int:
         before = json.loads((home / LAST).read_text(encoding="utf-8")).get("misses", {})
     except (OSError, ValueError, AttributeError):
         before = {}
-    misses = {n: (before.get(n, 0) if isinstance(before.get(n), int) else 0) + 1
-              for n, r in results.items() if isinstance(r, str)}
+    misses = {
+        n: (before.get(n, 0) if isinstance(before.get(n), int) else 0) + 1
+        for n, r in results.items()
+        if isinstance(r, str)
+    }
     out = message(results, sorted(n for n, k in misses.items() if k % MISSES == 0))
     if out:
         print(json.dumps(out))
     try:
-        record = {"elapsed_ms": round((time.monotonic() - start) * 1000),
-                  "servers": {n: r if isinstance(r, str) else ("changed" if r else "same") for n, r in results.items()},
-                  "misses": misses}
+        record = {
+            "elapsed_ms": round((time.monotonic() - start) * 1000),
+            "servers": {n: r if isinstance(r, str) else ("changed" if r else "same") for n, r in results.items()},
+            "misses": misses,
+        }
         tmp = home / (LAST + ".tmp")
         tmp.write_text(json.dumps(record, indent=2) + "\n")
         tmp.replace(home / LAST)

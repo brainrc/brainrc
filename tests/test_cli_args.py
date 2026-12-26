@@ -1,9 +1,9 @@
 """The argparse CLI (#125): help and version exit 0, per-command help, hidden maintainer commands,
 and `status` / `apply` limited to some harnesses with `--only`."""
+
 import contextlib
 import io
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,8 +56,13 @@ class HelpTest(unittest.TestCase):
         self.assertEqual(run("release", "--help")[0], 0)
 
     def test_usage_errors_exit_two_on_stderr(self):
-        for args in (["bogus"], ["apply", "--bogus"], ["validate", "--pack"], ["--version", "status"],
-                     ["release", "--dry-run", "--notes", "1.0.0"]):
+        for args in (
+            ["bogus"],
+            ["apply", "--bogus"],
+            ["validate", "--pack"],
+            ["--version", "status"],
+            ["release", "--dry-run", "--notes", "1.0.0"],
+        ):
             code, out, err = run(*args)
             self.assertEqual(code, 2, args)
             self.assertEqual(out, "", args)
@@ -72,8 +77,9 @@ class HelpTest(unittest.TestCase):
         self.assertTrue(out.startswith("usage: python3 scripts/brainrc.py apply"), out)
 
     def test_checkout_script_help_exits_zero(self):
-        result = subprocess.run([sys.executable, str(REPO / "scripts/brainrc.py"), "--help"],
-                                capture_output=True, text=True)
+        result = subprocess.run(
+            [sys.executable, str(REPO / "scripts/brainrc.py"), "--help"], capture_output=True, text=True
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("doctor", result.stdout)
 
@@ -166,7 +172,7 @@ class OnlyInstalledTest(TempRepoCase):
         copy_repo(self.pkg / "_core")
         brainrc.config.REPO = self.pkg / "_core"
         pack = self.pkg / "_core/packs/gatework"  # a relative path is read beside packs.local.toml
-        (self.pkg / "_core/packs.toml").write_text(f'[gatework]\npath = \'{pack}\'\n')
+        (self.pkg / "_core/packs.toml").write_text(f"[gatework]\npath = '{pack}'\n")
         self.home = Path(tempfile.mkdtemp()).resolve()
         self.old_home = saved_home()
         os.environ.update(home_env(self.home))

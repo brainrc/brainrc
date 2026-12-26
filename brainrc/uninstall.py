@@ -8,6 +8,7 @@ checkout or a pack is moved or deleted. Manifest entries too broad to trust are 
 instructions file `init` moved aside is put back. `--purge` also deletes the settings home (local
 config, rendered files and fetched git packs), but only when it holds nothing brainrc didn't make.
 """
+
 from __future__ import annotations
 
 import json
@@ -58,7 +59,8 @@ class Step:
 SETTINGS_HOME_ENTRIES = re.compile(
     r".*\.local\.(toml|md)|rules|packs|instructions\.md|extensions\.md|harnesses\.json|"
     r"\.harnesses\.json\.tmp|mcp-owned\.json|guard-rules\.json|settings-owned\.json|copies\.json|\.copies\.json\.brainrc-tmp-\d+|apply\.lock|active-run|guard-log\.jsonl(\.1)?|gate\.key|gate-used\.json|opencode|hooks|"
-    r"\.?brainrc\.lock(\.tmp)?|project-packs|project-state")
+    r"\.?brainrc\.lock(\.tmp)?|project-packs|project-state"
+)
 
 
 def _harness_configs(manifest: dict, warnings: list[str]) -> list[tuple[str, dict]]:
@@ -101,8 +103,11 @@ def _link_candidates(h: dict) -> list[Path]:
 def _init_backup(path: Path) -> Path | None:
     """The newest copy of path that `brainrc init` moved aside."""
     pattern = re.compile(re.escape(path.name) + BACKUP)
-    backups = sorted(p for p in path.parent.glob(f"{path.name}.bak-brainrc-*") if pattern.fullmatch(p.name)) \
-        if path.parent.is_dir() else []
+    backups = (
+        sorted(p for p in path.parent.glob(f"{path.name}.bak-brainrc-*") if pattern.fullmatch(p.name))
+        if path.parent.is_dir()
+        else []
+    )
     return backups[-1] if backups else None
 
 
@@ -123,6 +128,7 @@ def _delete_step(name: str, dest: Path, note: str, forget: Callable[[], None]) -
     def run() -> None:
         _set_aside(dest) if step.backup else dest.unlink()
         forget()
+
     step.run = run
     return step
 
@@ -166,8 +172,9 @@ def _settings_steps(name: str, h: dict, problems: list[str], lenient: bool = Fal
     m = SettingsMerge(name, dest, [], markers, fmt, lenient=lenient)
     state, merged = settings_change(m)
     if state == "conflict":
-        problems.append(f"{tilde(dest)}: {conflict_reason(m)}, so brainrc's hooks are still in it; "
-                        "fix it by hand, then re-run")
+        problems.append(
+            f"{tilde(dest)}: {conflict_reason(m)}, so brainrc's hooks are still in it; fix it by hand, then re-run"
+        )
         return []
     if state == "ok":
         return []
@@ -186,6 +193,7 @@ def _settings_steps(name: str, h: dict, problems: list[str], lenient: bool = Fal
         write_settings(dest, new, base)
         record_settings_owned(dest, {})
         _wrote[dest.resolve()] = read_current(dest)
+
     return [Step("UNMERGE", name, dest, unmerge, "hooks")]
 
 
@@ -199,13 +207,16 @@ def _mcp_file_steps(name: str, dest: Path, problems: list[str]) -> list[Step]:
     m = McpSync(name, dest, {})
     state, text, _, _ = mcp_change(m)
     if state == "invalid":
-        problems.append(f"{tilde(dest)}: can't parse it, so brainrc's MCP servers are still in it; fix it by hand, then re-run")
+        problems.append(
+            f"{tilde(dest)}: can't parse it, so brainrc's MCP servers are still in it; fix it by hand, then re-run"
+        )
         return []
     if state == "ok":
         return []
     before = read_current(dest)
     if text.strip() in ("", "{}"):  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
         return [_delete_step(name, dest, "only brainrc's MCP servers were in it", lambda: record_owned(m, []))]
+
     def unmerge() -> None:
         base, new = _rebased(dest, before), text
         if base != before:  # this run took brainrc's hooks out of it first (one file, Gemini CLI's)
@@ -216,13 +227,17 @@ def _mcp_file_steps(name: str, dest: Path, problems: list[str]) -> list[Step]:
                 return
         write_mcp(m, new, [], base)  # pyright: ignore[reportArgumentType] - typed in #486
         _wrote[dest.resolve()] = read_current(dest)
+
     return [Step("UNMERGE", name, dest, unmerge, "mcp")]
 
 
 def _generated() -> list[Path]:
     """What apply generates in the settings home; local config and fetched packs stay."""
-    return [p for p in (rendered_instructions(), home_extensions_file(), manifest_file(), settings_home() / "brainrc.lock")
-            if p.is_file()] + [d for d in (*rendered_dirs(), hooks_copy_root()) if d.is_dir()]
+    return [
+        p
+        for p in (rendered_instructions(), home_extensions_file(), manifest_file(), settings_home() / "brainrc.lock")
+        if p.is_file()
+    ] + [d for d in (*rendered_dirs(), hooks_copy_root()) if d.is_dir()]
 
 
 def _remove(path: Path) -> None:
@@ -257,9 +272,11 @@ def _purge_refusal(home: Path, configs: list[tuple[str, dict]]) -> str | None:
     if home == Path.home() or home in Path.home().parents or not home.is_absolute():
         return f"{tilde(home)} is your home directory or holds it"
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
-    for what, path in (("config directory", Path.home() / ".config"),
-                       ("config directory", Path(xdg) if os.path.isabs(xdg) else None),
-                       ("brainrc checkout", config.REPO)):
+    for what, path in (
+        ("config directory", Path.home() / ".config"),
+        ("config directory", Path(xdg) if os.path.isabs(xdg) else None),
+        ("brainrc checkout", config.REPO),
+    ):
         if path and (home == path or home in path.parents):
             return f"it is your {what} or holds it ({tilde(path)})"
     for name, h in configs:
@@ -267,8 +284,9 @@ def _purge_refusal(home: Path, configs: list[tuple[str, dict]]) -> str | None:
         if hh and (hh == home or home in hh.parents):
             return f"it holds {name}'s config ({tilde(hh)})"
     rendered = {d.parent.name for d in rendered_dirs()}  # a package adapter's agent format too
-    others = sorted(p.name for p in home.iterdir()
-                    if not SETTINGS_HOME_ENTRIES.fullmatch(p.name) and p.name not in rendered)
+    others = sorted(
+        p.name for p in home.iterdir() if not SETTINGS_HOME_ENTRIES.fullmatch(p.name) and p.name not in rendered
+    )
     if others:
         more = f" and {len(others) - 3} more" if len(others) > 3 else ""
         return f"it also holds files brainrc didn't make ({', '.join(others[:3])}{more})"
@@ -324,14 +342,28 @@ def plan_uninstall(purge: bool = False) -> tuple[list[Step], list[str], list[str
         removed.add(p)  # either way the path is free afterwards, for init's backup to go back
         name = entry.get("harness", "")
         if copies.edited(p, entry):  # it holds the user's change: renamed to a backup beside it, so its folder stays
-            steps.append(Step("SETASIDE", name, p, lambda p=p: (_set_aside(p), copies.forget(p)),  # pyright: ignore[reportArgumentType] - typed in #486
-                              "a copy edited since apply wrote it; kept as a backup beside it"))
+            steps.append(
+                Step(
+                    "SETASIDE",
+                    name,
+                    p,
+                    lambda p=p: (_set_aside(p), copies.forget(p)),  # pyright: ignore[reportArgumentType] - typed in #486
+                    "a copy edited since apply wrote it; kept as a backup beside it",
+                )
+            )
             continue
         steps.append(Step("REMOVE", name, p, lambda p=p: copies.remove(p), removes={p}))
         starts.append((name, p, harness_home(dict(configs).get(name, {})) or home))
     if copies.record_path().is_file():  # what's left of the record once each copy is gone
-        steps.append(Step("FORGET", "", copies.record_path(), lambda: copies.tidy(lambda _: True),
-                          "the record of the copies above"))
+        steps.append(
+            Step(
+                "FORGET",
+                "",
+                copies.record_path(),
+                lambda: copies.tidy(lambda _: True),
+                "the record of the copies above",
+            )
+        )
     for name, h in configs:
         stop = harness_home(h) or home
         for p in _link_candidates(h):
@@ -344,10 +376,20 @@ def plan_uninstall(purge: bool = False) -> tuple[list[Step], list[str], list[str
         if "instructions" in h:
             path = expand(h["instructions"])
             backup = _init_backup(path)
-            if backup and not any(s.action == "RESTORE" and s.path == path for s in steps) \
-                    and (path in removed or Path(copies.key(path)) in removed or not os.path.lexists(path)):
-                steps.append(Step("RESTORE", name, path, lambda b=backup, p=path: os.rename(b, p),
-                                  f"from {backup.name}, which init moved aside"))
+            if (
+                backup
+                and not any(s.action == "RESTORE" and s.path == path for s in steps)
+                and (path in removed or Path(copies.key(path)) in removed or not os.path.lexists(path))
+            ):
+                steps.append(
+                    Step(
+                        "RESTORE",
+                        name,
+                        path,
+                        lambda b=backup, p=path: os.rename(b, p),
+                        f"from {backup.name}, which init moved aside",
+                    )
+                )
     for name, h in configs:
         for key, make in (("settings", _settings_steps), ("mcp", _mcp_steps)):
             if key in h and (key, expand(h[key])) not in seen:
@@ -365,11 +407,19 @@ def plan_uninstall(purge: bool = False) -> tuple[list[Step], list[str], list[str
             step.backup = False
     refusal = _purge_refusal(settings_home(), configs) if purge and settings_home().is_dir() else None
     if refusal:
-        problems.append(f"--purge left {tilde(settings_home())} alone: {refusal}. "
-                        "Delete what you want gone from it yourself")
+        problems.append(
+            f"--purge left {tilde(settings_home())} alone: {refusal}. Delete what you want gone from it yourself"
+        )
     if purge and settings_home().is_dir() and not refusal:
-        steps.append(Step("PURGE", "", settings_home(), lambda: _purge(settings_home()),
-                          "local config, rendered files and fetched packs"))
+        steps.append(
+            Step(
+                "PURGE",
+                "",
+                settings_home(),
+                lambda: _purge(settings_home()),
+                "local config, rendered files and fetched packs",
+            )
+        )
     else:
         generated = _generated()
         steps += [Step("REMOVE", "", p, lambda p=p: _remove(p), removes={p}) for p in generated]
@@ -408,8 +458,10 @@ def cmd_uninstall(dry_run: bool = False, purge: bool = False) -> int:
         done = "Uninstalled, apart from the errors above." if problems or failed else "Uninstalled."
         print(f"\n{done} The backups brainrc made (*.bak-brainrc-*) are kept beside each file.")
         if not purge and any(p.name != "apply.lock" for p in settings_home().glob("*")):
-            print(f"Your local config and packs are still in {tilde(settings_home())}; "
-                  f"`{config.command('uninstall --purge')}` deletes them too.")
+            print(
+                f"Your local config and packs are still in {tilde(settings_home())}; "
+                f"`{config.command('uninstall --purge')}` deletes them too."
+            )
         if changed:
             print(f"Close Claude Code (it rewrites {tilde(config.claude_json())} while running), then re-run.")
     return 1 if problems or changed or failed else 0

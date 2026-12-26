@@ -1,4 +1,5 @@
 """`brainrc new skill|agent|rule|command` (E8, #159 to #162): an item that validates, inside a pack."""
+
 import contextlib
 import io
 import os
@@ -69,14 +70,25 @@ class NewSkillTest(NewItemCase):
     def test_the_domains_row_is_added_once(self):
         self.ok("skill", "protobuf", "--domain", "*.proto")
         self.ok("skill", "protobuf", "--domain", "*.proto", "--force")
-        self.assertEqual(len(tomllib.loads((self.pack / "pack.toml").read_text(encoding="utf-8"))["extensions"]["gatework"]["domains"]), 1)
+        self.assertEqual(
+            len(
+                tomllib.loads((self.pack / "pack.toml").read_text(encoding="utf-8"))["extensions"]["gatework"][
+                    "domains"
+                ]
+            ),
+            1,
+        )
 
     def test_a_pack_toml_that_cant_take_a_row_is_an_error_not_a_crash(self):
         path = self.pack / "pack.toml"
         good = path.read_text(encoding="utf-8")
-        for text, says in ((good + '\n[extensions.gatework]\ndomains = [{files = "`*.go`", skills = ["acme-go"]}]\n',
-                            "write them as [[extensions.gatework.domains]] tables"),
-                           (good + "\nbroken = \n", "pack.toml:")):
+        for text, says in (
+            (
+                good + '\n[extensions.gatework]\ndomains = [{files = "`*.go`", skills = ["acme-go"]}]\n',
+                "write them as [[extensions.gatework.domains]] tables",
+            ),
+            (good + "\nbroken = \n", "pack.toml:"),
+        ):
             with self.subTest(says):
                 path.write_text(text)
                 for extra in ([], ["--dry-run"]):
@@ -94,8 +106,10 @@ class NewSkillTest(NewItemCase):
         self.assertFalse((self.pack / "skills/acme-deploy").exists())
 
     def test_it_asks_in_a_terminal(self):
-        with mock.patch("sys.stdin.isatty", return_value=True), \
-                mock.patch("builtins.input", side_effect=["deploy", "Deploy acme services."]):
+        with (
+            mock.patch("sys.stdin.isatty", return_value=True),
+            mock.patch("builtins.input", side_effect=["deploy", "Deploy acme services."]),
+        ):
             code, out = self.item("skill")
         self.assertEqual(code, 0, out)
         self.assertEqual(frontmatter(self.pack / "skills/acme-deploy/SKILL.md")["description"], "Deploy acme services.")
@@ -111,8 +125,14 @@ class NewAgentTest(NewItemCase):
         self.assertEqual((meta["name"], meta["tools"], meta["model"]), ("acme-reviewer", "Read, Grep, Glob", "inherit"))
         text = agent.read_text(encoding="utf-8")
         self.assertIn("## Handoff", text)
-        for part in ("## acme-reviewer · <task> ·", "**Did:**", "**Evidence:**", "**Changed files:**",
-                     "**Open issues:**", "**Next:**"):
+        for part in (
+            "## acme-reviewer · <task> ·",
+            "**Did:**",
+            "**Evidence:**",
+            "**Changed files:**",
+            "**Open issues:**",
+            "**Next:**",
+        ):
             self.assertIn(part, text)
 
     def test_tools_and_model_are_checked_before_writing(self):
@@ -147,6 +167,7 @@ class NewRuleTest(NewItemCase):
             for name in names:
                 (rules / name).write_text("# x\n")
             return newitem.next_rule_number(load_pack(self.pack))
+
         self.assertEqual(nn(), "10")
         self.assertEqual(nn("10-a.md", "15-b.md"), "20")
         self.assertEqual(nn("01-a.md", "12-b.md"), "20")
@@ -185,19 +206,24 @@ class NewCommandTest(NewItemCase):
             self.assertIn("NOTE Codex skips commands", out)
             self.ok("command", "ship", "--description", "Ship it", "--as-skill", "--argument-hint", "<version>")
         meta = frontmatter(self.pack / "skills/acme-ship/SKILL.md")
-        self.assertEqual((meta["name"], meta["disable-model-invocation"], meta["argument-hint"]),
-                         ("acme-ship", "true", "<version>"))
+        self.assertEqual(
+            (meta["name"], meta["disable-model-invocation"], meta["argument-hint"]), ("acme-ship", "true", "<version>")
+        )
         self.assertIn("$ARGUMENTS", (self.pack / "skills/acme-ship/SKILL.md").read_text(encoding="utf-8"))
 
     def test_only_an_installed_codex_counts(self):
         def harnesses(include_missing=False, **_):
             return {"codex": {}} if include_missing else {"claude": {}}  # enabled, but not installed
+
         with mock.patch.object(newitem, "load_harnesses", side_effect=harnesses):
             self.assertFalse(newitem.codex_targeted())
 
     def test_in_a_terminal_codex_is_offered_the_skill_form(self):
-        with mock.patch.object(newitem, "codex_targeted", return_value=True), \
-                mock.patch("sys.stdin.isatty", return_value=True), mock.patch("builtins.input", return_value=""):
+        with (
+            mock.patch.object(newitem, "codex_targeted", return_value=True),
+            mock.patch("sys.stdin.isatty", return_value=True),
+            mock.patch("builtins.input", return_value=""),
+        ):
             code, out = self.item("command", "ship", "--description", "Ship it")
         self.assertEqual(code, 0, out)
         self.assertTrue((self.pack / "skills/acme-ship/SKILL.md").is_file())

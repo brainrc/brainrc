@@ -1,6 +1,7 @@
 """docs/enforcement.md lists every rule in rules/ and AGENTS.md with what enforces it (#429), and each
 row records the hash of the rule's text it was written for, so a reworded rule fails until its row is
 looked at again (#459). Run this file with --hashes to print each rule's hash."""
+
 import hashlib
 import re
 import sys
@@ -38,8 +39,11 @@ def rows(text: str) -> list[tuple[str, str]]:
     """(plain text, hash) of the first cell of every table row but the headers; the hash is the
     `<!-- 1a2b3c4d -->` comment that ends the cell, or ""."""
     cells = [re.split(r"(?<!\\)\|", line)[1] for line in text.splitlines() if line.startswith("| ")]
-    return [(plain(c), m[1] if (m := re.search(r"<!-- ([0-9a-f]{8}) -->", c)) else "")
-            for c in cells if plain(c) not in ("Rule", "---")]
+    return [
+        (plain(c), m[1] if (m := re.search(r"<!-- ([0-9a-f]{8}) -->", c)) else "")
+        for c in cells
+        if plain(c) not in ("Rule", "---")
+    ]
 
 
 def problems(repo: Path = REPO) -> list[str]:
@@ -50,11 +54,15 @@ def problems(repo: Path = REPO) -> list[str]:
         if not matches:
             out.append(f"{rel}: no row in docs/enforcement.md starts with `{key}`")
         elif not any(matches):
-            out.append(f"{rel}: the row for `{key}` has no rule hash yet; check the row fits the rule, then "
-                       f"end its first cell with `<!-- {h} -->`")
+            out.append(
+                f"{rel}: the row for `{key}` has no rule hash yet; check the row fits the rule, then "
+                f"end its first cell with `<!-- {h} -->`"
+            )
         elif h not in matches:
-            out.append(f"{rel}: the rule `{key}` changed since its row was written; check the row still "
-                       f"fits, then end its first cell with `<!-- {h} -->`")
+            out.append(
+                f"{rel}: the rule `{key}` changed since its row was written; check the row still "
+                f"fits, then end its first cell with `<!-- {h} -->`"
+            )
     for row, _ in table:
         if not any(row.startswith(key) for _, key, _ in found):
             out.append(f"docs/enforcement.md: the row `{row}` matches no rule")
@@ -68,6 +76,7 @@ class EnforcementTableTest(unittest.TestCase):
     def test_a_new_rule_without_a_row_fails(self):
         import shutil
         import tempfile
+
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         shutil.copytree(REPO / "rules", tmp / "rules")
@@ -76,13 +85,16 @@ class EnforcementTableTest(unittest.TestCase):
         shutil.copy(REPO / "AGENTS.md", tmp / "AGENTS.md")
         with (tmp / "rules" / "20-engineering.md").open("a") as f:
             f.write("- Name every magic number.\n")
-        self.assertEqual(problems(tmp), ["rules/20-engineering.md: no row in docs/enforcement.md starts with "
-                                         "`20: Name every magic number`"])
+        self.assertEqual(
+            problems(tmp),
+            ["rules/20-engineering.md: no row in docs/enforcement.md starts with `20: Name every magic number`"],
+        )
 
     def test_a_rule_reworded_after_its_first_words_fails(self):
         # #459: the first four words still match, but the rule's meaning moved
         import shutil
         import tempfile
+
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         shutil.copytree(REPO / "rules", tmp / "rules")
@@ -99,6 +111,7 @@ class EnforcementTableTest(unittest.TestCase):
     def test_a_row_without_a_hash_says_so(self):
         import shutil
         import tempfile
+
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         shutil.copytree(REPO / "rules", tmp / "rules")
@@ -107,10 +120,13 @@ class EnforcementTableTest(unittest.TestCase):
         table = TABLE.read_text(encoding="utf-8")
         row = next(line for line in table.splitlines() if line.startswith("| 00: Read the relevant code"))
         (tmp / "docs" / "enforcement.md").write_text(
-            table.replace(row, re.sub(r" <!-- [0-9a-f]{8} -->", "", row)), encoding="utf-8")
+            table.replace(row, re.sub(r" <!-- [0-9a-f]{8} -->", "", row)), encoding="utf-8"
+        )
         [problem] = problems(tmp)
-        self.assertTrue(problem.startswith("rules/00-core.md: the row for `00: Read the relevant code` has no rule "
-                                           "hash yet"), problem)
+        self.assertTrue(
+            problem.startswith("rules/00-core.md: the row for `00: Read the relevant code` has no rule hash yet"),
+            problem,
+        )
 
 
 if __name__ == "__main__":

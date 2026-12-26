@@ -1,4 +1,5 @@
 """Planning: the links apply makes, stale links, and settings merges to do."""
+
 from __future__ import annotations
 
 import json
@@ -26,8 +27,9 @@ from . import adapters
 from .guard import rules_file as guard_rules_file, sandbox as guard_sandbox
 
 
-def stale_renders(srcs: list[Source], extensions: str | None, agents: dict[Path, str],
-                  guard_rules: str | None = None) -> list[tuple[Path, bool]]:
+def stale_renders(
+    srcs: list[Source], extensions: str | None, agents: dict[Path, str], guard_rules: str | None = None
+) -> list[tuple[Path, bool]]:
     """The files apply renders (the instructions file the rules go into, extensions.md, the packs'
     guard-rules.json, OpenCode's agent copies) that are missing or differ from what apply would write
     now, as (path, exists). A rule edited since the last apply shows up here, since its link never
@@ -39,8 +41,9 @@ def stale_renders(srcs: list[Source], extensions: str | None, agents: dict[Path,
     if guard_rules is not None:
         targets.append((guard_rules_file(), lambda: guard_rules))
     targets += [(path, lambda text=text: text) for path, text in agents.items()]
-    return [(path, exists) for path, render in targets
-            if not (exists := path.is_file()) or path.read_text() != render()]
+    return [
+        (path, exists) for path, render in targets if not (exists := path.is_file()) or path.read_text() != render()
+    ]
 
 
 def obsolete_renders(extensions: str | None, agents: dict[Path, str], guard_rules: str | None = None) -> list[Path]:
@@ -71,8 +74,13 @@ def rendered_agents(srcs: list[Source]) -> dict[Path, str]:
     for name, h in load_harnesses().items():
         if (adapter := adapters.agent_renderer(name, h)) is not None:
             renderers.setdefault(adapters.agents_format(name, h), adapter)
-    return {rendered_agents_dir(fmt) / f.name: adapter.render_agent(f)
-            for fmt, adapter in renderers.items() for src in srcs for f in installed_items(src, "agents")}
+    return {
+        rendered_agents_dir(fmt) / f.name: adapter.render_agent(f)
+        for fmt, adapter in renderers.items()
+        for src in srcs
+        for f in installed_items(src, "agents")
+    }
+
 
 @dataclass
 class Link:
@@ -151,7 +159,9 @@ def render_fragment(fragment: Path, hooks_dir: str | None) -> dict:
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
-        shown = fragment.relative_to(config.REPO).as_posix() if fragment.is_relative_to(config.REPO) else tilde(fragment)
+        shown = (
+            fragment.relative_to(config.REPO).as_posix() if fragment.is_relative_to(config.REPO) else tilde(fragment)
+        )
         raise FragmentError(f"{shown}: invalid JSON ({e})") from None
 
 
@@ -188,8 +198,9 @@ class SettingsMerge:
             rendered = render_fragment(fragment, hooks_dir)
             for event, groups in rendered.get("hooks", {}).items():
                 hooks.setdefault(event, []).extend(groups)
-            for key, value in (rendered.get("permissions") or {}).items() \
-                    if isinstance(rendered.get("permissions"), dict) else ():
+            for key, value in (
+                (rendered.get("permissions") or {}).items() if isinstance(rendered.get("permissions"), dict) else ()
+            ):
                 if key in ("allow", "deny", "ask"):  # every source's entries, in order; only a list counts
                     entries = [e for e in value if isinstance(e, str)] if isinstance(value, list) else []
                     perms[key] = list(dict.fromkeys([*perms.get(key, []), *entries]))
@@ -257,8 +268,11 @@ def _inside_repo(path: Path) -> bool:
 
 def _hook_files(root: Path) -> dict[Path, bytes]:
     """Every file under root/<harness>/hooks/, keyed by its path relative to root."""
-    return {p.relative_to(root): p.read_bytes() for p in sorted(root.glob("*/hooks/**/*"))
-            if p.is_file() and "__pycache__" not in p.parts}
+    return {
+        p.relative_to(root): p.read_bytes()
+        for p in sorted(root.glob("*/hooks/**/*"))
+        if p.is_file() and "__pycache__" not in p.parts
+    }
 
 
 def hooks_copy_current(overrides: Path, copy_root: Path) -> bool:
@@ -300,8 +314,9 @@ def _scoped(harnesses: dict[str, dict]) -> dict[str, dict]:
     return {n: h for n, h in harnesses.items() if config.in_scope(n)}
 
 
-def plan(srcs: list[Source] | None = None, every_src: list[Source] | None = None,
-         old_roots: list[Path] | None = None) -> tuple[list[Link], list[Path], list[SettingsMerge]]:
+def plan(
+    srcs: list[Source] | None = None, every_src: list[Source] | None = None, old_roots: list[Path] | None = None
+) -> tuple[list[Link], list[Path], list[SettingsMerge]]:
     """old_roots (apply --repair): where sources used to be, so links into them count as stale."""
     srcs = srcs if srcs is not None else sources()
     every_src = every_src if every_src is not None else sources(include_disabled=True)
@@ -314,15 +329,21 @@ def plan(srcs: list[Source] | None = None, every_src: list[Source] | None = None
             if kind in h:
                 d = expand(h[kind])
                 fmt = adapters.agents_format(name, h) if kind == "agents" else "claude"
-                links += [Link(name, d / p.name, rendered_agents_dir(fmt) / p.name if fmt != "claude" else p)
-                          for src in srcs for p in installed_items(src, kind)]
+                links += [
+                    Link(name, d / p.name, rendered_agents_dir(fmt) / p.name if fmt != "claude" else p)
+                    for src in srcs
+                    for p in installed_items(src, kind)
+                ]
         if "instructions" in h:
             links.append(Link(name, expand(h["instructions"]), rendered_instructions()))
         if "plugin" in h and hooks_on:  # one file the harness loads as a plugin (OpenCode's guards)
             links.append(Link(name, expand(h["plugin"]), config.REPO / "overrides" / name / "plugin.js"))
-            links += [Link(name, expand(config.pack_plugin_path(h["plugin"], src.name)), own)  # a pack's own (#137)
-                      for src in srcs if not src.is_core
-                      if (own := src.root / "overrides" / name / "plugin.js").is_file()]
+            links += [
+                Link(name, expand(config.pack_plugin_path(h["plugin"], src.name)), own)  # a pack's own (#137)
+                for src in srcs
+                if not src.is_core
+                if (own := src.root / "overrides" / name / "plugin.js").is_file()
+            ]
         fragments: list[tuple[Path, str | None]] = []
         for src in srcs if hooks_on else []:
             hooks = src.root / "overrides" / name / "hooks"
@@ -330,8 +351,14 @@ def plan(srcs: list[Source] | None = None, every_src: list[Source] | None = None
             if "hooks_dir" in h:
                 hooks_dir = h["hooks_dir"] if src.is_core else pack_hooks_dir(h["hooks_dir"], src.name)
                 if src.is_core and config.installed():  # a package path changes with Python
-                    links.append(Link(name, expand(hooks_dir), hooks_copy_root() / name / "hooks",
-                                      (src.root / "overrides", hooks_copy_root())))
+                    links.append(
+                        Link(
+                            name,
+                            expand(hooks_dir),
+                            hooks_copy_root() / name / "hooks",
+                            (src.root / "overrides", hooks_copy_root()),
+                        )
+                    )
                 elif src.is_core or hooks.is_dir():
                     links.append(Link(name, expand(hooks_dir), hooks))
             fragment = src.root / "overrides" / name / "settings.fragment.json"
@@ -340,8 +367,9 @@ def plan(srcs: list[Source] | None = None, every_src: list[Source] | None = None
         box = guard_sandbox(srcs, name) if "settings" in h and hooks_on else {}  # minimal: rules only
         if "settings" in h and (fragments or box):
             known = {pack_hooks_dir(h["hooks_dir"], s.name) for s in every_src if "hooks_dir" in h}
-            merges.append(SettingsMerge(name, expand(h["settings"]), fragments, known,
-                                        adapters.settings_format(name, h), box))
+            merges.append(
+                SettingsMerge(name, expand(h["settings"]), fragments, known, adapters.settings_format(name, h), box)
+            )
         elif "settings" in h and "hooks_dir" in h and not hooks_on:  # take brainrc's hooks back out
             known = {h["hooks_dir"]} | {pack_hooks_dir(h["hooks_dir"], s.name) for s in every_src}
             merges.append(SettingsMerge(name, expand(h["settings"]), [], known, adapters.settings_format(name, h)))
@@ -353,8 +381,9 @@ def plan(srcs: list[Source] | None = None, every_src: list[Source] | None = None
             known = set()
             if "hooks_dir" in h:
                 known = {h["hooks_dir"]} | {pack_hooks_dir(h["hooks_dir"], s.name) for s in every_src}
-            merges.append(SettingsMerge(name, expand(h["settings"]), [], known, adapters.settings_format(name, h),
-                                        lenient=True))
+            merges.append(
+                SettingsMerge(name, expand(h["settings"]), [], known, adapters.settings_format(name, h), lenient=True)
+            )
 
     # Stale: links brainrc made earlier that it wouldn't make now (removed items, disabled packs,
     # disabled harnesses). Only symlinks pointing at a path brainrc links to are touched.
@@ -375,16 +404,22 @@ def plan(srcs: list[Source] | None = None, every_src: list[Source] | None = None
             # A pack's plugin runs on every tool call, so its link goes with the pack even when the
             # pack's entry was deleted from packs.toml (every_src no longer names it).
             mine = expand(config.pack_plugin_path(h["plugin"], "*"))
-            orphans.update(q for q in (mine.parent.glob(mine.name) if mine.parent.is_dir() else [])
-                           if q.is_symlink() and _pack_plugin(link_target(q)))
+            orphans.update(
+                q
+                for q in (mine.parent.glob(mine.name) if mine.parent.is_dir() else [])
+                if q.is_symlink() and _pack_plugin(link_target(q))
+            )
         if "hooks_dir" in h:
             candidates.add(expand(h["hooks_dir"]))
             candidates.update(expand(pack_hooks_dir(h["hooks_dir"], s.name)) for s in every_src)
             for old in config.former_hooks_dirs(h["hooks_dir"]):  # the pre-rename names
                 candidates.add(expand(old))
                 candidates.update(expand(pack_hooks_dir(old, s.name)) for s in every_src)
-    stale = sorted(p for p in candidates | orphans
-                   if p.is_symlink() and p not in wanted and (p in orphans or _managed_target(link_target(p), roots)))
+    stale = sorted(
+        p
+        for p in candidates | orphans
+        if p.is_symlink() and p not in wanted and (p in orphans or _managed_target(link_target(p), roots))
+    )
     stale += copies.stale(wanted, config.in_scope)[0]  # copies apply made and no longer makes (#177)
     return links, stale, merges
 

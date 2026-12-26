@@ -1,5 +1,6 @@
 """Review fixes for #110: a harness whose env var changed between applies, the manifest trust
 check per harness, OpenCode's two MCP files, and comments kept by the JSONC edit."""
+
 import json
 import os
 import sys
@@ -114,8 +115,10 @@ class OpencodeTwoFilesTest(HarnessEnvCase):
         self.assertEqual(json.loads(js.read_text()), {"theme": "dark"})
 
 
-DB = ('{\n  "mcp": {\n    // my local db: keep disabled until the VPN is up\n'
-      '    "db": {"type": "local", "command": ["db-mcp"], "enabled": false}\n  }\n}\n')
+DB = (
+    '{\n  "mcp": {\n    // my local db: keep disabled until the VPN is up\n'
+    '    "db": {"type": "local", "command": ["db-mcp"], "enabled": false}\n  }\n}\n'
+)
 
 
 class ServerCommentsTest(HarnessEnvCase):

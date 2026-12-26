@@ -10,6 +10,7 @@ themselves. A guard's allow (a tier 1 step, or an allow rule) replies allow; no 
 nothing, which leaves Gemini CLI's own confirmation in charge.
 Anything this hook can't handle is allowed, as a failing hook is.
 """
+
 from __future__ import annotations
 
 import json
@@ -43,8 +44,10 @@ def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
         return guard_bridge.write_call(path, text(args.get("new_string")))
     if tool.startswith("mcp_"):  # mcp_<server>_<tool>, split by the servers it has configured
         base = Path(text(payload.get("cwd")) or ".")
-        servers = guard_bridge.config_servers([Path.home() / ".gemini" / "settings.json", base / ".gemini" / "settings.json"])
-        return guard_bridge.mcp_call(*guard_bridge.split_mcp(tool[len("mcp_"):], servers), args)
+        servers = guard_bridge.config_servers(
+            [Path.home() / ".gemini" / "settings.json", base / ".gemini" / "settings.json"]
+        )
+        return guard_bridge.mcp_call(*guard_bridge.split_mcp(tool[len("mcp_") :], servers), args)
     return []
 
 

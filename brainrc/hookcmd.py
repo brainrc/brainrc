@@ -13,6 +13,7 @@ so it means the same in each. Each adapter says where the line goes (adapters/ba
 `windows_hook`): Claude Code takes it as an exec-form hook with no shell at all, Codex as its
 `commandWindows`, Copilot as its `powershell`, and the rest in place of `command`.
 """
+
 from __future__ import annotations
 
 import functools
@@ -53,8 +54,12 @@ def _usable(exe: str, args: list[str]) -> bool:
     if "\\windowsapps\\" in os.path.normcase(exe).replace("/", "\\"):
         return False
     try:
-        return subprocess.run([exe, *args, "-c", "import sys;sys.exit(sys.version_info<(3,11))"],
-                              capture_output=True, timeout=15).returncode == 0
+        return (
+            subprocess.run(
+                [exe, *args, "-c", "import sys;sys.exit(sys.version_info<(3,11))"], capture_output=True, timeout=15
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -110,7 +115,7 @@ def expand(path: str) -> str:
     """path with `$HOME` and `~` expanded (cmd and PowerShell don't set HOME) and `/` separators."""
     home = os.path.expanduser("~")
     if path.startswith("$HOME"):
-        path = home + path[len("$HOME"):]
+        path = home + path[len("$HOME") :]
     return os.path.expanduser(path).replace("\\", "/")
 
 
@@ -133,11 +138,13 @@ def native_path(path: str) -> str:
     path = expand(path)
     home = os.path.expanduser("~").replace("\\", "/").rstrip("/")
     if os.path.normcase(path).startswith(os.path.normcase(home + "/")):
-        path = "~" + path[len(home):]
+        path = "~" + path[len(home) :]
     bad = sorted(UNSAFE & set(path))
     if bad:
-        raise ConfigError(f"hook path {path!r} holds {' '.join(bad)}, which a Windows hook command can't "
-                          "carry; set the tool's hooks_dir in harnesses.local.toml to a path without them")
+        raise ConfigError(
+            f"hook path {path!r} holds {' '.join(bad)}, which a Windows hook command can't "
+            "carry; set the tool's hooks_dir in harnesses.local.toml to a path without them"
+        )
     return path
 
 
@@ -152,8 +159,10 @@ def code(path: str, fallback: dict | None, only_if_present: bool) -> str:
         return f"import os,runpy,sys;f={path};({run})"
     if fallback is None:
         return f"import os,runpy,sys;f={path};os.path.isfile(f) and ({run})"
-    if not all(isinstance(k, str) and k.isidentifier() and isinstance(v, str) and not UNSAFE & set(v)
-               for k, v in fallback.items()):
+    if not all(
+        isinstance(k, str) and k.isidentifier() and isinstance(v, str) and not UNSAFE & set(v)
+        for k, v in fallback.items()
+    ):
         raise ConfigError(f"a hook's fallback output {fallback!r} can't be written as a Windows hook command")
     out = ",".join(f"{k}={v!r}" for k, v in fallback.items())
     return f"import json,os,runpy,sys;f={path};({run}) if os.path.isfile(f) else print(json.dumps(dict({out})))"
@@ -162,19 +171,26 @@ def code(path: str, fallback: dict | None, only_if_present: bool) -> str:
 def line(exe: str, args: list[str], source: str, shell: str | None) -> str:
     """One command line for shell ("powershell", "cmd", or None when the tool doesn't say)."""
     found = shutil.which("py")
-    if os.path.splitext(os.path.basename(exe))[0].lower() == "py" and found and \
-            os.path.normcase(found) == os.path.normcase(exe):
+    if (
+        os.path.splitext(os.path.basename(exe))[0].lower() == "py"
+        and found
+        and os.path.normcase(found) == os.path.normcase(exe)
+    ):
         program = "py"  # the launcher: on PATH wherever Windows has it, and the same in every shell
     else:
         program = exe.replace("\\", "/")
         bad = sorted((UNSAFE - {'"'}) & set(program))
         if bad:
-            raise ConfigError(f"the Python hooks would run, {program!r}, holds {' '.join(bad)}, which a "
-                              "Windows hook command can't carry; install the py launcher")
+            raise ConfigError(
+                f"the Python hooks would run, {program!r}, holds {' '.join(bad)}, which a "
+                "Windows hook command can't carry; install the py launcher"
+            )
         if " " in program:
             if shell is None:  # no one quoting reads the same in cmd, PowerShell and Git Bash
-                raise ConfigError(f"the Python hooks would run, {program!r}, has a space in its path and "
-                                  "this tool doesn't say which shell runs its hooks; install the py launcher "
-                                  "or a Python whose path has no spaces")
+                raise ConfigError(
+                    f"the Python hooks would run, {program!r}, has a space in its path and "
+                    "this tool doesn't say which shell runs its hooks; install the py launcher "
+                    "or a Python whose path has no spaces"
+                )
             program = f'& "{program}"' if shell == "powershell" else f'call "{program}"'
     return " ".join([program, *args, "-c", f'"{source}"'])

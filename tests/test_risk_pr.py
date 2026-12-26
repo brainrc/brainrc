@@ -1,6 +1,7 @@
 """The risk workflow (E35, #419): scripts/risk_pr.py's auto-merge decision, and risk.yml's shape.
 A low-risk PR from an owner with the validate check required auto-merges; a high-risk, needs-human,
 fork, non-owner or draft PR doesn't."""
+
 import contextlib
 import copy
 import importlib.util
@@ -18,16 +19,26 @@ from test_risk import BASE, Repo
 
 REPO = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("risk_pr", REPO / "scripts" / "risk_pr.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 risk_pr = importlib.util.module_from_spec(spec)
 sys.modules["risk_pr"] = risk_pr
 spec.loader.exec_module(risk_pr)
 
 NAME = "acme/app"
 SHA = "a" * 40
-PR = {"state": "open", "draft": False, "labels": [{"name": "risk:low"}],
-      "head": {"sha": SHA, "repo": {"full_name": NAME}}, "base": {"ref": "main"}}
-RULES = [{"type": "required_status_checks",
-          "parameters": {"required_status_checks": [{"context": "validate", "integration_id": 15368}]}}]
+PR = {
+    "state": "open",
+    "draft": False,
+    "labels": [{"name": "risk:low"}],
+    "head": {"sha": SHA, "repo": {"full_name": NAME}},
+    "base": {"ref": "main"},
+}
+RULES = [
+    {
+        "type": "required_status_checks",
+        "parameters": {"required_status_checks": [{"context": "validate", "integration_id": 15368}]},
+    }
+]
 LOW = {"level": "low", "head": SHA}
 
 
@@ -58,12 +69,25 @@ class DecideTest(unittest.TestCase):
         }
         for permission in ("write", "maintain", "read", "none", ""):
             cases[f"permission {permission!r}"] = decide(permission=permission)
-        for name, rules in {"no rules": [], "other check": [{"type": "required_status_checks", "parameters": {
-                "required_status_checks": [{"context": "lint", "integration_id": 15368}]}}], "not a list": {},
-                "any app": [{"type": "required_status_checks", "parameters": {
-                    "required_status_checks": [{"context": "validate"}]}}],
-                "another app": [{"type": "required_status_checks", "parameters": {
-                    "required_status_checks": [{"context": "validate", "integration_id": 1}]}}]}.items():
+        for name, rules in {
+            "no rules": [],
+            "other check": [
+                {
+                    "type": "required_status_checks",
+                    "parameters": {"required_status_checks": [{"context": "lint", "integration_id": 15368}]},
+                }
+            ],
+            "not a list": {},
+            "any app": [
+                {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "validate"}]}}
+            ],
+            "another app": [
+                {
+                    "type": "required_status_checks",
+                    "parameters": {"required_status_checks": [{"context": "validate", "integration_id": 1}]},
+                }
+            ],
+        }.items():
             cases[name] = decide(rules=rules)
         for name, result in cases.items():
             with self.subTest(case=name):
@@ -72,11 +96,13 @@ class DecideTest(unittest.TestCase):
     def test_fixture_prs_end_to_end(self):
         """The acceptance fixture: a docs PR would auto-merge on green; a one-line hook change needs
         the maintainer."""
-        for files, expected in (({"docs/a.md": "a\n"}, "enable"),
-                                ({"overrides/claude/hooks/guard.py": "a = 2\n"}, "skip: its risk is high")):
+        for files, expected in (
+            ({"docs/a.md": "a\n"}, "enable"),
+            ({"overrides/claude/hooks/guard.py": "a = 2\n"}, "skip: its risk is high"),
+        ):
             with self.subTest(files=list(files)):
                 repo = Repo(self, BASE)
-                verdict = repo.verdict(files)
+                verdict = repo.verdict(files)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
                 head = repo.git("rev-parse", "HEAD").strip()
                 pr = copy.deepcopy(PR)
                 pr["head"]["sha"] = head
@@ -99,10 +125,10 @@ class WorkflowTest(unittest.TestCase):
     flow = (REPO / ".github/workflows/risk.yml").read_text(encoding="utf-8")
 
     def job(self, name: str) -> str:
-        jobs = self.flow[self.flow.index("\njobs:"):]
+        jobs = self.flow[self.flow.index("\njobs:") :]
         start = jobs.index(f"\n  {name}:")
-        nxt = re.search(r"\n  [a-z-]+:\n", jobs[start + 1:])
-        return jobs[start:start + 1 + nxt.start()] if nxt else jobs[start:]
+        nxt = re.search(r"\n  [a-z-]+:\n", jobs[start + 1 :])
+        return jobs[start : start + 1 + nxt.start()] if nxt else jobs[start:]
 
     def test_only_mains_copy_runs_and_no_pr_code_runs(self):
         """pull_request_target runs this file as main has it; the job checks out main, never the
@@ -121,7 +147,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("permissions: {}", self.job("merge"))
 
     def test_grades_with_mains_code_and_defines_no_paths(self):
-        self.assertIn("risk --base \"$BASE_SHA\" --head \"$HEAD_SHA\" --json", self.flow)
+        self.assertIn('risk --base "$BASE_SHA" --head "$HEAD_SHA" --json', self.flow)
         self.assertIn("scripts/risk_pr.py", self.flow)
         self.assertNotRegex(self.flow, r"(?m)^\s+paths(-ignore)?:")
 

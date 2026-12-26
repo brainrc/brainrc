@@ -3,6 +3,7 @@
 Hooks run standalone from a harness's settings, often under a Python with nothing installed, and
 `pip install brainrc` must pull in nothing. Every `import` and `from` in those files, at any depth,
 names a stdlib module, the package itself (brainrc/ only) or another of brainrc's hooks (hooks only)."""
+
 import ast
 import sys
 import unittest
@@ -29,8 +30,11 @@ def package_problems(root: Path = ROOT) -> list[str]:
         rel = path.relative_to(root).as_posix()
         if "/_templates/" in f"/{rel}":  # files written into other repos, not run by brainrc
             continue
-        problems += [f"{rel}:{line}: imports `{mod}`, which isn't in the standard library"
-                     for line, mod in imports(path) if mod not in STDLIB and mod != "brainrc"]
+        problems += [
+            f"{rel}:{line}: imports `{mod}`, which isn't in the standard library"
+            for line, mod in imports(path)
+            if mod not in STDLIB and mod != "brainrc"
+        ]
     return problems
 
 
@@ -57,6 +61,7 @@ class ImportBoundaryTest(unittest.TestCase):
 
     def test_a_third_party_import_or_brainrc_in_a_hook_fails_with_file_and_line(self):
         import tempfile
+
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(__import__("shutil").rmtree, tmp)
         (tmp / "brainrc").mkdir()
@@ -65,11 +70,15 @@ class ImportBoundaryTest(unittest.TestCase):
         hooks = tmp / "overrides/acme/hooks"
         hooks.mkdir(parents=True)
         (hooks / "guard_common.py").write_text("import re\n")
-        (hooks / "guard.py").write_text("import guard_common\ntry:\n    from brainrc import risk\nexcept ImportError:\n    pass\n")
-        self.assertEqual(package_problems(tmp),
-                         ["brainrc/bad.py:4: imports `yaml`, which isn't in the standard library"])
-        self.assertEqual(hook_problems(tmp),
-                         ["overrides/acme/hooks/guard.py:3: imports `brainrc`; hooks run standalone, without it"])
+        (hooks / "guard.py").write_text(
+            "import guard_common\ntry:\n    from brainrc import risk\nexcept ImportError:\n    pass\n"
+        )
+        self.assertEqual(
+            package_problems(tmp), ["brainrc/bad.py:4: imports `yaml`, which isn't in the standard library"]
+        )
+        self.assertEqual(
+            hook_problems(tmp), ["overrides/acme/hooks/guard.py:3: imports `brainrc`; hooks run standalone, without it"]
+        )
 
 
 if __name__ == "__main__":

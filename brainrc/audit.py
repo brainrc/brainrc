@@ -5,6 +5,7 @@ commit and the item's hash, plus each pack's permissions from brainrc.lock and t
 It reads only: no network, nothing written. Paths under ~ are written with ~, a URL loses any user
 name or password, and an MCP server's environment is named, never read.
 """
+
 from __future__ import annotations
 
 import functools
@@ -18,7 +19,16 @@ from .mcp import _owned, _registry, check_servers, mcp_plan
 from .packs import head
 from .plan import Link, plan, render_fragment
 from .sources import (
-    Source, clone_root, core_version, item_name, local_rules, markdown_files, rule_text, sources, subdir, tree_files,
+    Source,
+    clone_root,
+    core_version,
+    item_name,
+    local_rules,
+    markdown_files,
+    rule_text,
+    sources,
+    subdir,
+    tree_files,
 )
 
 KIND = {"skills": "skill", "agents": "agent", "commands": "command"}
@@ -48,9 +58,16 @@ def _origins(srcs: list[Source], locked: dict) -> dict[str, dict]:
             out["core"] = {"version": ".".join(map(str, core_version())), **({"commit": commit} if commit else {})}
             continue
         cfg = layered.get(src.key, {})
-        entry = {"git": lock.clean_url(str(cfg["git"])), "ref": str(cfg.get("ref", "HEAD")),
-                 **({"subdir": subdir(cfg)} if subdir(cfg) else {}), "commit": head(clone_root(cfg, src.root))} \
-            if "git" in cfg else {"path": lock.shown_path(str(cfg.get("path", src.root)))}
+        entry = (
+            {
+                "git": lock.clean_url(str(cfg["git"])),
+                "ref": str(cfg.get("ref", "HEAD")),
+                **({"subdir": subdir(cfg)} if subdir(cfg) else {}),
+                "commit": head(clone_root(cfg, src.root)),
+            }
+            if "git" in cfg
+            else {"path": lock.shown_path(str(cfg.get("path", src.root)))}
+        )
         perms = (locked.get("packs", {}).get(src.key) or {}).get("permissions")
         out[src.key] = entry | ({"permissions": perms} if perms is not None else {})
     return out
@@ -83,9 +100,17 @@ def _items(harness: str, links: list[Link], srcs: list[Source], roots: list[Path
             kind = KIND.get(path.parent.name)
         if src is None or kind is None or not path.exists():
             continue
-        found.append({"kind": kind, "name": item_name(path) if kind != "hook" else path.name,
-                      "source": src.key or src.name, "file": src.rel(path), "hash": _hash(path),
-                      "path": tilde(link.dest), "installed": installed})
+        found.append(
+            {
+                "kind": kind,
+                "name": item_name(path) if kind != "hook" else path.name,
+                "source": src.key or src.name,
+                "file": src.rel(path),
+                "hash": _hash(path),
+                "path": tilde(link.dest),
+                "installed": installed,
+            }
+        )
     return found
 
 
@@ -98,8 +123,18 @@ def _rules(srcs: list[Source], linked: bool, dest: str) -> list[dict]:
         rendered = ""
     rules = [(src.key or src.name, src.rel(p), p) for src in srcs for p in markdown_files("rules", src)]
     rules += [("local", tilde(p), p) for p in local_rules(srcs)]
-    return [{"kind": "rule", "name": p.stem, "source": source, "file": file, "hash": _hash(p), "path": dest,
-             "installed": bool(rendered) and rule_text(p) in rendered} for source, file, p in rules]
+    return [
+        {
+            "kind": "rule",
+            "name": p.stem,
+            "source": source,
+            "file": file,
+            "hash": _hash(p),
+            "path": dest,
+            "installed": bool(rendered) and rule_text(p) in rendered,
+        }
+        for source, file, p in rules
+    ]
 
 
 def _hooks(harness: str, merges, srcs: list[Source]) -> list[dict]:
@@ -136,11 +171,18 @@ def _hooks(harness: str, merges, srcs: list[Source]) -> list[dict]:
                         path = fragment.parent / "hooks" / script[1] if script else None
                         done_group = rendered["hooks"][event][g]
                         done = hookcmd.runs(done_group["hooks"][h] if nested else done_group) or command
-                        found.append({"kind": "hook", "name": f"{event} [{group.get('matcher', '*')}] "
-                                      f"{script[1] if script else _redact_cmd(command)}",
-                                      "source": src.key or src.name, "file": src.rel(path if path and path.is_file() else fragment),
-                                      "hash": _hash(path) if path and path.is_file() else lock.digest(command.encode()),
-                                      "path": tilde(merge.dest), "installed": json.dumps(done)[1:-1] in current})
+                        found.append(
+                            {
+                                "kind": "hook",
+                                "name": f"{event} [{group.get('matcher', '*')}] "
+                                f"{script[1] if script else _redact_cmd(command)}",
+                                "source": src.key or src.name,
+                                "file": src.rel(path if path and path.is_file() else fragment),
+                                "hash": _hash(path) if path and path.is_file() else lock.digest(command.encode()),
+                                "path": tilde(merge.dest),
+                                "installed": json.dumps(done)[1:-1] in current,
+                            }
+                        )
     return found
 
 
@@ -157,12 +199,17 @@ def _servers(harness: str, srcs: list[Source]) -> list[dict]:
             shown = {**spec, "args": [*_redact(spec["args"])]} if spec.get("args") else dict(spec)
             if "url" in shown:
                 shown["url"] = _bare_url(shown["url"])
-            entry = {"kind": "mcp", "name": name, "source": (src.key or src.name) if src else "?",
-                     "file": src.rel(src.root / "mcp/servers.toml") if src else "",
-                     "hash": lock.digest(json.dumps(spec, sort_keys=True).encode()),
-                     # brainrc's record of the servers it wrote: a server of yours with the name doesn't count
-                     "path": tilde(sync.dest), "installed": name in owned.get(str(sync.dest), []),
-                     "server": shown}
+            entry = {
+                "kind": "mcp",
+                "name": name,
+                "source": (src.key or src.name) if src else "?",
+                "file": src.rel(src.root / "mcp/servers.toml") if src else "",
+                "hash": lock.digest(json.dumps(spec, sort_keys=True).encode()),
+                # brainrc's record of the servers it wrote: a server of yours with the name doesn't count
+                "path": tilde(sync.dest),
+                "installed": name in owned.get(str(sync.dest), []),
+                "server": shown,
+            }
             pin = pins.get(name)
             if "command" not in s:
                 entry["pin"] = "http: not pinned"
@@ -170,7 +217,9 @@ def _servers(harness: str, srcs: list[Source]) -> list[dict]:
                 entry["pin"] = "not pinned"
             else:
                 same = {k: pin[k] for k in mcp_pins.SPEC if k in pin} == mcp_pins.spec(s)
-                entry["pin"] = f"{len(pin.get('tools', {}))} tool(s) pinned" + ("" if same else ", command changed since")
+                entry["pin"] = f"{len(pin.get('tools', {}))} tool(s) pinned" + (
+                    "" if same else ", command changed since"
+                )
             found.append(entry)
     return found
 
@@ -233,17 +282,27 @@ def collect() -> dict:
         for e in entries:
             if e["source"] in origins and origins[e["source"]].get("commit"):
                 e["commit"] = origins[e["source"]]["commit"]
-    return _scrub({"version": 1, "brainrc": ".".join(map(str, core_version())), "scope": "user",  # pyright: ignore[reportReturnType] - typed in #486
-                   "lock": tilde(lock.user_lock_path()) if locked else None,
-                   "sources": origins, "tools": tools})
+    return _scrub(
+        {
+            "version": 1,
+            "brainrc": ".".join(map(str, core_version())),
+            "scope": "user",  # pyright: ignore[reportReturnType] - typed in #486
+            "lock": tilde(lock.user_lock_path()) if locked else None,
+            "sources": origins,
+            "tools": tools,
+        }
+    )
 
 
 def _text(data: dict) -> None:
     print("brainrc audit: what each tool loads (user scope; reads only, no network)")
     for key, o in data["sources"].items():
         where = o.get("git") or o.get("path") or f"brainrc {o.get('version')}"
-        at = f" {o['ref']} at {o['commit'][:12]}" if o.get("ref") and o.get("commit") else (
-            f" at {o['commit'][:12]}" if o.get("commit") else "")
+        at = (
+            f" {o['ref']} at {o['commit'][:12]}"
+            if o.get("ref") and o.get("commit")
+            else (f" at {o['commit'][:12]}" if o.get("commit") else "")
+        )
         print(f"{'SOURCE':9} {key:9} {where}{at}")
     for harness, entries in data["tools"].items():
         print(f"\n{harness}")

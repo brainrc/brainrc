@@ -1,5 +1,6 @@
 """OpenCode: agents rendered to its own format, MCP servers under "mcp", and opencode.jsonc read
 beside opencode.json. Its guards are a plugin (harnesses.toml `plugin`), not a settings file."""
+
 from __future__ import annotations
 
 import json
@@ -11,9 +12,17 @@ from .base import Adapter
 
 # OpenCode permission keys each Claude tool needs. An agent's missing tools become `deny`.
 PERMISSIONS = {
-    "Read": ("read", "list"), "Grep": ("grep",), "Glob": ("glob",), "Edit": ("edit",),
-    "Write": ("edit",), "MultiEdit": ("edit",), "NotebookEdit": ("edit",), "Bash": ("bash",),
-    "WebFetch": ("webfetch",), "WebSearch": ("websearch",), "Task": ("task",),
+    "Read": ("read", "list"),
+    "Grep": ("grep",),
+    "Glob": ("glob",),
+    "Edit": ("edit",),
+    "Write": ("edit",),
+    "MultiEdit": ("edit",),
+    "NotebookEdit": ("edit",),
+    "Bash": ("bash",),
+    "WebFetch": ("webfetch",),
+    "WebSearch": ("websearch",),
+    "Task": ("task",),
     "TodoWrite": ("todowrite",),
 }
 

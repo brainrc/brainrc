@@ -10,6 +10,7 @@ A tool brainrc doesn't ship can come from a Python package: one entry point in t
 `brainrc.adapters` group whose object is an Adapter subclass (or instance) that also sets `paths`,
 its harnesses.toml table (docs/adapters.md).
 """
+
 from __future__ import annotations
 
 import json
@@ -77,6 +78,7 @@ class Adapter:
         """One of brainrc's hooks on Windows: the Python call (brainrc/hookcmd.py) in place of the
         POSIX line. An adapter whose tool takes a Windows-only field writes it there instead."""
         from .. import hookcmd
+
         return hook | {"command": hookcmd.line(exe, args, source, self.windows_shell)}
 
     # --- copy mode (#177) ------------------------------------------------------------------------
@@ -106,8 +108,9 @@ class Adapter:
         return f"<adapter {self.name}>"
 
 
-def server_entry(server: dict, env_ref: str | None = "${{{}}}", url: dict | None = None,
-                 stdio: dict | None = None) -> dict:
+def server_entry(
+    server: dict, env_ref: str | None = "${{{}}}", url: dict | None = None, stdio: dict | None = None
+) -> dict:
     """The common MCP spelling: {"url"} for a remote server, {"command", "args", "env"} for a local
     one. env_ref spells a reference to the variable that `env_from` names ("${{{}}}" -> "${VAR}");
     None leaves `env` out, for a tool that passes its own environment on and reads no reference.

@@ -18,6 +18,7 @@ Homebrew runs with HOMEBREW_NO_AUTO_UPDATE and its own download cache, so `brew 
 API data aren't counted; brew skips when brainrc is already installed with Homebrew, and uninstalls
 what it installed afterwards.
 """
+
 import argparse
 import importlib.util
 import os
@@ -39,9 +40,23 @@ render, sha256_of, version_of = homebrew_formula.render, homebrew_formula.sha256
 
 PATHS = ("uvx", "pipx", "npx", "brew")
 VERSION = (REPO / "VERSION").read_text().strip()
-ENV_DROP = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_BIN_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
-            "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_CACHE_DIR", "PIPX_HOME", "PIPX_BIN_DIR",
-            "npm_config_cache", "NPM_CONFIG_CACHE", "CLAUDE_CONFIG_DIR", "PYTHONPATH", "BRAINRC_HOME")
+ENV_DROP = (
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_BIN_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "UV_TOOL_DIR",
+    "UV_TOOL_BIN_DIR",
+    "UV_CACHE_DIR",
+    "PIPX_HOME",
+    "PIPX_BIN_DIR",
+    "npm_config_cache",
+    "NPM_CONFIG_CACHE",
+    "CLAUDE_CONFIG_DIR",
+    "PYTHONPATH",
+    "BRAINRC_HOME",
+)
 STATUS_OK = "Dry run. Run `apply` to write."
 LOCAL_TAP = "brainrc-check/local"
 
@@ -124,8 +139,9 @@ def plan(route: str, local: Path | None, work: Path) -> tuple[str, dict[str, str
         need("uvx")  # the shim runs brainrc through uvx
         if local:
             npm = need("npm")
-            r = subprocess.run([npm, "pack", "--pack-destination", str(work)], cwd=REPO,
-                               capture_output=True, text=True, timeout=120)
+            r = subprocess.run(
+                [npm, "pack", "--pack-destination", str(work)], cwd=REPO, capture_output=True, text=True, timeout=120
+            )
             tgz = work / f"brainrc-{VERSION}.tgz"
             if r.returncode or not tgz.is_file():
                 raise RuntimeError(f"npm pack failed: {r.stderr[-400:]}")
@@ -173,8 +189,9 @@ def local_tap(brew: str) -> Path:
     env = {**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1"}
     quiet([brew, "untap", "--force", LOCAL_TAP], env=env, timeout=120)
     subprocess.run([brew, "tap-new", "--no-git", LOCAL_TAP], env=env, capture_output=True, check=True, timeout=120)
-    repo = subprocess.run([brew, "--repository", LOCAL_TAP], env=env, capture_output=True, text=True,
-                          check=True, timeout=60).stdout.strip()
+    repo = subprocess.run(
+        [brew, "--repository", LOCAL_TAP], env=env, capture_output=True, text=True, check=True, timeout=60
+    ).stdout.strip()
     (Path(repo) / "Formula").mkdir(parents=True, exist_ok=True)
     return Path(repo)
 
@@ -193,12 +210,22 @@ def run_route(route: str, local: Path | None, limit: float, ceiling: float | Non
         home = work / "home"
         (home / ".claude").mkdir(parents=True)
         env = {k: v for k, v in os.environ.items() if k not in ENV_DROP}
-        env.update(extra, HOME=str(home), USERPROFILE=str(home),
-                   PATH=os.pathsep.join([str(home / ".local" / "bin"), *prepend, env.get("PATH", "")]))
+        env.update(
+            extra,
+            HOME=str(home),
+            USERPROFILE=str(home),
+            PATH=os.pathsep.join([str(home / ".local" / "bin"), *prepend, env.get("PATH", "")]),
+        )
         start = time.monotonic()
         try:
-            r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], cwd=home, env=env,
-                               capture_output=True, text=True, timeout=max((ceiling or limit) * 5, 300))
+            r = subprocess.run(
+                ["bash", "-e", "-o", "pipefail", "-c", script],
+                cwd=home,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=max((ceiling or limit) * 5, 300),
+            )
         except subprocess.TimeoutExpired:
             return "FAIL", f"still running after {max((ceiling or limit) * 5, 300):.0f} s"
         took = time.monotonic() - start
@@ -208,8 +235,9 @@ def run_route(route: str, local: Path | None, limit: float, ceiling: float | Non
         if ceiling is not None and took > ceiling:
             return "FAIL", f"{took:.1f} s to first status, over the {ceiling:.0f} s ceiling"
         if took > limit:
-            return ("WARN" if ceiling is not None else "FAIL"), \
-                f"{took:.1f} s to first status, over the {limit:.0f} s limit"
+            return (
+                "WARN" if ceiling is not None else "FAIL"
+            ), f"{took:.1f} s to first status, over the {limit:.0f} s limit"
         return "PASS", f"{took:.1f} s to first status"
     finally:
         brew = find_brew() if route == "brew" and planned else None
@@ -249,8 +277,12 @@ def report(result: str, route: str, detail: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--path", action="append", choices=PATHS, help="route to time (repeatable; default all)")
-    ap.add_argument("--limit", type=float, help="seconds allowed to first status, for every route "
-                    "(default: 60; 90 for brew, which warns up to 180 s and fails over it)")
+    ap.add_argument(
+        "--limit",
+        type=float,
+        help="seconds allowed to first status, for every route "
+        "(default: 60; 90 for brew, which warns up to 180 s and fails over it)",
+    )
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--local", type=Path, metavar="DIST_DIR", help="install this checkout's build")
     src.add_argument("--published", action="store_true", help="install the published releases (default)")

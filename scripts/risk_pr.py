@@ -15,6 +15,7 @@ is low and is for the PR's current head, and the default branch requires the `va
 the GitHub Actions app, so GitHub waits for green instead of merging at once and a status that
 something else posts can't stand in for it.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,8 +32,11 @@ def required_checks(rules: list) -> set[str]:
     for rule in rules if isinstance(rules, list) else []:
         if isinstance(rule, dict) and rule.get("type") == "required_status_checks":
             for check in (rule.get("parameters") or {}).get("required_status_checks") or []:
-                if (isinstance(check, dict) and isinstance(check.get("context"), str)
-                        and check.get("integration_id") == GITHUB_ACTIONS_APP):
+                if (
+                    isinstance(check, dict)
+                    and isinstance(check.get("context"), str)
+                    and check.get("integration_id") == GITHUB_ACTIONS_APP
+                ):
                     found.add(check["context"])
     return found
 
@@ -57,8 +61,10 @@ def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, ru
     if not head.get("sha") or verdict.get("head") != head.get("sha"):
         return "skip: the grade is for an older commit"
     if REQUIRED_CHECK not in required_checks(rules):
-        return (f"skip: {default} doesn't require the {REQUIRED_CHECK} check from GitHub Actions, "
-                "so GitHub could merge without it")
+        return (
+            f"skip: {default} doesn't require the {REQUIRED_CHECK} check from GitHub Actions, "
+            "so GitHub could merge without it"
+        )
     return "enable"
 
 

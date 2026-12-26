@@ -1,8 +1,8 @@
 """Doctor's plugin findings against a temp HOME: the old `ai-config` plugin (spec 208, AC7 to AC11),
 and the brainrc plugin installed next to brainrc's own links (#130)."""
+
 import json
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -157,9 +157,11 @@ class TestPluginFindings(unittest.TestCase):
         self.write_installed({"plugins": {"ai-config@ai-config": []}})
         env = {k: v for k, v in os.environ.items() if k not in HOME_VARS}
         env.update(home_env(self.home))
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch("brainrc.doctor.doctor_findings", return_value=_plugin_findings()), \
-                mock.patch("builtins.print"):
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch("brainrc.doctor.doctor_findings", return_value=_plugin_findings()),
+            mock.patch("builtins.print"),
+        ):
             self.assertEqual(cmd_doctor(), 0)
 
 
@@ -236,7 +238,8 @@ class DoubleInstallDoctorTest(TempRepoCase):
         os.environ.update(home_env(self.home))
         (self.home / ".claude/plugins").mkdir(parents=True)
         (self.home / ".claude/plugins/installed_plugins.json").write_text(
-            json.dumps({"version": 2, "plugins": {"brainrc@brainrc": [{"scope": "user"}]}}))
+            json.dumps({"version": 2, "plugins": {"brainrc@brainrc": [{"scope": "user"}]}})
+        )
 
     def tearDown(self):
         restore_home(self.old_home)

@@ -1,4 +1,5 @@
 """Facts and their freshness (#153): dated, owned facts references, and validate's stale-fact warning."""
+
 import datetime
 import re
 import shutil
@@ -16,7 +17,8 @@ from brainrc.scaffold import render_pack  # noqa: E402
 
 ACME = REPO / "examples/pack-acme"
 VERIFIED = datetime.date.fromisoformat(
-    re.search(r"^verified: (\S+)$", (ACME / "skills/acme-facts/references/hosts.md").read_text(), re.M)[1])
+    re.search(r"^verified: (\S+)$", (ACME / "skills/acme-facts/references/hosts.md").read_text(), re.M)[1]
+)
 
 
 def on(day: datetime.date):
@@ -44,9 +46,12 @@ class ExampleTest(TempRepoCase):
     def test_a_fact_31_days_old_warns_and_never_fails(self):
         code, out = self.validate(VERIFIED + datetime.timedelta(days=31))
         self.assertEqual(code, 0, out)
-        self.assertIn(f"WARN acme:skills/acme-facts/references/hosts.md: fact verified {VERIFIED}, 31 days "
-                      "ago, past the 30-day limit (max_fact_age_days); check it with its owner, "
-                      "acme-platform-team, against its source and update `verified`", out)
+        self.assertIn(
+            f"WARN acme:skills/acme-facts/references/hosts.md: fact verified {VERIFIED}, 31 days "
+            "ago, past the 30-day limit (max_fact_age_days); check it with its owner, "
+            "acme-platform-team, against its source and update `verified`",
+            out,
+        )
         self.assertIn("WARN acme:skills/acme-facts/references/repositories.md: fact verified", out)
 
     def test_a_year_on_it_still_only_warns(self):
@@ -66,7 +71,8 @@ class PackCase(TempRepoCase):
         self.toml('name = "demo"\nrequires_api = "^1"\n')
         (self.pack / "skills/demo-facts/SKILL.md").write_text(
             "---\nname: demo-facts\ndescription: Facts about demo. Use when a task needs one.\n---\n\n"
-            "Read references/hosts.md.\n")
+            "Read references/hosts.md.\n"
+        )
 
     def toml(self, text: str) -> None:
         (self.pack / "pack.toml").write_text(text)
@@ -109,8 +115,10 @@ class FreshnessTest(PackCase):
                 self.ref(f"---\nverified: {bad}\nowner: ops\n---")
                 code, out = self.validate()
                 self.assertEqual(code, 1, out)
-                self.assertIn(f"demo:skills/demo-facts/references/hosts.md: `verified` must be a date, "
-                              f"YYYY-MM-DD (got `{bad}`)", out)
+                self.assertIn(
+                    f"demo:skills/demo-facts/references/hosts.md: `verified` must be a date, YYYY-MM-DD (got `{bad}`)",
+                    out,
+                )
 
     def test_a_quoted_date_and_a_comment_are_fine(self):
         self.ref('---\nverified: "2026-11-30"  # checked against the CMDB\nowner: ops\n---')
@@ -155,14 +163,15 @@ class NewPackTest(unittest.TestCase):
         with mock.patch.object(newpack, "today", return_value=datetime.date(2026, 11, 30)):
             files = render_pack(spec_for(Answers("acme")))
         refs = {rel: text for rel, text in files.items() if "/references/" in rel}
-        self.assertEqual(sorted(refs), [f"skills/acme-facts/references/{t}.md"
-                                        for t in ("hosts", "repositories", "teams", "tools")])
+        self.assertEqual(
+            sorted(refs), [f"skills/acme-facts/references/{t}.md" for t in ("hosts", "repositories", "teams", "tools")]
+        )
         for rel, text in refs.items():
-            self.assertTrue(text.startswith("---\nverified: 2026-11-30\nowner: acme maintainers\n---\n"), rel)
+            self.assertTrue(text.startswith("---\nverified: 2026-11-30\nowner: acme maintainers\n---\n"), rel)  # pyright: ignore[reportAttributeAccessIssue] - test code: a wrong type fails the test
         skill = files["skills/acme-facts/SKILL.md"]
-        self.assertIn("Facts beat memory", skill)
+        self.assertIn("Facts beat memory", skill)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         for t in ("hosts", "repositories", "teams", "tools"):
-            self.assertIn(f"(references/{t}.md)", skill)
+            self.assertIn(f"(references/{t}.md)", skill)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
 
 
 if __name__ == "__main__":

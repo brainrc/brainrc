@@ -2,6 +2,7 @@
 and `validate --pack` runs them. They are the pack's code, so only `validate --pack` from the command
 line runs them (doctor and apply never do), in a fresh Python with brainrc importable, so they can
 use brainrc.testing."""
+
 from __future__ import annotations
 
 import os
@@ -28,13 +29,24 @@ def run(src: Source) -> list[str]:
     if path.is_file() and not path.stem.isidentifier():
         return [f"{where}: unittest can't import {path.name}; name it like a module (test_guard.py)"]
     start, pattern = (path, "test*.py") if path.is_dir() else (path.parent, path.name)
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1",  # prints land before the report
-               PYTHONPATH=os.pathsep.join(filter(None, [str(Path(__file__).resolve().parent.parent),
-                                                        os.environ.get("PYTHONPATH")])))
+    env = dict(
+        os.environ,
+        PYTHONDONTWRITEBYTECODE="1",
+        PYTHONUNBUFFERED="1",  # prints land before the report
+        PYTHONPATH=os.pathsep.join(
+            filter(None, [str(Path(__file__).resolve().parent.parent), os.environ.get("PYTHONPATH")])
+        ),
+    )
     try:
-        done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(start), "-p", pattern],
-                              cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                              timeout=TIMEOUT)
+        done = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", str(start), "-p", pattern],
+            cwd=root,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=TIMEOUT,
+        )
     except subprocess.TimeoutExpired:
         return [f"{where}: {name} took over {TIMEOUT}s, so validate stopped it"]
     out = done.stdout.strip()  # what tests print, then unittest's report, which stays last

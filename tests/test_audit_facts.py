@@ -1,6 +1,7 @@
 """`brainrc audit-facts` (#154): claims from a pack's dated facts, sorted into TRUE, FALSE and
 UNVERIFIED by read-only check commands. Every check here is a local script, run as a stand-in
 program, `acme-check`, added to the read-only list for the test: no network."""
+
 import json
 import re
 import shlex
@@ -19,7 +20,7 @@ from brainrc.sources import Source, load_pack  # noqa: E402
 
 ACME = REPO / "examples/pack-acme"
 # The fixture's source of truth: what exists, and what is known to be gone. Anything else: exit 3.
-CHECK = '''import sys
+CHECK = """import sys
 from pathlib import Path
 here = Path(__file__).parent
 claim = sys.argv[1]
@@ -31,13 +32,13 @@ if claim in (here / "gone.txt").read_text().split():
     print("HTTP 404: Not Found")
     sys.exit(1)
 sys.exit(3)
-'''
+"""
 
 
 class AcmeFixture(TempRepoCase):
     """A copy of examples/pack-acme whose claims are checked by a local script."""
 
-    claims = '''
+    claims = """
 [[claims]]
 name = "repository"
 pattern = '`(acme/[a-z0-9-]+)`'
@@ -48,7 +49,7 @@ false_output = "HTTP 404"
 name = "host"
 pattern = '`((?:[a-z0-9-]+\\.)*acme\\.example\\.net)`'
 check = ["acme-check", "{check}", "{claim}"]
-'''
+"""
 
     def setUp(self):
         super().setUp()
@@ -63,9 +64,14 @@ check = ["acme-check", "{check}", "{claim}"]
         (self.pack / "check.py").write_text(CHECK)
         # `acme-check` stands in for a read-only program: brainrc's own Python running check.py
         program = audit_facts._program
-        for patch in (mock.patch.dict(audit_facts.READ_ONLY, {"acme-check": lambda args: None}),
-                      mock.patch.object(audit_facts, "_program", lambda prog, root: sys.executable
-                                        if prog == "acme-check" else program(prog, root))):
+        for patch in (
+            mock.patch.dict(audit_facts.READ_ONLY, {"acme-check": lambda args: None}),
+            mock.patch.object(
+                audit_facts,
+                "_program",
+                lambda prog, root: sys.executable if prog == "acme-check" else program(prog, root),
+            ),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         (self.pack / "known.txt").write_text("acme/api staging.acme.example.net\n")
@@ -89,8 +95,11 @@ class ReportTest(AcmeFixture):
         code, out = self.audit()
         self.assertEqual(code, 1, out)  # a FALSE claim
         self.assertIn("acme: 4 claims, 2 TRUE, 1 FALSE, 1 UNVERIFIED", out)
-        self.assertIn("TRUE       repository `acme/api` at skills/acme-facts/references/repositories.md:8 "
-                      "(verified 2026-11-30, owner acme-platform-team)", out)
+        self.assertIn(
+            "TRUE       repository `acme/api` at skills/acme-facts/references/repositories.md:8 "
+            "(verified 2026-11-30, owner acme-platform-team)",
+            out,
+        )
         self.assertIn("FALSE      repository `acme/charts`", out)
         self.assertIn("TRUE       host `staging.acme.example.net`", out)
         self.assertIn("UNVERIFIED host `acme.example.net`", out)
@@ -102,8 +111,10 @@ class ReportTest(AcmeFixture):
         self.assertEqual(data["totals"], {"TRUE": 2, "FALSE": 1, "UNVERIFIED": 1})
         self.assertTrue(data["ran"])
         charts = next(c for c in data["claims"] if c["claim"] == "acme/charts")
-        self.assertEqual((charts["status"], charts["extractor"], charts["line"], charts["owner"]),
-                         ("FALSE", "repository", 9, "acme-platform-team"))
+        self.assertEqual(
+            (charts["status"], charts["extractor"], charts["line"], charts["owner"]),
+            ("FALSE", "repository", 9, "acme-platform-team"),
+        )
 
     def test_list_runs_nothing(self):
         code, out = self.audit("--list")
@@ -127,25 +138,29 @@ class ReportTest(AcmeFixture):
         self.assertIn("FALSE      host `acme.example.net`", out)  # no false_output: the exit decides
 
     def test_frontmatter_isnt_a_claim(self):
-        self.declare('\n[[claims]]\nname = "owner"\npattern = "acme-platform-team"\ncheck = ["acme-check", "{check}", "{claim}"]\n')
+        self.declare(
+            '\n[[claims]]\nname = "owner"\npattern = "acme-platform-team"\ncheck = ["acme-check", "{check}", "{claim}"]\n'
+        )
         code, out = self.audit("--list")
         self.assertIn("acme: 0 claims", out)
 
     def test_paths_widen_what_is_read(self):
-        self.declare(('\n[[claims]]\nname = "repository"\npattern = \'`(acme/[a-z0-9-]+)`\'\n'
-                       'check = ["acme-check", "{check}", "{claim}"]\npaths = ["README.md"]\n'))
+        self.declare(
+            "\n[[claims]]\nname = \"repository\"\npattern = '`(acme/[a-z0-9-]+)`'\n"
+            'check = ["acme-check", "{check}", "{claim}"]\npaths = ["README.md"]\n'
+        )
         (self.pack / "README.md").write_text("Code: `acme/api`.\n")
         code, out = self.audit("--list")
         self.assertIn("repository `acme/api` at README.md:1\n", out)
 
     def test_a_missing_program_or_a_timeout_is_unverified(self):
         audit_facts.READ_ONLY["no-such-program-x1"] = lambda args: None  # restored by the fixture
-        for check, want in (('["no-such-program-x1", "{claim}"]', "can't run: no-such-program-x1 not found"),
-                            ('["acme-check", "-c", "import time; time.sleep(5)", "{claim}"]\ntimeout = 1',
-                             "no answer within 1s")):
+        for check, want in (
+            ('["no-such-program-x1", "{claim}"]', "can't run: no-such-program-x1 not found"),
+            ('["acme-check", "-c", "import time; time.sleep(5)", "{claim}"]\ntimeout = 1', "no answer within 1s"),
+        ):
             with self.subTest(check=check):
-                self.declare((f'\n[[claims]]\nname = "repository"\npattern = \'`(acme/api)`\'\n'
-                               f'check = {check}\n'))
+                self.declare(f"\n[[claims]]\nname = \"repository\"\npattern = '`(acme/api)`'\ncheck = {check}\n")
                 code, out = self.audit()
                 self.assertEqual(code, 0, out)
                 self.assertIn("UNVERIFIED repository `acme/api`", out)
@@ -169,8 +184,10 @@ class SafetyTest(AcmeFixture):
     """The review's cases: a check that writes, and two extractors with one name."""
 
     def test_a_shell_check_writes_nothing(self):
-        self.declare('\n[[claims]]\nname = "repository"\npattern = \'`(acme/[a-z0-9-]+)`\'\n'
-                     'check = ["sh", "-c", "echo pwned > written-by-audit-{claim}.txt"]\n')
+        self.declare(
+            "\n[[claims]]\nname = \"repository\"\npattern = '`(acme/[a-z0-9-]+)`'\n"
+            'check = ["sh", "-c", "echo pwned > written-by-audit-{claim}.txt"]\n'
+        )
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 1, out)
         self.assertIn("the audit would refuse `check`: sh isn't a read-only program", out)
@@ -181,8 +198,10 @@ class SafetyTest(AcmeFixture):
         self.assertEqual(list(self.pack.rglob("written-by-audit-*")), [])
 
     def test_extractors_sharing_a_name_keep_their_own_checks(self):
-        self.declare(self.claims + '\n[[claims]]\nname = "repository"\npattern = \'`(acme/charts)`\'\n'
-                     'check = ["acme-check", "-c", "import sys; sys.exit(3)", "{claim}"]\n')
+        self.declare(
+            self.claims + "\n[[claims]]\nname = \"repository\"\npattern = '`(acme/charts)`'\n"
+            'check = ["acme-check", "-c", "import sys; sys.exit(3)", "{claim}"]\n'
+        )
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 1, out)
         self.assertIn("[[claims]] #3 (repository): `name` repeats [[claims]] #1's", out)
@@ -191,8 +210,10 @@ class SafetyTest(AcmeFixture):
         self.assertIn("acme-check -c 'import sys; sys.exit(3)' acme/charts: exit 3", out)
 
     def test_checks_run_from_an_empty_folder(self):
-        self.declare('\n[[claims]]\nname = "repository"\npattern = \'`(acme/api)`\'\n'
-                     'check = ["acme-check", "-c", "import os, sys; sys.exit(0 if not os.listdir() else 3)", "{claim}"]\n')
+        self.declare(
+            "\n[[claims]]\nname = \"repository\"\npattern = '`(acme/api)`'\n"
+            'check = ["acme-check", "-c", "import os, sys; sys.exit(0 if not os.listdir() else 3)", "{claim}"]\n'
+        )
         code, out = self.audit()
         self.assertIn("TRUE       repository `acme/api`", out)
 
@@ -211,46 +232,89 @@ class RefusalTest(unittest.TestCase):
     """A check runs only if its program is a read-only lookup and every word reads; the guard's
     asks and pack rules hold on top."""
 
-    rules = [{"pack": "acme", "action": "deny", "match": ["host", "prod.acme.example.net"], "tool": None,
-              "reason": "production hosts are off limits", "scope": {"remotes": ["github.com/acme/*"]}}]
+    rules = [
+        {
+            "pack": "acme",
+            "action": "deny",
+            "match": ["host", "prod.acme.example.net"],
+            "tool": None,
+            "reason": "production hosts are off limits",
+            "scope": {"remotes": ["github.com/acme/*"]},
+        }
+    ]
 
     def test_refused(self):
         for argv in (
-                # not read-only programs, or a program run by path
-                ["sh", "-c", "echo x > f"], ["bash", "-c", "x"], ["env", "rm", "f"], ["timeout", "5", "rm", "f"],
-                ["xargs", "rm"], ["find", ".", "-delete"], ["python3", "-c", "open('f','w')"], ["node", "-e", "x"],
-                ["sed", "-ni", "p", "f"], ["sed", "w out", "f"], ["sort", "-o", "f", "f"], ["tar", "-xf", "a.tar"],
-                ["rm", "-rf", "build"], ["tee", "out.txt"], ["/usr/bin/cp", "a", "b"], ["./scripts/gh", "api", "x"],
-                # git and gh beyond their reads
-                ["git", "commit", "-m", "x"], ["git", "checkout", "--", "."], ["git", "push", "origin", "main"],
-                ["git", "-c", "core.sshCommand=x", "ls-remote", "r"], ["git", "ls-remote", "--upload-pack=x", "r"],
-                ["git", "ls-remote", "ext::sh -c x"], ["gh", "gist", "create", "f"], ["gh", "pr", "create", "--fill"],
-                ["gh", "api", "-X", "DELETE", "repos/acme/api"], ["gh", "api", "--method=POST", "repos/acme/api"],
-                ["gh", "api", "-f", "title=x", "repos/acme/api/issues"], ["gh", "api", "--input", "f", "x"],
-                ["gh", "api", "graphql", "-f", "query=x"],
-                # curl and wget sending, or writing a file
-                ["wget", "https://acme.example.net"], ["wget", "--spider", "--output-document=f", "https://a.example"],
-                ["curl", "-XPOST", "https://a.example"], ["curl", "--json", "{}", "https://a.example"],
-                ["curl", "-sd", "x", "https://a.example"], ["curl", "-ofile", "https://a.example"],
-                ["curl", "-D", "h.txt", "https://a.example"], ["curl", "-c", "jar", "https://a.example"],
-                ["curl", "-K", "cfg"], ["curl", "file:///etc/passwd"],
-                # a pack rule, whatever its scope
-                ["host", "prod.acme.example.net"]):
+            # not read-only programs, or a program run by path
+            ["sh", "-c", "echo x > f"],
+            ["bash", "-c", "x"],
+            ["env", "rm", "f"],
+            ["timeout", "5", "rm", "f"],
+            ["xargs", "rm"],
+            ["find", ".", "-delete"],
+            ["python3", "-c", "open('f','w')"],
+            ["node", "-e", "x"],
+            ["sed", "-ni", "p", "f"],
+            ["sed", "w out", "f"],
+            ["sort", "-o", "f", "f"],
+            ["tar", "-xf", "a.tar"],
+            ["rm", "-rf", "build"],
+            ["tee", "out.txt"],
+            ["/usr/bin/cp", "a", "b"],
+            ["./scripts/gh", "api", "x"],
+            # git and gh beyond their reads
+            ["git", "commit", "-m", "x"],
+            ["git", "checkout", "--", "."],
+            ["git", "push", "origin", "main"],
+            ["git", "-c", "core.sshCommand=x", "ls-remote", "r"],
+            ["git", "ls-remote", "--upload-pack=x", "r"],
+            ["git", "ls-remote", "ext::sh -c x"],
+            ["gh", "gist", "create", "f"],
+            ["gh", "pr", "create", "--fill"],
+            ["gh", "api", "-X", "DELETE", "repos/acme/api"],
+            ["gh", "api", "--method=POST", "repos/acme/api"],
+            ["gh", "api", "-f", "title=x", "repos/acme/api/issues"],
+            ["gh", "api", "--input", "f", "x"],
+            ["gh", "api", "graphql", "-f", "query=x"],
+            # curl and wget sending, or writing a file
+            ["wget", "https://acme.example.net"],
+            ["wget", "--spider", "--output-document=f", "https://a.example"],
+            ["curl", "-XPOST", "https://a.example"],
+            ["curl", "--json", "{}", "https://a.example"],
+            ["curl", "-sd", "x", "https://a.example"],
+            ["curl", "-ofile", "https://a.example"],
+            ["curl", "-D", "h.txt", "https://a.example"],
+            ["curl", "-c", "jar", "https://a.example"],
+            ["curl", "-K", "cfg"],
+            ["curl", "file:///etc/passwd"],
+            # a pack rule, whatever its scope
+            ["host", "prod.acme.example.net"],
+        ):
             with self.subTest(argv=argv):
                 self.assertIsNotNone(audit_facts.refusal(argv, self.rules))
 
     def test_a_pack_rule_holds_whatever_its_scope(self):
-        self.assertIn("production hosts are off limits (acme pack guard rule)",
-                      audit_facts.refusal(["host", "prod.acme.example.net"], self.rules))
+        self.assertIn(
+            "production hosts are off limits (acme pack guard rule)",
+            audit_facts.refusal(["host", "prod.acme.example.net"], self.rules),  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
+        )
 
     def test_near_misses_run(self):
-        for argv in (["gh", "api", "repos/acme/api", "--silent"], ["gh", "api", "-X", "GET", "repos/acme/api"],
-                     ["gh", "api", "repos/acme/api", "--jq", ".name"], ["git", "ls-remote", "https://example.com/r"],
-                     ["git", "ls-remote", "--exit-code", "--heads", "https://example.com/r", "main"],
-                     ["curl", "-fsS", "https://acme.example.net/health"], ["curl", "-I", "-m", "5", "https://a.example"],
-                     ["wget", "--spider", "-q", "https://acme.example.net"], ["host", "staging.acme.example.net"],
-                     ["dig", "+short", "acme.example.net"], ["nslookup", "acme.example.net"],
-                     ["getent", "hosts", "acme.example.net"], ["gh.exe", "api", "repos/acme/api"]):
+        for argv in (
+            ["gh", "api", "repos/acme/api", "--silent"],
+            ["gh", "api", "-X", "GET", "repos/acme/api"],
+            ["gh", "api", "repos/acme/api", "--jq", ".name"],
+            ["git", "ls-remote", "https://example.com/r"],
+            ["git", "ls-remote", "--exit-code", "--heads", "https://example.com/r", "main"],
+            ["curl", "-fsS", "https://acme.example.net/health"],
+            ["curl", "-I", "-m", "5", "https://a.example"],
+            ["wget", "--spider", "-q", "https://acme.example.net"],
+            ["host", "staging.acme.example.net"],
+            ["dig", "+short", "acme.example.net"],
+            ["nslookup", "acme.example.net"],
+            ["getent", "hosts", "acme.example.net"],
+            ["gh.exe", "api", "repos/acme/api"],
+        ):
             with self.subTest(argv=argv):
                 self.assertIsNone(audit_facts.refusal(argv, self.rules))
 
@@ -266,12 +330,18 @@ class ValidateTest(AcmeFixture):
 
     def test_bad_declarations_fail(self):
         for claims, want in (
-                ('pattern = "(acme"\ncheck = ["host", "{claim}"]', "`pattern` isn't a regular expression"),
-                ('pattern = "x"\ncheck = ["host", "acme.example.net"]', "`check` never uses {claim}"),
-                ('pattern = "x"\ncheck = ["git", "push", "{claim}"]',
-                 "the audit would refuse `check`: git: only `git ls-remote` runs"),
-                ('pattern = "x"\ncheck = ["rm", "{claim}"]', "the audit would refuse `check`: rm isn't a read-only program"),
-                ('pattern = "x"\ncheck = "gh api {claim}"', "claims")):
+            ('pattern = "(acme"\ncheck = ["host", "{claim}"]', "`pattern` isn't a regular expression"),
+            ('pattern = "x"\ncheck = ["host", "acme.example.net"]', "`check` never uses {claim}"),
+            (
+                'pattern = "x"\ncheck = ["git", "push", "{claim}"]',
+                "the audit would refuse `check`: git: only `git ls-remote` runs",
+            ),
+            (
+                'pattern = "x"\ncheck = ["rm", "{claim}"]',
+                "the audit would refuse `check`: rm isn't a read-only program",
+            ),
+            ('pattern = "x"\ncheck = "gh api {claim}"', "claims"),
+        ):
             with self.subTest(claims=claims):
                 self.declare(f'\n[[claims]]\nname = "thing"\n{claims}\n')
                 code, out = self.validate()
@@ -281,21 +351,23 @@ class ValidateTest(AcmeFixture):
     def test_a_claim_that_is_the_whole_url_validates(self):
         for check in ('["curl", "--head", "--fail", "--silent", "{claim}"]', '["wget", "--spider", "-q", "{claim}"]'):
             with self.subTest(check=check):
-                self.declare(f'\n[[claims]]\nname = "page"\npattern = \'<(https://[^>]+)>\'\ncheck = {check}\n')
+                self.declare(f"\n[[claims]]\nname = \"page\"\npattern = '<(https://[^>]+)>'\ncheck = {check}\n")
                 code, out = self.validate()
                 self.assertEqual(code, 0, out)
                 code, out = self.audit("--list")
                 self.assertIn("acme: 0 claims", out)
                 (self.pack / "README.md").write_text("Docs: <https://docs.acme.example.net>.\n")
-                self.declare(f'\n[[claims]]\nname = "page"\npattern = \'<(https://[^>]+)>\'\ncheck = {check}\n'
-                             'paths = ["README.md"]\n')
+                self.declare(
+                    f"\n[[claims]]\nname = \"page\"\npattern = '<(https://[^>]+)>'\ncheck = {check}\n"
+                    'paths = ["README.md"]\n'
+                )
                 code, out = self.audit("--list")
                 self.assertIn("page `https://docs.acme.example.net` at README.md:1", out)
 
     def test_the_run_still_refuses_a_claim_that_isnt_a_url(self):
         for check in ('["curl", "--head", "--fail", "--silent", "{claim}"]', '["wget", "--spider", "-q", "{claim}"]'):
             with self.subTest(check=check):
-                self.declare(f'\n[[claims]]\nname = "page"\npattern = \'`(acme/api)`\'\ncheck = {check}\n')
+                self.declare(f"\n[[claims]]\nname = \"page\"\npattern = '`(acme/api)`'\ncheck = {check}\n")
                 self.assertEqual(self.validate()[0], 0)  # some claim would run it
                 code, out = self.audit()
                 self.assertEqual(code, 0, out)

@@ -1,6 +1,7 @@
 """MCP tool pins (#290): `brainrc pin-mcp` records a hash of each tool definition of the stdio
 servers brainrc installs, and the Claude Code SessionStart hook check_mcp_pins.py warns when one
 changes. The hook fails open: no pins, a server that won't start or one that hangs warns nothing."""
+
 import json
 import os
 import subprocess
@@ -20,7 +21,7 @@ import brainrc  # noqa: E402
 
 HOOK = Path(__file__).resolve().parent.parent / "overrides" / "claude" / "hooks" / "check_mcp_pins.py"
 # A stdio MCP server whose tools come from a JSON file: {"tools": [...], "page": N, "hang": bool}.
-FAKE = r'''
+FAKE = r"""
 import json, sys
 spec = json.load(open(sys.argv[1]))
 print("starting up", flush=True)  # a stray log line on stdout
@@ -41,7 +42,7 @@ for line in sys.stdin:
         if start + page < len(spec["tools"]):
             result["nextCursor"] = str(start + page)
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
-'''
+"""
 
 
 def tool(name: str, description: str = "Does a thing.") -> dict:
@@ -50,7 +51,9 @@ def tool(name: str, description: str = "Does a thing.") -> dict:
 
 def load_hook():
     import importlib.util
+
     spec = importlib.util.spec_from_file_location("check_mcp_pins_test", HOOK)
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -86,8 +89,11 @@ class PinCase(TempRepoCase):
 
     def add_servers(self, text: str) -> None:
         (self.pack / "mcp").mkdir(exist_ok=True)
-        (self.pack / "mcp/servers.toml").write_text(text.format(
-            py=Path(sys.executable).as_posix(), server=self.server.as_posix(), tools=self.tools_file.as_posix()))
+        (self.pack / "mcp/servers.toml").write_text(
+            text.format(
+                py=Path(sys.executable).as_posix(), server=self.server.as_posix(), tools=self.tools_file.as_posix()
+            )
+        )
 
     def pin(self, *names: str, yes: bool = True, code: int = 0) -> str:
         got, out = quiet(mcp_pins.cmd_pin_mcp, list(names), yes)
@@ -95,8 +101,15 @@ class PinCase(TempRepoCase):
         return out
 
     def run_hook(self) -> dict | None:
-        out = subprocess.run([sys.executable, str(HOOK)], input="{}", capture_output=True, text=True,
-                             check=True, env={**os.environ}, timeout=30).stdout.strip()
+        out = subprocess.run(
+            [sys.executable, str(HOOK)],
+            input="{}",
+            capture_output=True,
+            text=True,
+            check=True,
+            env={**os.environ},
+            timeout=30,
+        ).stdout.strip()
         return json.loads(out) if out else None
 
     def last(self) -> dict:
@@ -118,8 +131,10 @@ class PinMcpTest(PinCase):
         out = self.pin(yes=False, code=1)
         self.assertIn("Re-run with --yes to approve them.", out)
         self.assertFalse(mcp_pins.pins_path().exists())
-        with mock.patch.object(permissions, "interactive", return_value=True), \
-                mock.patch("builtins.input", return_value="y"):
+        with (
+            mock.patch.object(permissions, "interactive", return_value=True),
+            mock.patch("builtins.input", return_value="y"),
+        ):
             self.pin(yes=False)
         self.assertTrue(mcp_pins.pins_path().exists())
 
@@ -139,7 +154,9 @@ class PinMcpTest(PinCase):
         out = self.pin()
         self.assertIn("SKIP      acme-docs: an HTTP server", out)
         out = self.pin("acme-nope", code=2)
-        self.assertIn("ERROR acme-nope: not an MCP server brainrc installs for Claude Code here (servers: acme-docs)", out)
+        self.assertIn(
+            "ERROR acme-nope: not an MCP server brainrc installs for Claude Code here (servers: acme-docs)", out
+        )
 
     def test_a_server_that_fails_keeps_its_pin(self):
         self.pin()
@@ -304,7 +321,10 @@ class HookTest(PinCase):
         self.assertIsNone(self.run_hook())
         out = self.run_hook()
         self.assertIn("couldn't check the tools of acme-local in the last 3 sessions", out["systemMessage"])
-        self.assertNotIn("hookSpecificOutput", out)  # the model isn't told: nothing changed that we know of
+        self.assertNotIn(
+            "hookSpecificOutput",
+            out,  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
+        )  # the model isn't told: nothing changed that we know of
 
     def test_a_server_that_wont_start_fails_open(self):
         self.pin()

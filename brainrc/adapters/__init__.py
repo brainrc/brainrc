@@ -5,6 +5,7 @@ package adds through the `brainrc.adapters` entry point group, or Plain for a ta
 up. Format keys in a harness table (`agents_format`, `settings_format`) name the adapter whose
 format to use, so a user's own harness can borrow one.
 """
+
 from __future__ import annotations
 
 from importlib import metadata
@@ -25,8 +26,22 @@ from .opencode import OpenCode
 
 ENTRY_POINTS = "brainrc.adapters"
 # The tools brainrc ships, in harnesses.toml's order.
-BUILTIN: dict[str, Adapter] = {a.name: a for a in (Claude(), Codex(), OpenCode(), Antigravity(), Gemini(), Cursor(),
-                                                     Copilot(), Devin(), Kiro(), Amp(), Junie())}
+BUILTIN: dict[str, Adapter] = {
+    a.name: a
+    for a in (
+        Claude(),
+        Codex(),
+        OpenCode(),
+        Antigravity(),
+        Gemini(),
+        Cursor(),
+        Copilot(),
+        Devin(),
+        Kiro(),
+        Amp(),
+        Junie(),
+    )
+}
 # The formats harnesses.toml can name: "claude" (as written), then each shipped adapter's own.
 AGENT_FORMATS = ("claude", *(n for n, a in BUILTIN.items() if a.defines_agents_format))
 SETTINGS_FORMATS = ("claude", *(n for n, a in BUILTIN.items() if a.defines_settings_format))
@@ -43,8 +58,10 @@ def _load(ep) -> Adapter:
     if not isinstance(adapter, Adapter):
         raise ConfigError(f"adapter `{ep.name}` ({ep.value}) isn't a brainrc.adapters.Adapter")
     if adapter.name != ep.name:
-        raise ConfigError(f"adapter `{ep.name}` ({ep.value}) names itself `{adapter.name}`; "
-                          "the entry point's name and the adapter's `name` must match")
+        raise ConfigError(
+            f"adapter `{ep.name}` ({ep.value}) names itself `{adapter.name}`; "
+            "the entry point's name and the adapter's `name` must match"
+        )
     return adapter
 
 
@@ -93,7 +110,9 @@ def settings_format(name: str, h: dict) -> str:
     """The settings format harness `name` uses: its table's `settings_format`, else its adapter's."""
     fmt = h.get("settings_format", get(name).settings_format)
     if fmt not in formats("settings"):
-        raise ConfigError(f"harnesses.toml: unknown settings_format `{fmt}` (use one of {', '.join(formats('settings'))})")
+        raise ConfigError(
+            f"harnesses.toml: unknown settings_format `{fmt}` (use one of {', '.join(formats('settings'))})"
+        )
     return fmt
 
 
@@ -108,5 +127,20 @@ def settings_adapter(fmt: str) -> Adapter:
     return Adapter() if fmt == "claude" else get(fmt)
 
 
-__all__ = ["Adapter", "Plain", "BUILTIN", "AGENT_FORMATS", "SETTINGS_FORMATS", "ENTRY_POINTS", "get", "every",
-           "plugins", "reset", "formats", "agents_format", "settings_format", "agent_renderer", "settings_adapter"]
+__all__ = [
+    "Adapter",
+    "Plain",
+    "BUILTIN",
+    "AGENT_FORMATS",
+    "SETTINGS_FORMATS",
+    "ENTRY_POINTS",
+    "get",
+    "every",
+    "plugins",
+    "reset",
+    "formats",
+    "agents_format",
+    "settings_format",
+    "agent_renderer",
+    "settings_adapter",
+]

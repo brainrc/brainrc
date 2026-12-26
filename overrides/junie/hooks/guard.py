@@ -9,6 +9,7 @@ judged from the payload's cwd when it has one, else the directory the hook runs 
 hook can't handle is allowed: Junie lets a call go ahead when a hook fails, unless you set
 `blockOnError`. MCP tool names (mcp__<server>__<tool>) are assumed and untested against a live Junie.
 """
+
 from __future__ import annotations
 
 import json

@@ -1,10 +1,10 @@
 """`brainrc uninstall` (#128): take out what apply put into the harnesses, and nothing else."""
+
 import contextlib
 import io
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 import unittest
@@ -16,8 +16,10 @@ from test_brainrc import TempRepoCase, brainrc, copy_repo, install_harnesses, qu
 from support import home_env, readlink, restore_home, rmtree, saved_home, symlink  # noqa: E402
 
 BACKUP = re.compile(r"\.bak-brainrc-\d{8}T\d{6}Z$")
-SETTINGS = {"theme": "dark", "hooks": {"PreToolUse": [
-    {"matcher": "Bash", "hooks": [{"type": "command", "command": "~/bin/mine.sh"}]}]}}
+SETTINGS = {
+    "theme": "dark",
+    "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "~/bin/mine.sh"}]}]},
+}
 
 
 def run(*args: str) -> tuple[int, str]:
@@ -58,7 +60,9 @@ class UninstallTest(TempRepoCase):
         (self.repo / "mcp/servers.toml").write_text('[servers.docs]\nurl = "https://example.com/mcp"\n')
         self.settings = self.home / ".claude/settings.json"
         self.settings.write_text(json.dumps(SETTINGS))
-        (self.home / ".claude.json").write_text(json.dumps({"numStartups": 3, "mcpServers": {"mine": {"command": "x"}}}))
+        (self.home / ".claude.json").write_text(
+            json.dumps({"numStartups": 3, "mcpServers": {"mine": {"command": "x"}}})
+        )
         (self.home / ".codex/config.toml").write_text('model = "o3"\n')
         (self.home / ".claude/skills/my-skill").mkdir(parents=True)
         (self.home / ".claude/skills/my-skill/SKILL.md").write_text("mine\n")
@@ -83,7 +87,7 @@ class UninstallTest(TempRepoCase):
         self.settings.write_text(json.dumps(settings))
         code, out = run("uninstall")
         self.assertEqual(code, 0, out)
-        before[".claude/settings.json"]["model"] = "opus"
+        before[".claude/settings.json"]["model"] = "opus"  # pyright: ignore[reportIndexIssue] - test code: a wrong type fails the test
         self.assertEqual(snapshot(self.home), before)
         self.assertIn("Uninstalled.", out)
 
@@ -202,8 +206,12 @@ class UninstallTest(TempRepoCase):
 
     def test_purge_never_deletes_home_or_a_harness_config(self):
         quiet(brainrc.cmd_sync, True)
-        for home, reason in ((self.home, "home directory"), (self.home / ".config", "config directory"),
-                             (self.home / ".config/opencode", "opencode's config"), (self.repo, "checkout")):
+        for home, reason in (
+            (self.home, "home directory"),
+            (self.home / ".config", "config directory"),
+            (self.home / ".config/opencode", "opencode's config"),
+            (self.repo, "checkout"),
+        ):
             os.environ["BRAINRC_HOME"] = str(home)
             code, out = run("uninstall", "--purge", "--dry-run")
             self.assertIn(reason, out)
@@ -231,7 +239,7 @@ class UninstallTest(TempRepoCase):
         quiet(brainrc.cmd_sync, True)
         steps, _, _ = brainrc.uninstall.plan_uninstall()
         rmdir = next(s for s in steps if s.action == "RMDIR")
-        for s in steps[:steps.index(rmdir)]:
+        for s in steps[: steps.index(rmdir)]:
             s.run()
         (rmdir.path / "late").write_text("x")
         with unittest.mock.patch("brainrc.uninstall.plan_uninstall", return_value=([rmdir], [], [])):

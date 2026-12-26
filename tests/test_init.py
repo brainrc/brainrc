@@ -1,8 +1,8 @@
 """`brainrc init` (#127): pick the harnesses to manage, and adopt existing instruction files."""
+
 import contextlib
 import io
 import os
-import shutil
 import sys
 import tempfile
 import tomllib
@@ -137,8 +137,7 @@ class InitTest(TempRepoCase):
         (self.home / ".codex/AGENTS.md").write_text("Always answer in haiku.\n")
         code, out = run("--yes")
         self.assertEqual(code, 0, out)
-        self.assertEqual(sorted(p.name for p in (self.repo / "rules").glob("adopted-*")),
-                         ["adopted-claude.local.md"])
+        self.assertEqual(sorted(p.name for p in (self.repo / "rules").glob("adopted-*")), ["adopted-claude.local.md"])
         self.assertEqual(len(self.backups(".codex")), 1)
         self.assertIn("already adopted", out)
 

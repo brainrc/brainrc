@@ -1,4 +1,5 @@
 """Tests for scripts/brainrc.py: settings merge, sync against a fake HOME, and validation."""
+
 import contextlib
 import datetime
 import io
@@ -18,6 +19,10 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 import brainrc  # noqa: E402  (the package at the repo root)
 from brainrc import guard  # noqa: E402
+import brainrc.copies  # noqa: E402
+import brainrc.facts  # noqa: E402
+import brainrc.hookcmd  # noqa: E402
+import brainrc.packs  # noqa: E402
 from support import home_env, readlink, restore_home, rmtree, saved_home, symlink  # noqa: E402
 
 FOREIGN = {"hooks": [{"type": "command", "command": "node /opt/other/hook.js"}]}
@@ -25,7 +30,9 @@ OURS_OLD = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3
 SOURCES = ("overrides", "rules")  # core ships no skills, agents or commands: its default pack, Gatework, does
 DEFAULT_PACK = REPO / "tests/fixtures/default-pack"  # a stand-in for Gatework (brainrc/gatework)
 # Each test's core lists the stand-in as its default pack, from packs/gatework inside it.
-TEST_PACKS_TOML = '[gatework]\npath = "packs/gatework"\ndescription = "spec-driven work from a ticket to a reviewed PR"\n'
+TEST_PACKS_TOML = (
+    '[gatework]\npath = "packs/gatework"\ndescription = "spec-driven work from a ticket to a reviewed PR"\n'
+)
 FRAGMENT = REPO / "overrides/claude/settings.fragment.json"
 
 
@@ -49,10 +56,12 @@ def quiet(fn, *args):
 def copy_repo(dest: Path) -> None:
     """Sources plus the committed harnesses.toml only: never the developer's *.local.* files."""
     for name in SOURCES:
-        shutil.copytree(REPO / name, dest / name, symlinks=True,
-                        ignore=shutil.ignore_patterns("*.local.md", "__pycache__"))
-    shutil.copytree(DEFAULT_PACK, dest / "packs/gatework", symlinks=True,
-                    ignore=shutil.ignore_patterns("README.md", "__pycache__"))
+        shutil.copytree(
+            REPO / name, dest / name, symlinks=True, ignore=shutil.ignore_patterns("*.local.md", "__pycache__")
+        )
+    shutil.copytree(
+        DEFAULT_PACK, dest / "packs/gatework", symlinks=True, ignore=shutil.ignore_patterns("README.md", "__pycache__")
+    )
     shutil.copytree(REPO / "docs/schemas", dest / "docs/schemas")  # brainrc.toml and brainrc.lock (#281)
     shutil.copy2(REPO / "harnesses.toml", dest / "harnesses.toml")
     (dest / "packs.toml").write_text(TEST_PACKS_TOML)  # relative: a moved checkout keeps its pack
@@ -61,8 +70,18 @@ def copy_repo(dest: Path) -> None:
     shutil.copy2(REPO / "LICENSE", dest / "LICENSE")  # the plugin folder ships a copy (#175)
 
 
-HARNESS_HOMES = (".claude", ".codex", ".config/opencode", ".gemini/config", ".cursor", ".copilot", ".config/devin",
-                 ".kiro", ".config/amp", ".junie")
+HARNESS_HOMES = (
+    ".claude",
+    ".codex",
+    ".config/opencode",
+    ".gemini/config",
+    ".cursor",
+    ".copilot",
+    ".config/devin",
+    ".kiro",
+    ".config/amp",
+    ".junie",
+)
 
 
 def install_harnesses(home: Path) -> None:
@@ -147,6 +166,7 @@ class ReleaseTest(TempRepoCase):
         self.assertLess(changelog.index("## 0.4.0"), changelog.index("## 0.3.9"))
         self.assertEqual([p.name for p in (self.repo / "changelog.d").iterdir()], ["README.md"])
         from brainrc.sources import check_changelog, core_version
+
         self.assertEqual(check_changelog(core_version()), [])
 
     def test_dry_run_and_no_fragments_write_nothing(self):
@@ -162,8 +182,11 @@ class ReleaseTest(TempRepoCase):
     def test_notes_print_one_versions_section(self):
         (self.repo / "CHANGELOG.md").write_text(
             "# Changelog\n\nIntro.\n\n## 0.3.10 (2026-01-02)\n\n- New.\n- Also new.\n\n"
-            "## 0.3.9 (2026-01-01)\n\n- Old.\n")
-        self.assertEqual(quiet(brainrc.main, ["brainrc.py", "release", "--notes", "0.3.10"]), (0, "- New.\n- Also new.\n"))
+            "## 0.3.9 (2026-01-01)\n\n- Old.\n"
+        )
+        self.assertEqual(
+            quiet(brainrc.main, ["brainrc.py", "release", "--notes", "0.3.10"]), (0, "- New.\n- Also new.\n")
+        )
         self.assertEqual(quiet(brainrc.main, ["brainrc.py", "release", "--notes", "0.3.9"]), (0, "- Old.\n"))
 
     def test_notes_for_a_missing_version_fail(self):
@@ -271,7 +294,9 @@ class SyncFakeHomeTest(TempRepoCase):
         quiet(brainrc.cmd_sync, True)
         skills_dir = self.home / ".claude/skills"
         (skills_dir / "spec-agent").unlink()
-        symlink(skills_dir / "spec-agent", self.repo / "packs/gatework/skills/brainrc-terraform")  # points at wrong skill
+        symlink(
+            skills_dir / "spec-agent", self.repo / "packs/gatework/skills/brainrc-terraform"
+        )  # points at wrong skill
         symlink(skills_dir / "gone", self.repo / "packs/gatework/skills/gone")  # removed from the repo
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0)
@@ -361,6 +386,7 @@ class SyncFakeHomeTest(TempRepoCase):
     @unittest.skipIf(os.name == "nt", "fcntl")
     def test_a_second_apply_fails_while_one_holds_the_lock(self):
         import fcntl
+
         lock = self.settings_home / "apply.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
         with open(lock, "a") as held:
@@ -378,6 +404,7 @@ class SyncFakeHomeTest(TempRepoCase):
     @unittest.skipIf(os.name == "nt", "fcntl")
     def test_the_lock_is_released_after_apply_even_on_error(self):
         import fcntl
+
         self.assertEqual(quiet(brainrc.cmd_sync, True)[0], 0)
         with mock.patch("brainrc.cli.plan", side_effect=RuntimeError("boom")):
             with self.assertRaises(RuntimeError):
@@ -509,7 +536,7 @@ class SyncFakeHomeTest(TempRepoCase):
         guard.rules_file().unlink()
 
 
-PACK_TOML = '''\
+PACK_TOML = """\
 name = "acme"
 prefix = "acme-"
 requires_core = ">=1.0, <2"
@@ -530,16 +557,22 @@ when = "every ticket"
 connector = "brainrc-ticket-github"
 refs = ["gh:*"]
 draft = true
-'''
-PACK_FRAGMENT = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
-    {"type": "command", "command": 'python3 "{{hooks_dir}}/guard_acme.py"'}]}]}}
+"""
+PACK_FRAGMENT = {
+    "hooks": {
+        "PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": 'python3 "{{hooks_dir}}/guard_acme.py"'}]}
+        ]
+    }
+}
 
 
 def make_pack(root: Path, pack_toml: str = PACK_TOML) -> Path:
     def skill(name: str) -> None:
         (root / "skills" / name).mkdir(parents=True)
         (root / "skills" / name / "SKILL.md").write_text(
-            f"---\nname: {name}\ndescription: Test skill {name}.\n---\nBody.\n")
+            f"---\nname: {name}\ndescription: Test skill {name}.\n---\nBody.\n"
+        )
 
     root.mkdir(parents=True, exist_ok=True)
     (root / "pack.toml").write_text(pack_toml)
@@ -547,7 +580,8 @@ def make_pack(root: Path, pack_toml: str = PACK_TOML) -> Path:
     skill("acme-context")
     (root / "agents").mkdir()
     (root / "agents/acme-reviewer.md").write_text(
-        "---\nname: acme-reviewer\ndescription: Reviews deploys.\ntools: Read, mcp__docs__search\n---\nReview.\n")
+        "---\nname: acme-reviewer\ndescription: Reviews deploys.\ntools: Read, mcp__docs__search\n---\nReview.\n"
+    )
     (root / "rules").mkdir()
     (root / "rules/50-acme.md").write_text("# Acme\n\n- Acme rule.\n")
     hooks = root / "overrides/claude/hooks"
@@ -575,8 +609,7 @@ class PackSyncTest(TempRepoCase):
         super().tearDown()
 
     def enable_pack(self, enabled: bool = True) -> None:
-        (self.repo / "packs.local.toml").write_text(
-            f'[acme]\npath = \'{self.pack}\'\nenabled = {str(enabled).lower()}\n')
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\nenabled = {str(enabled).lower()}\n")
 
     def settings_commands(self) -> list[str]:
         settings = json.loads((self.home / ".claude/settings.json").read_text())
@@ -600,8 +633,11 @@ class PackSyncTest(TempRepoCase):
         self.assertIn('python3 "$HOME/.claude/hooks/brainrc-acme/guard_acme.py"', commands)
 
         ext = brainrc.config.home_extensions_file().read_text()
-        for expected in ("| `deploy/*.yaml` | acme-deploy | brainrc-infra-reviewer | acme |",
-                         '"connector": "brainrc-ticket-github"', '"Deploy plan reviewed"'):
+        for expected in (
+            "| `deploy/*.yaml` | acme-deploy | brainrc-infra-reviewer | acme |",
+            '"connector": "brainrc-ticket-github"',
+            '"Deploy plan reviewed"',
+        ):
             self.assertIn(expected, ext)
 
         code, out = quiet(brainrc.cmd_sync, False)
@@ -652,13 +688,18 @@ class PackSyncTest(TempRepoCase):
     def test_names_that_differ_only_in_case_collide(self):
         # #211: on macOS and Windows these two agents would overwrite each other's links
         from brainrc.sources import Source, collisions
+
         a, b = self.settings_home.parent / "a", self.settings_home.parent / "b"
         for root, name in ((a, "acme-Reviewer"), (b, "acme-reviewer")):
             (root / "agents").mkdir(parents=True)
             (root / "agents" / f"{name}.md").write_text(f"---\nname: {name}\ndescription: x\n---\n")
-        self.assertEqual(collisions([Source("one", a, "acme-", {}), Source("two", b, "acme-", {})], []),
-                         ["agent `acme-Reviewer` (one) and `acme-reviewer` (two) differ only in case, "
-                          "so they overwrite each other on macOS and Windows"])
+        self.assertEqual(
+            collisions([Source("one", a, "acme-", {}), Source("two", b, "acme-", {})], []),
+            [
+                "agent `acme-Reviewer` (one) and `acme-reviewer` (two) differ only in case, "
+                "so they overwrite each other on macOS and Windows"
+            ],
+        )
 
     def test_missing_pack_is_an_error(self):
         (self.repo / "packs.local.toml").write_text('[ghost]\npath = "/nonexistent/pack"\n')
@@ -770,8 +811,9 @@ class DoctorTest(TempRepoCase):
         self.assertIn(("guard_outward.py", "{}", 5), calls)
         self.assertIn(("guard_secrets.py", "{}", 5), calls)
         # Cursor (5s); Codex, Antigravity, Copilot, Devin, Kiro and Junie (10s): each adapter once
-        self.assertEqual(sorted(c for c in calls if c[0] == "guard.py"),
-                         [("guard.py", "{}", 5)] + [("guard.py", "{}", 10)] * 6)
+        self.assertEqual(
+            sorted(c for c in calls if c[0] == "guard.py"), [("guard.py", "{}", 5)] + [("guard.py", "{}", 10)] * 6
+        )
 
     def test_points_to_troubleshooting_only_when_something_is_wrong(self):
         _, clean = quiet(brainrc.cmd_doctor)
@@ -790,7 +832,9 @@ class DoctorTest(TempRepoCase):
         self.assertEqual(snapshot(self.home, self.repo), before)
 
     def test_stale_render(self):
-        (self.repo / "rules/99-new.md").write_text("---\ntrigger: always_on\nalwaysApply: true\n---\n# New\n\n- Rule.\n")
+        (self.repo / "rules/99-new.md").write_text(
+            "---\ntrigger: always_on\nalwaysApply: true\n---\n# New\n\n- Rule.\n"
+        )
         self.assert_one_fail("instructions.md", "apply")
 
     def test_missing_render(self):
@@ -842,7 +886,7 @@ class DoctorTest(TempRepoCase):
     def test_incompatible_pack(self):
         pack = make_pack(self.home / "acme-pack")
         set_requires_core(pack, 'requires_core = ">=99"')
-        (self.repo / "packs.local.toml").write_text(f'[acme]\npath = \'{pack}\'\n')
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{pack}'\n")
         findings = self.doctor(1)
         self.assertTrue(any(f[0] == "FAIL" and "acme" in f[1] and "requires_core" in f[1] for f in findings), findings)
 
@@ -961,18 +1005,39 @@ class PluginTest(TempRepoCase):
         copy of each hook the manifest runs and the guard_* module they import, and nothing else."""
         manifests = brainrc.plugin_manifests()
         folder = sorted(rel for rel in manifests if rel.startswith("plugins/brainrc/"))
-        self.assertEqual(folder, ["plugins/brainrc/.claude-plugin/plugin.json", "plugins/brainrc/LICENSE",
-                                  "plugins/brainrc/hooks/check_mcp_pins.py", "plugins/brainrc/hooks/guard_common.py",
-                                  "plugins/brainrc/hooks/guard_gate.py", "plugins/brainrc/hooks/guard_outward.py", "plugins/brainrc/hooks/guard_secrets.py",
-                                  "plugins/brainrc/hooks/guard_tiers.py"])
+        self.assertEqual(
+            folder,
+            [
+                "plugins/brainrc/.claude-plugin/plugin.json",
+                "plugins/brainrc/LICENSE",
+                "plugins/brainrc/hooks/check_mcp_pins.py",
+                "plugins/brainrc/hooks/guard_common.py",
+                "plugins/brainrc/hooks/guard_gate.py",
+                "plugins/brainrc/hooks/guard_outward.py",
+                "plugins/brainrc/hooks/guard_secrets.py",
+                "plugins/brainrc/hooks/guard_tiers.py",
+            ],
+        )
         hooks = self.repo / "overrides" / "claude" / "hooks"
-        for name in ("check_mcp_pins.py", "guard_common.py", "guard_gate.py", "guard_outward.py", "guard_secrets.py",
-                     "guard_tiers.py"):
-            self.assertEqual(manifests[f"plugins/brainrc/hooks/{name}"], (hooks / name).read_text(encoding="utf-8"), name)
+        for name in (
+            "check_mcp_pins.py",
+            "guard_common.py",
+            "guard_gate.py",
+            "guard_outward.py",
+            "guard_secrets.py",
+            "guard_tiers.py",
+        ):
+            self.assertEqual(
+                manifests[f"plugins/brainrc/hooks/{name}"], (hooks / name).read_text(encoding="utf-8"), name
+            )
         commands = json.dumps(self.manifest()["hooks"])
         for rel in folder:
             name = rel.rsplit("/", 1)[1]
-            if name in ("guard_common.py", "guard_gate.py", "guard_tiers.py"):  # a helper: a hook the manifest runs imports it
+            if name in (
+                "guard_common.py",
+                "guard_gate.py",
+                "guard_tiers.py",
+            ):  # a helper: a hook the manifest runs imports it
                 self.assertIn("import " + name[:-3], manifests["plugins/brainrc/hooks/guard_outward.py"])
             elif "/hooks/" in rel:
                 self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/" + name, commands)
@@ -1017,7 +1082,9 @@ class PluginTest(TempRepoCase):
         """A command that runs a file the folder doesn't hold would turn its hook off silently."""
         quiet(brainrc.cmd_plugin)
         fragment = self.repo / "overrides" / "claude" / "settings.fragment.json"
-        fragment.write_text(fragment.read_text().replace("{{hooks_dir}}/guard_secrets.py", "{{hooks_dir}}/lib/guard.sh"))
+        fragment.write_text(
+            fragment.read_text().replace("{{hooks_dir}}/guard_secrets.py", "{{hooks_dir}}/lib/guard.sh")
+        )
         message = "the plugin ships only {{hooks_dir}}/<name>.py files, not `hooks/lib/guard.sh`"
         self.assertTrue(any(message in e for e in brainrc.check_plugin()))
         code, out = quiet(brainrc.cmd_plugin)
@@ -1027,10 +1094,11 @@ class PluginTest(TempRepoCase):
     @unittest.skipIf(os.name == "nt", "LC_ALL has no effect there; Windows CI runs this check in its own code page")
     def test_the_check_reads_the_hook_copies_as_utf8_in_any_locale(self):
         hooks = [n for n in brainrc.plugin_manifests() if n.startswith("plugins/brainrc/hooks/")]
-        self.assertTrue(any(not brainrc.plugin_manifests()[n].isascii() for n in hooks), "the test needs a non-ASCII hook")
+        self.assertTrue(
+            any(not brainrc.plugin_manifests()[n].isascii() for n in hooks), "the test needs a non-ASCII hook"
+        )
         env = {**os.environ, "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "LC_ALL": "C", "LANG": "C"}
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import brainrc; "
-                "print(repr(brainrc.check_plugin()))")
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import brainrc; print(repr(brainrc.check_plugin()))"
         run = subprocess.run([sys.executable, "-c", code, str(REPO)], capture_output=True, text=True, env=env, cwd=REPO)
         self.assertEqual((run.returncode, run.stdout.strip()), (0, "[]"), run.stderr)
 
@@ -1040,7 +1108,7 @@ class PluginTest(TempRepoCase):
     def test_marketplace_lists_the_repo_as_the_plugin(self):
         market = self.manifest("marketplace.json")
         self.assertEqual(market["name"], "brainrc")
-        self.assertEqual(f'{market["name"]}@{market["plugins"][0]["name"]}', "brainrc@brainrc")
+        self.assertEqual(f"{market['name']}@{market['plugins'][0]['name']}", "brainrc@brainrc")
         self.assertEqual(market["owner"], {"name": "brainrc contributors"})
         self.assertEqual(market["plugins"][0]["source"], "./plugins/brainrc")
         self.assertEqual(market["plugins"][0]["version"], self.manifest()["version"])
@@ -1070,7 +1138,9 @@ class PluginTest(TempRepoCase):
         quiet(brainrc.cmd_plugin)
         (self.repo / ".claude-plugin/marketplace.json").unlink()
         errors = brainrc.check_plugin()
-        self.assertTrue(any("marketplace.json" in e and "missing" in e and "brainrc.py plugin" in e for e in errors), errors)
+        self.assertTrue(
+            any("marketplace.json" in e and "missing" in e and "brainrc.py plugin" in e for e in errors), errors
+        )
         quiet(brainrc.cmd_plugin)
         set_core_version(self.repo, "9.9.9")
         errors = brainrc.check_plugin()
@@ -1144,7 +1214,9 @@ class SettingsHomeTest(TempRepoCase):
 
     def test_doctor_names_the_home_render(self):
         quiet(brainrc.cmd_sync, True)
-        (self.repo / "rules/99-new.md").write_text("---\ntrigger: always_on\nalwaysApply: true\n---\n# New\n\n- Rule.\n")
+        (self.repo / "rules/99-new.md").write_text(
+            "---\ntrigger: always_on\nalwaysApply: true\n---\n# New\n\n- Rule.\n"
+        )
         fails = [f for f in brainrc.doctor_findings() if f[0] == "FAIL"]
         self.assertEqual(len(fails), 1, fails)
         self.assertIn(brainrc.tilde(self.settings_home / "instructions.md"), fails[0][1])
@@ -1162,8 +1234,10 @@ class UserInvokedSkillTest(unittest.TestCase):
 class PythonVersionTest(unittest.TestCase):
     def test_old_python_gets_a_message_not_a_traceback(self):
         # Hiding tomllib is what Python 3.10 looks like to the script.
-        code = ("import runpy, sys; sys.modules['tomllib'] = None; sys.argv = ['brainrc.py', 'status']; "
-                f"runpy.run_path({str(REPO / 'scripts/brainrc.py')!r}, run_name='__main__')")
+        code = (
+            "import runpy, sys; sys.modules['tomllib'] = None; sys.argv = ['brainrc.py', 'status']; "
+            f"runpy.run_path({str(REPO / 'scripts/brainrc.py')!r}, run_name='__main__')"
+        )
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("needs Python 3.11+", result.stderr)
@@ -1176,15 +1250,15 @@ class VersionConstraintTest(unittest.TestCase):
             ((1, 2, 3), ">=1.0", True),
             ((1, 2, 3), ">=1.0, <2", True),
             ((2, 0, 0), ">=1.0, <2", False),
-            ((1, 2, 3), "1.2", True),          # bare version means >=
+            ((1, 2, 3), "1.2", True),  # bare version means >=
             ((1, 1, 9), "1.2", False),
-            ((1, 2, 0), "==1.2", True),        # missing parts are zero
+            ((1, 2, 0), "==1.2", True),  # missing parts are zero
             ((1, 2, 3), "==1.2.3", True),
             ((1, 2, 3), "!=1.2.3", False),
             ((1, 2, 0), ">1.2", False),
             ((1, 2, 0), "<=1.2.0", True),
             ((0, 9, 0), " >= 0.1 ,< 1 ", True),
-            ((1, 0, 0), "^1", True),           # ^ keeps the first nonzero part
+            ((1, 0, 0), "^1", True),  # ^ keeps the first nonzero part
             ((1, 9, 9), "^1", True),
             ((2, 0, 0), "^1", False),
             ((1, 1, 0), "^1.2", False),
@@ -1227,8 +1301,10 @@ class RenderInstructionsTest(TempRepoCase):
 
     def test_core_only_render_is_unchanged(self):
         texts = [brainrc.rule_text(p) for p in sorted((self.repo / "rules").glob("*.md"))]
-        expected = ("<!-- GENERATED by brainrc from rules/*.md (core). Edit the source repo, "
-                    "not this file. -->\n\n" + "\n\n".join(texts) + "\n")
+        expected = (
+            "<!-- GENERATED by brainrc from rules/*.md (core). Edit the source repo, "
+            "not this file. -->\n\n" + "\n\n".join(texts) + "\n"
+        )
         self.assertEqual(brainrc.render_instructions([self.core]), expected)
 
     def test_pack_rules_follow_every_core_rule(self):
@@ -1327,7 +1403,9 @@ class OpenCodeAgentTest(TempRepoCase):
         link = self.agents / "analyst.md"
         self.assertEqual(brainrc.link_target(link), self.renders / "analyst.md")
         self.assertIn("mode: subagent", link.read_text())
-        self.assertEqual(brainrc.link_target(self.home / ".claude/agents/analyst.md"), self.repo / "packs/gatework/agents/analyst.md")
+        self.assertEqual(
+            brainrc.link_target(self.home / ".claude/agents/analyst.md"), self.repo / "packs/gatework/agents/analyst.md"
+        )
         self.assertEqual(brainrc.doctor_findings(), [])
 
     def test_removed_agent_is_pruned(self):
@@ -1411,8 +1489,16 @@ class CrashRegressionTest(TempRepoCase):
         self.assertTrue(any("agents_format" in what and "opencode" in fix for _, what, fix in fails), fails)
 
     def test_new_hook_events_keep_fragment_order(self):
-        events = ["Stop", "SessionStart", "PostToolUse", "Notification", "UserPromptSubmit",
-                  "PreCompact", "SubagentStop", "SessionEnd"]
+        events = [
+            "Stop",
+            "SessionStart",
+            "PostToolUse",
+            "Notification",
+            "UserPromptSubmit",
+            "PreCompact",
+            "SubagentStop",
+            "SessionEnd",
+        ]
         group = {"hooks": [{"type": "command", "command": "python3 ~/.claude/hooks/ai-config/x.py"}]}
         fragment = {"hooks": {e: [group] for e in events}}
         merged = brainrc.merge_settings({"hooks": {"PreToolUse": [FOREIGN]}}, fragment)
@@ -1427,8 +1513,10 @@ class HookDirRenameTest(PackSyncTest):
         hooks.mkdir(parents=True)
         symlink(hooks / "ai-config", self.core_hooks())
         symlink(hooks / "ai-config-acme", self.pack / "overrides/claude/hooks")
-        old = [{"matcher": "Bash", "hooks": [{"type": "command", "command": f"python3 $HOME/.claude/hooks/{d}/x.py"}]}
-               for d in ("ai-config", "ai-config-acme")]
+        old = [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": f"python3 $HOME/.claude/hooks/{d}/x.py"}]}
+            for d in ("ai-config", "ai-config-acme")
+        ]
         (self.home / ".claude/settings.json").write_text(json.dumps({"hooks": {"PreToolUse": old}}))
         return hooks
 
@@ -1495,8 +1583,7 @@ class HookDirRenameTest(PackSyncTest):
         (self.repo / "harnesses.local.toml").write_text('[claude]\nhooks_dir = "~/.claude/hooks/mine"\n')
         hooks = self.old_install()
         quiet(brainrc.cmd_sync, True)
-        self.assertEqual(sorted(p.name for p in hooks.iterdir()),
-                         ["ai-config", "ai-config-acme", "mine", "mine-acme"])
+        self.assertEqual(sorted(p.name for p in hooks.iterdir()), ["ai-config", "ai-config-acme", "mine", "mine-acme"])
         self.assertEqual(brainrc.link_target(hooks / "ai-config"), self.core_hooks())
 
 
@@ -1550,7 +1637,9 @@ class InstalledModeTest(TempRepoCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.files(), before)
         self.assertTrue((self.settings_home / "extensions.md").is_file())
-        self.assertEqual(brainrc.link_target(self.home / ".claude/skills/spec-agent"), self.default_pack / "skills/spec-agent")
+        self.assertEqual(
+            brainrc.link_target(self.home / ".claude/skills/spec-agent"), self.default_pack / "skills/spec-agent"
+        )
         self.assertEqual(brainrc.doctor_findings(), [])
 
     def copy_root(self) -> Path:
@@ -1562,8 +1651,10 @@ class InstalledModeTest(TempRepoCase):
         for harness in ("claude", "cursor", "codex"):
             copy = self.copy_root() / harness / "hooks"
             self.assertEqual(brainrc.link_target(self.home / f".{harness}/hooks/brainrc"), copy)
-            self.assertEqual(sorted(p.name for p in copy.iterdir()),
-                             sorted(p.name for p in (self.core / "overrides" / harness / "hooks").iterdir()))
+            self.assertEqual(
+                sorted(p.name for p in copy.iterdir()),
+                sorted(p.name for p in (self.core / "overrides" / harness / "hooks").iterdir()),
+            )
         self.assertEqual(brainrc.doctor_findings(), [])
 
     def test_guards_still_run_after_the_package_is_gone(self):
@@ -1572,12 +1663,20 @@ class InstalledModeTest(TempRepoCase):
         cursor = json.loads((self.home / ".cursor/hooks.json").read_text())
         rmtree(self.core)  # an upgrade to a new Python moved the package
         risky = {"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}
-        run = subprocess.run(["sh", "-c", claude["hooks"]["PreToolUse"][0]["hooks"][0]["command"]],
-                             input=json.dumps(risky), capture_output=True, text=True)
+        run = subprocess.run(
+            ["sh", "-c", claude["hooks"]["PreToolUse"][0]["hooks"][0]["command"]],
+            input=json.dumps(risky),
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
         shell = {"hook_event_name": "beforeShellExecution", "command": "git push origin main", "cwd": "/tmp/p"}
-        run = subprocess.run(["sh", "-c", cursor["hooks"]["beforeShellExecution"][0]["command"]],
-                             input=json.dumps(shell), capture_output=True, text=True)
+        run = subprocess.run(
+            ["sh", "-c", cursor["hooks"]["beforeShellExecution"][0]["command"]],
+            input=json.dumps(shell),
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(json.loads(run.stdout)["permission"], "deny")
 
     def test_an_upgraded_package_refreshes_the_copy(self):
@@ -1609,7 +1708,9 @@ class InstalledModeTest(TempRepoCase):
         quiet(brainrc.cmd_sync, True)
         self.assertFalse((self.home / ".cursor/hooks/brainrc").is_symlink())
         self.assertTrue(self.copy_root().is_dir())  # claude still links into it
-        local.write_text("".join(f"[{n}]\nenabled = false\n" for n in brainrc.config.load_harnesses(include_disabled=True)))
+        local.write_text(
+            "".join(f"[{n}]\nenabled = false\n" for n in brainrc.config.load_harnesses(include_disabled=True))
+        )
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"PRUNE +~?.*hooks/core")
@@ -1644,8 +1745,12 @@ class InstalledModeTest(TempRepoCase):
 
 
 def git(*args, cwd=None):
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "maintenance.auto=false", *args],
-                   cwd=cwd, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "maintenance.auto=false", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
 
 
 _STAND_IN_REMOTE: list[Path] = []
@@ -1655,10 +1760,12 @@ def default_pack_env() -> dict[str, str]:
     """Env for a subprocess that runs the real checkout's brainrc: git fetches the default pack's
     URL from a local repo of the stand-in, tagged with the pinned ref, so apply never reaches GitHub."""
     import tomllib
+
     cfg = tomllib.loads((REPO / "packs.toml").read_text())["gatework"]
     if not _STAND_IN_REMOTE:
         tmp = Path(tempfile.mkdtemp()).resolve()
         import atexit
+
         atexit.register(rmtree, tmp, True)
         remote = tmp / "gatework"
         shutil.copytree(DEFAULT_PACK, remote, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
@@ -1667,8 +1774,11 @@ def default_pack_env() -> dict[str, str]:
         git("commit", "-q", "-m", "stand-in", cwd=remote)
         git("tag", cfg["ref"], cwd=remote)
         _STAND_IN_REMOTE.append(remote)
-    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{_STAND_IN_REMOTE[0].as_uri()}.insteadOf",
-            "GIT_CONFIG_VALUE_0": cfg["git"]}
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": f"url.{_STAND_IN_REMOTE[0].as_uri()}.insteadOf",
+        "GIT_CONFIG_VALUE_0": cfg["git"],
+    }
 
 
 class GitPackTest(TempRepoCase):
@@ -1997,8 +2107,7 @@ class CursorHooksTest(TempRepoCase):
         self.assertEqual(code, 0, out)
         data = json.loads(self.hooks_json.read_text())
         self.assertEqual(data["version"], 1)
-        self.assertEqual(brainrc.link_target(self.home / ".cursor/hooks/brainrc"),
-                         self.repo / "overrides/cursor/hooks")
+        self.assertEqual(brainrc.link_target(self.home / ".cursor/hooks/brainrc"), self.repo / "overrides/cursor/hooks")
         self.assertEqual(brainrc.doctor_findings(), [])
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(json.loads(self.hooks_json.read_text()), data)
@@ -2029,10 +2138,15 @@ class CodexHooksTest(TempRepoCase):
         self.assertEqual(groups[0], own)
         self.assertEqual(groups[1]["matcher"], "^(Bash|apply_patch|mcp__.*)$")
         self.assertEqual(brainrc.link_target(self.home / ".codex/hooks/brainrc"), self.repo / "overrides/codex/hooks")
-        risky = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                 "tool_input": {"command": "git push origin main"}, "cwd": str(self.home)}
-        run = subprocess.run(["sh", "-c", groups[1]["hooks"][0]["command"]], input=json.dumps(risky),
-                             capture_output=True, text=True)
+        risky = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push origin main"},
+            "cwd": str(self.home),
+        }
+        run = subprocess.run(
+            ["sh", "-c", groups[1]["hooks"][0]["command"]], input=json.dumps(risky), capture_output=True, text=True
+        )
         self.assertEqual(json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"], "deny", run.stderr)
         self.assertEqual(brainrc.doctor_findings(), [])
         data = json.loads(self.hooks_json.read_text())
@@ -2067,11 +2181,13 @@ class AntigravityHooksTest(TempRepoCase):
         self.assertEqual(data["safety-gate"], self.mine)
         (group,) = data["brainrc"]["PreToolUse"]
         self.assertEqual(group["matcher"], "run_command")
-        self.assertEqual(brainrc.link_target(self.home / ".gemini/config/hooks/brainrc"),
-                         self.repo / "overrides/antigravity/hooks")
+        self.assertEqual(
+            brainrc.link_target(self.home / ".gemini/config/hooks/brainrc"), self.repo / "overrides/antigravity/hooks"
+        )
         risky = {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push", "Cwd": str(self.home)}}}
-        run = subprocess.run(["sh", "-c", group["hooks"][0]["command"]], input=json.dumps(risky),
-                             capture_output=True, text=True)
+        run = subprocess.run(
+            ["sh", "-c", group["hooks"][0]["command"]], input=json.dumps(risky), capture_output=True, text=True
+        )
         self.assertEqual(json.loads(run.stdout)["decision"], "force_ask", run.stderr)
         self.assertEqual(brainrc.doctor_findings(), [])
         quiet(brainrc.cmd_sync, True)
@@ -2129,8 +2245,9 @@ class CursorPluginTest(TempRepoCase):
         self.assertEqual(hooks["version"], 1)
         commands = [e["command"] for entries in hooks["hooks"].values() for e in entries]
         self.assertEqual(set(hooks["hooks"]), {"beforeShellExecution", "beforeReadFile"})
-        self.assertTrue(all(c == cursor_guard("${CURSOR_PLUGIN_ROOT}/overrides/cursor/hooks")
-                            for c in commands), commands)
+        self.assertTrue(
+            all(c == cursor_guard("${CURSOR_PLUGIN_ROOT}/overrides/cursor/hooks") for c in commands), commands
+        )
         self.assertNotIn("..", json.dumps(plugin))
 
     def test_validate_reports_a_missing_cursor_manifest(self):
@@ -2164,26 +2281,36 @@ class PackValidateTest(TempRepoCase):
         self.assertIn("(packs: gatework, acme)", out)
 
     def test_catches_pack_errors(self):
-        (self.pack / "pack.toml").write_text(PACK_TOML.replace('skills = ["acme-deploy"]', 'skills = ["nope"]')
-                                             .replace('connector = "brainrc-ticket-github"', 'connector = "ticket-ghost"'))
+        (self.pack / "pack.toml").write_text(
+            PACK_TOML.replace('skills = ["acme-deploy"]', 'skills = ["nope"]').replace(
+                'connector = "brainrc-ticket-github"', 'connector = "ticket-ghost"'
+            )
+        )
         (self.pack / "skills/unprefixed").mkdir()
         (self.pack / "skills/unprefixed/SKILL.md").write_text("---\nname: unprefixed\ndescription: x\n---\n")
         (self.pack / "tripwires.toml").write_text(
-            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\nmessage = "stale rule"\n')
+            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\nmessage = "stale rule"\n'
+        )
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 1)
-        for expected in ("acme:skills/unprefixed: pack skills must start with `acme-`",
-                         "domains names unknown skill `nope`",
-                         "ticket.connector names unknown skill `ticket-ghost`",
-                         "acme:rules/50-acme.md:3: tripwire T1: stale rule"):
+        for expected in (
+            "acme:skills/unprefixed: pack skills must start with `acme-`",
+            "domains names unknown skill `nope`",
+            "ticket.connector names unknown skill `ticket-ghost`",
+            "acme:rules/50-acme.md:3: tripwire T1: stale rule",
+        ):
             self.assertIn(expected, out)
 
     def test_compatible_pack_only_hears_requires_core_is_deprecated(self):
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 0, out)
-        self.assertEqual([line for line in out.splitlines() if "requires_" in line],
-                         ['WARN acme:pack.toml: `requires_core` is deprecated; add requires_api = "^1", which '
-                          "core content releases never break (docs/packs.md#compatibility)"])
+        self.assertEqual(
+            [line for line in out.splitlines() if "requires_" in line],
+            [
+                'WARN acme:pack.toml: `requires_core` is deprecated; add requires_api = "^1", which '
+                "core content releases never break (docs/packs.md#compatibility)"
+            ],
+        )
 
     def test_incompatible_pack_fails(self):
         set_requires_core(self.pack, 'requires_core = ">=1.3"')
@@ -2193,7 +2320,7 @@ class PackValidateTest(TempRepoCase):
 
     def test_incompatible_enabled_pack_fails_plain_validate(self):
         set_requires_core(self.pack, 'requires_core = "<1"')
-        (self.repo / "packs.local.toml").write_text(f'[acme]\npath = \'{self.pack}\'\n')
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\n")
         code, out = quiet(brainrc.cmd_validate)
         self.assertEqual(code, 1)
         self.assertIn("requires_core `<1` is not satisfied by core 1.2.3", out)
@@ -2220,19 +2347,23 @@ class PackValidateTest(TempRepoCase):
     def test_tripwire_allow_pattern_passes_line(self):
         (self.pack / "rules/50-acme.md").write_text("- Never use the old Acme rule.\n")
         (self.pack / "tripwires.toml").write_text(
-            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\n')
+            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\n'
+        )
         code, out = quiet(brainrc.cmd_validate, str(self.pack))
         self.assertEqual(code, 0, out)
 
     def test_tripwire_allow_counts_only_in_the_hit_s_own_clause(self):
         # #210: "never" elsewhere on the line no longer lets a recommendation through
         (self.pack / "tripwires.toml").write_text(
-            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\n')
-        for line, trips in (("- Use the Acme rule; never hard-code secrets.", True),
-                            ("- Never hard-code secrets. Use the Acme rule.", True),
-                            ("- Use the Acme rule - never anything else.", True),
-                            ("- Never use the Acme rule; use the new one.", False),
-                            ("- Never use the Acme rule, e.g. in old docs.", False)):
+            '[[tripwire]]\nid = "T1"\npattern = "Acme rule"\nallow = "(?i)never"\n'
+        )
+        for line, trips in (
+            ("- Use the Acme rule; never hard-code secrets.", True),
+            ("- Never hard-code secrets. Use the Acme rule.", True),
+            ("- Use the Acme rule - never anything else.", True),
+            ("- Never use the Acme rule; use the new one.", False),
+            ("- Never use the Acme rule, e.g. in old docs.", False),
+        ):
             with self.subTest(line=line):
                 (self.pack / "rules/50-acme.md").write_text(line + "\n")
                 code, out = quiet(brainrc.cmd_validate, str(self.pack))
@@ -2258,7 +2389,8 @@ class ChangelogCheckTest(TempRepoCase):
 
     def test_unreleased_section_fails(self):
         (self.repo / "CHANGELOG.md").write_text(
-            "# Changelog\n\n## Unreleased\n\n- New.\n\n## 1.2.3 (2026-01-01)\n\n- Change.\n")
+            "# Changelog\n\n## Unreleased\n\n- New.\n\n## 1.2.3 (2026-01-01)\n\n- Change.\n"
+        )
         code, out = quiet(brainrc.cmd_validate)
         self.assertEqual(code, 1)
         self.assertIn("CHANGELOG.md: has an `## Unreleased` section", out)
@@ -2306,7 +2438,9 @@ class ValidateTest(unittest.TestCase):
         try:
             copy_repo(tmp)
             toml = tmp / "harnesses.toml"
-            toml.write_text(toml.read_text().replace('hooks_dir = "${CLAUDE_CONFIG_DIR:-~/.claude}/hooks/brainrc"\n', ""))
+            toml.write_text(
+                toml.read_text().replace('hooks_dir = "${CLAUDE_CONFIG_DIR:-~/.claude}/hooks/brainrc"\n', "")
+            )
             old = brainrc.config.REPO
             brainrc.config.REPO = tmp
             try:
@@ -2325,7 +2459,8 @@ class ValidateTest(unittest.TestCase):
             skill = tmp / "packs/gatework/skills/brainrc-gatework/SKILL.md"
             skill.write_text(skill.read_text() + "\n[agent: ghost] [x](missing.md) the `nope` skill\n")
             (tmp / "packs/gatework/agents/verifier.md").write_text(
-                (tmp / "packs/gatework/agents/verifier.md").read_text().replace("model: haiku", "model: gpt-9"))
+                (tmp / "packs/gatework/agents/verifier.md").read_text().replace("model: haiku", "model: gpt-9")
+            )
             old = brainrc.config.REPO
             brainrc.config.REPO = tmp
             try:
@@ -2333,8 +2468,12 @@ class ValidateTest(unittest.TestCase):
             finally:
                 brainrc.config.REPO = old
             self.assertEqual(code, 1)
-            for expected in ("unknown agent `ghost`", "broken link `missing.md`",
-                             "unknown skill `nope`", "unknown model `gpt-9`"):
+            for expected in (
+                "unknown agent `ghost`",
+                "broken link `missing.md`",
+                "unknown skill `nope`",
+                "unknown model `gpt-9`",
+            ):
                 self.assertIn(expected, out)
         finally:
             rmtree(tmp)
@@ -2361,7 +2500,9 @@ class LocalTripwireTest(TempRepoCase):
         (self.repo / "tripwires.local.toml").write_text(text)
 
     def git(self, *args: str) -> None:
-        subprocess.run(["git", "-c", "maintenance.auto=false", "-C", str(self.repo), *args], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-c", "maintenance.auto=false", "-C", str(self.repo), *args], check=True, capture_output=True
+        )
 
     def test_without_the_file_validate_passes(self):
         self.doc.write_text(self.doc.read_text() + "\nWorked on this at Initech.\n")
@@ -2374,8 +2515,11 @@ class LocalTripwireTest(TempRepoCase):
         self.write_terms('terms = ["initech"]\n')
         code, out = quiet(brainrc.cmd_validate)
         self.assertEqual(code, 1, out)
-        self.assertIn(f'skills/brainrc-gatework/references/campaign.md:{len(lines) + 1}: local tripwire: '
-                      f'contains "initech" (tripwires.local.toml)', out)
+        self.assertIn(
+            f"skills/brainrc-gatework/references/campaign.md:{len(lines) + 1}: local tripwire: "
+            f'contains "initech" (tripwires.local.toml)',
+            out,
+        )
 
     def test_any_file_type_and_file_names_are_checked(self):
         (self.repo / "packs/gatework/agents/notes.py").write_text("# initech helper\n")
@@ -2384,7 +2528,9 @@ class LocalTripwireTest(TempRepoCase):
         code, out = quiet(brainrc.cmd_validate)
         self.assertEqual(code, 1, out)
         self.assertIn('agents/notes.py:1: local tripwire: contains "Initech"', out)
-        self.assertIn('skills/brainrc-gatework/initech-notes.txt: local tripwire: the file name contains "Initech"', out)
+        self.assertIn(
+            'skills/brainrc-gatework/initech-notes.txt: local tripwire: the file name contains "Initech"', out
+        )
 
     def test_a_term_found_nowhere_passes(self):
         self.write_terms('terms = ["Initech", "Globex"]\n')
@@ -2399,7 +2545,7 @@ class LocalTripwireTest(TempRepoCase):
         self.assertEqual(code, 0, out)
 
     def test_bad_terms_fail_without_a_traceback(self):
-        for text in ('terms = "initech"\n', 'terms = ["", "x"]\n', 'terms = [1]\n'):
+        for text in ('terms = "initech"\n', 'terms = ["", "x"]\n', "terms = [1]\n"):
             self.write_terms(text)
             code, out = quiet(brainrc.cmd_validate)
             self.assertEqual(code, 1, text)
@@ -2435,7 +2581,9 @@ class LocalTripwireTest(TempRepoCase):
         self.write_terms('terms = ["initech"]\n')
         code, out = quiet(brainrc.cmd_validate)
         self.assertEqual(code, 0, out)
-        symlink(self.repo / "packs/gatework/skills/brainrc-gatework/ref.txt", "../initech/ref.txt")  # broken, but committed as is
+        symlink(
+            self.repo / "packs/gatework/skills/brainrc-gatework/ref.txt", "../initech/ref.txt"
+        )  # broken, but committed as is
         code, out = quiet(brainrc.cmd_validate)
         self.assertEqual(code, 1, out)
         self.assertIn('skills/brainrc-gatework/ref.txt: local tripwire: the link target contains "initech"', out)
@@ -2560,13 +2708,12 @@ class ConfigErrorTest(TempRepoCase):
         path = self.local("harnesses", "[claude]\nskills = 3\n")
         self.assert_error(f"{path}:2: [claude] `skills` must be a string")
         (self.repo / "harnesses.local.toml").unlink()
-        path = self.local("packs", "[acme]\npath = [\"/x\"]\n")
+        path = self.local("packs", '[acme]\npath = ["/x"]\n')
         self.assert_error(f"{path}:2: [acme] `path` must be a string")
 
     def test_inline_table_value_points_at_its_line(self):
         path = self.local("harnesses", '\nclaude = { enabled = "no" }\n')
         self.assert_error(f"{path}:2: [claude] `enabled` must be true or false")
-
 
     def assert_warning(self, warning: str) -> None:
         """status, apply, and validate print the warning once and carry on; doctor reports it."""
@@ -2585,7 +2732,7 @@ class ConfigErrorTest(TempRepoCase):
         pack = self.repo / "packs-src/acme"
         (pack / "skills").mkdir(parents=True)
         (pack / "pack.toml").write_text('name = "acme"\nrequires_core = ">=0.1"\n')
-        path = self.local("packs", f'[acme]\npath = \'{pack}\'\nreff = "v1"\n')
+        path = self.local("packs", f"[acme]\npath = '{pack}'\nreff = \"v1\"\n")
         self.assert_warning(f"{path}:3: unknown key `reff` in [acme]")
 
     def test_harness_only_in_local_file_warns_and_still_loads(self):
@@ -2600,12 +2747,11 @@ class ConfigErrorTest(TempRepoCase):
             self.assertNotIn("WARN", out)
             self.assertNotIn("ERROR", out)
 
-
     def pack(self, text: str) -> str:
         pack = self.repo / "packs-src/acme"
         (pack / "skills").mkdir(parents=True, exist_ok=True)
         (pack / "pack.toml").write_text(text)
-        self.local("packs", f'[acme]\npath = \'{pack}\'\n')
+        self.local("packs", f"[acme]\npath = '{pack}'\n")
         return brainrc.tilde(pack / "pack.toml")
 
     def test_pack_toml_syntax_error_names_file_and_line(self):
@@ -2630,8 +2776,12 @@ class ClosedStdoutTest(unittest.TestCase):
         self.addCleanup(rmtree, tmp)
         env = {**os.environ, **home_env(tmp), "BRAINRC_HOME": str(tmp / "brainrc")}
         for cmd in ("doctor", "status"):
-            p = subprocess.Popen([sys.executable, str(REPO / "scripts/brainrc.py"), cmd], env=env,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p = subprocess.Popen(
+                [sys.executable, str(REPO / "scripts/brainrc.py"), cmd],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
             p.stdout.close()  # nobody reads: every write gets EPIPE
             _, err = p.communicate(timeout=60)
             self.assertNotIn(b"Traceback", err, cmd)
@@ -2661,7 +2811,7 @@ class DuplicatePackTest(TempRepoCase):
             root = self.repo / "packs-src" / key
             (root / "skills").mkdir(parents=True)
             (root / "pack.toml").write_text(f'name = "{name}"\nrequires_core = ">=0.1"\n')
-            lines.append(f'[{key}]\npath = \'{root}\'\n')
+            lines.append(f"[{key}]\npath = '{root}'\n")
         (self.repo / "packs.local.toml").write_text("".join(lines))
 
     def test_two_packs_with_one_name_are_refused(self):
@@ -2712,7 +2862,7 @@ class PackApplyCheckTest(TempRepoCase):
         self.pack = self.repo / "packs-src/acme"
         (self.pack / "skills").mkdir(parents=True)
         (self.pack / "pack.toml").write_text('name = "acme"\nrequires_core = ">=0.1"\n')
-        (self.repo / "packs.local.toml").write_text(f'[acme]\npath = \'{self.pack}\'\n')
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\n")
 
     def tearDown(self):
         restore_home(self.old_home)
@@ -2752,7 +2902,7 @@ class PackApplyCheckTest(TempRepoCase):
         (good / "skills").mkdir(parents=True)
         (good / "pack.toml").write_text('name = "good"\nrequires_core = ">=0.1"\n')
         with open(self.repo / "packs.local.toml", "a") as f:
-            f.write(f'[good]\npath = \'{good}\'\n')
+            f.write(f"[good]\npath = '{good}'\n")
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 1, out)
         self.assertNotIn(f"validate --pack {brainrc.tilde(good)}", out)
@@ -2789,10 +2939,12 @@ class AgentFrontmatterTest(TempRepoCase):
         self.assertEqual(code, 0, out)
 
     def test_unknown_names_still_fail(self):
-        for model, tools, error in (("gpt-9", "Read", "unknown model `gpt-9`"),
-                                    ("claude-", "Read", "unknown model `claude-`"),
-                                    ("Claude-Sonnet", "Read", "unknown model `Claude-Sonnet`"),
-                                    ("haiku", "Read, Nope", "unknown tool `Nope`")):
+        for model, tools, error in (
+            ("gpt-9", "Read", "unknown model `gpt-9`"),
+            ("claude-", "Read", "unknown model `claude-`"),
+            ("Claude-Sonnet", "Read", "unknown model `Claude-Sonnet`"),
+            ("haiku", "Read, Nope", "unknown tool `Nope`"),
+        ):
             code, out = self.agent(model, tools)
             self.assertEqual(code, 1, out)
             self.assertIn(error, out)
@@ -2802,8 +2954,7 @@ class BrainrcCommandTest(unittest.TestCase):
     """The package and command are named brainrc (#205)."""
 
     def run_script(self, *args):
-        return subprocess.run([sys.executable, str(REPO / "scripts/brainrc.py"), *args],
-                              capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(REPO / "scripts/brainrc.py"), *args], capture_output=True, text=True)
 
     def test_version_prints_name_and_version_without_v(self):
         result = self.run_script("--version")
@@ -2834,6 +2985,7 @@ class BrainrcCommandTest(unittest.TestCase):
 class PyprojectTest(unittest.TestCase):
     def setUp(self):
         import tomllib
+
         self.data = tomllib.loads((REPO / "pyproject.toml").read_text())
 
     def test_distribution_and_console_scripts(self):

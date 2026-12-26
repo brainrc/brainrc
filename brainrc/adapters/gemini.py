@@ -5,6 +5,7 @@ it goes on for Gemini Code Assist Standard and Enterprise and for paid API keys.
 with Antigravity, so harnesses.toml keeps it off by default: `[gemini] enabled = true` in
 harnesses.local.toml turns it on. Its settings.json holds both the hooks and the MCP servers.
 """
+
 from __future__ import annotations
 
 from .base import Adapter, server_entry

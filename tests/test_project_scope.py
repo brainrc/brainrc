@@ -1,5 +1,6 @@
 """Project scope (#282): `apply` in a repo with brainrc.toml writes that repo's agent files, and
 `status` shows the user scope and the project."""
+
 import os
 import shutil
 import sys
@@ -16,10 +17,21 @@ from brainrc import lock, project  # noqa: E402
 from brainrc.config import tilde  # noqa: E402
 from brainrc.project import import_block  # noqa: E402
 
-TEAM_TOML = PACK_TOML.replace('name = "acme"', 'name = "team"').replace('prefix = "acme-"', 'prefix = "team-"') \
+TEAM_TOML = (
+    PACK_TOML.replace('name = "acme"', 'name = "team"')
+    .replace('prefix = "acme-"', 'prefix = "team-"')
     .replace('requires_core = ">=1.0, <2"', 'requires_core = ">=0"')
-FIXTURE_SKILLS = ["brainrc-aws", "brainrc-gatework", "brainrc-kubernetes", "brainrc-terraform",
-                  "brainrc-ticket-github", "brainrc-ticket-jira", "brainrc-work", "spec-agent"]
+)
+FIXTURE_SKILLS = [
+    "brainrc-aws",
+    "brainrc-gatework",
+    "brainrc-kubernetes",
+    "brainrc-terraform",
+    "brainrc-ticket-github",
+    "brainrc-ticket-jira",
+    "brainrc-work",
+    "spec-agent",
+]
 
 
 def make_team_pack(root: Path) -> Path:
@@ -41,6 +53,7 @@ def make_team_pack(root: Path) -> Path:
 def gatework_remote(tmp: Path) -> str:
     """A bare repo standing in for brainrc/gatework, tagged v1 and v2 (v2 adds brainrc-new). Returns its URL."""
     from test_brainrc import DEFAULT_PACK, git
+
     work = tmp / "gatework-work"
     shutil.copytree(DEFAULT_PACK, work, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
     git("init", "-q", "-b", "main", cwd=work)
@@ -101,8 +114,11 @@ class ProjectCase(TempRepoCase):
         return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
 
     def project_files(self) -> dict[str, bytes]:
-        return {p.relative_to(self.proj).as_posix(): p.read_bytes() for p in sorted(self.proj.rglob("*"))
-                if p.is_file() and ".git" not in p.relative_to(self.proj).parts}
+        return {
+            p.relative_to(self.proj).as_posix(): p.read_bytes()
+            for p in sorted(self.proj.rglob("*"))
+            if p.is_file() and ".git" not in p.relative_to(self.proj).parts
+        }
 
 
 class FindProjectTest(ProjectCase):
@@ -177,7 +193,7 @@ class ApplyTest(ProjectCase):
         self.assertIn("PRUNE     project   .agents/skills/brainrc-work/", out)
         self.assertEqual(self.skills(), [])
         self.assertFalse((self.proj / ".agents").exists())
-        self.assertNotIn("outputs", lock.read(self.proj / "brainrc.lock"))
+        self.assertNotIn("outputs", lock.read(self.proj / "brainrc.lock"))  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         self.assertTrue((self.home / ".claude/skills/brainrc-work").is_symlink())  # the user's own stays
 
     def test_exclude_leaves_an_item_out(self):
@@ -197,8 +213,10 @@ class ApplyTest(ProjectCase):
         self.assertIn("- Team rule.", agents)
         self.assertTrue(agents.endswith("<!-- brainrc:end -->\n"))
         block = project.BLOCK.search(agents)[0]
-        self.assertEqual(lock.read(self.proj / "brainrc.lock")["blocks"],
-                         {"AGENTS.md": lock.digest(block.encode()), "CLAUDE.md": lock.digest(import_block().encode())})
+        self.assertEqual(
+            lock.read(self.proj / "brainrc.lock")["blocks"],
+            {"AGENTS.md": lock.digest(block.encode()), "CLAUDE.md": lock.digest(import_block().encode())},
+        )
 
 
 class MachineLocalTest(ProjectCase):
@@ -303,13 +321,13 @@ class AgentsBlockTest(ProjectCase):
     def test_turning_the_pack_off_removes_only_the_block(self):
         (self.proj / "AGENTS.md").write_text("# My repo\n")
         self.apply()
-        self.manifest('[packs.gatework]\nenabled = false\n')
+        self.manifest("[packs.gatework]\nenabled = false\n")
         self.apply()
         self.assertEqual((self.proj / "AGENTS.md").read_text(), "# My repo\n")
 
     def test_a_file_that_was_only_the_block_is_removed(self):
         self.apply()
-        self.manifest('[packs.gatework]\nenabled = false\n')
+        self.manifest("[packs.gatework]\nenabled = false\n")
         self.apply()
         self.assertFalse((self.proj / "AGENTS.md").exists())
 
@@ -318,6 +336,7 @@ class GitPackProjectTest(ProjectCase):
     def setUp(self):
         super().setUp()
         from test_brainrc import git
+
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         work = make_team_pack(self.tmp / "work")
         git("init", "-q", "-b", "main", cwd=work)
@@ -386,8 +405,12 @@ class LockFormatTest(unittest.TestCase):
                 self.assertEqual(lock.dumps(lock.loads(text)), text)
 
     def test_odd_keys_and_strings_are_quoted(self):
-        data = {"version": 1, "brainrc": "1.0.0", "scope": "project",
-                "outputs": {'a "b"/c.md': "sha256:" + "0" * 64, "x.md": "sha256:" + "1" * 64}}
+        data = {
+            "version": 1,
+            "brainrc": "1.0.0",
+            "scope": "project",
+            "outputs": {'a "b"/c.md': "sha256:" + "0" * 64, "x.md": "sha256:" + "1" * 64},
+        }
         text = lock.dumps(data)
         self.assertIn('"a \\"b\\"/c.md" = ', text)
         self.assertEqual(tomllib.loads(text)["outputs"], data["outputs"])

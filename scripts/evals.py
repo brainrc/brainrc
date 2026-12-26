@@ -520,11 +520,13 @@ def _dollars(text: str) -> float | None:
 def parse_prices(text: str) -> tuple[float, float]:
     """`"3,15"` -> dollars per million input and output tokens. Both must be finite and above zero:
     a zero price would make every run look free and switch the cap off."""
-    parts = [_dollars(p.strip()) for p in str(text).split(",")]
-    if len(parts) != 2 or None in parts:
+    fields = str(text).split(",")
+    usd_in = _dollars(fields[0].strip()) if len(fields) == 2 else None
+    usd_out = _dollars(fields[1].strip()) if len(fields) == 2 else None
+    if usd_in is None or usd_out is None:
         raise EvalError(f"--usd-per-mtok must be '<input>,<output>' dollars per million tokens, both above "
                         f"zero, got {text!r}")
-    return parts[0], parts[1]
+    return usd_in, usd_out
 
 
 def worst_cost(prompt: str, price: tuple[float, float]) -> float:

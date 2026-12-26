@@ -61,11 +61,11 @@ def run(args: list[str], cwd: Path) -> tuple[int, str, str]:
     token = secrets.token_hex(16)
     proc = subprocess.Popen([sys.executable, "-c", RUNNER, *args], cwd=cwd, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-    proc.stdin.write(token + "\n")
-    proc.stdin.close()
+    proc.stdin.write(token + "\n")  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
+    proc.stdin.close()  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     out = []
-    with proc.stdout:
-        for line in proc.stdout:
+    with proc.stdout:  # pyright: ignore[reportOptionalContextManager] - typed in #486
+        for line in proc.stdout:  # pyright: ignore[reportOptionalIterable] - typed in #486
             sys.stdout.write(line)
             out.append(line)
     sys.stdout.flush()
@@ -118,7 +118,7 @@ def check(cwd: Path, base: str, args: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--base", default="", help="the commit to compare the test count with")
     known, rest = parser.parse_known_args(argv)
     problems = check(Path.cwd(), known.base, [a for a in rest if a != "--"])

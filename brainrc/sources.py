@@ -349,20 +349,27 @@ def duplicate_packs(srcs: list[Source]) -> list[str]:
 def collisions(srcs: list[Source], exclude: list[str] | None = None) -> list[str]:
     """An item name two sources define. An item `exclude` leaves out (brainrc.local.toml's, unless
     given) is never installed, so it can't collide: excluding a default pack's copy is how a pack
-    that takes over one of its items is enabled beside it (#318)."""
+    that takes over one of its items is enabled beside it (#318). Names are compared lowercased
+    (not casefolded: `ß` and `ss` are two files there), since default macOS and Windows filesystems
+    hold `Review.md` and `review.md` as one file (#211)."""
     exclude = config.install_profile()[1] if exclude is None else exclude
     errors = []
     for kind in KINDS:
-        seen: dict[str, str] = {}
+        seen: dict[str, tuple[str, str]] = {}
         for src in srcs:
             for p in items(src, kind):
                 if excluded(src, p, exclude):
                     continue
                 name = item_name(p)
-                if name in seen:
-                    errors.append(f"{kind[:-1]} `{name}` is defined in both {seen[name]} and {src.name}")
+                if name.lower() not in seen:
+                    seen[name.lower()] = (name, src.name)
+                    continue
+                first, where = seen[name.lower()]
+                if first == name:
+                    errors.append(f"{kind[:-1]} `{name}` is defined in both {where} and {src.name}")
                 else:
-                    seen[name] = src.name
+                    errors.append(f"{kind[:-1]} `{first}` ({where}) and `{name}` ({src.name}) differ only in case, "
+                                  "so they overwrite each other on macOS and Windows")
     return errors
 
 

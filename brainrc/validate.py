@@ -309,18 +309,35 @@ def _check_tripwires(src: Source) -> list[str]:
                 continue
             scanned = scanned or p == pack_toml
             for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
-                if pattern.search(line) and not (allow and allow.search(line)):
+                if _tripped(line, pattern, allow):
                     errors.append(f"{src.rel(p)}:{n}: tripwire {tid}: {t.get('message', t['pattern'])}")
         # What a pack tells a connector reaches the model too (#136): checked unless the tripwire
         # scanned pack.toml already, names other paths, or excludes it.
         if scanned or "paths" in t or any(fnmatch.fnmatch("pack.toml", pat) for pat in exclude):
             continue
         for name, text in instructions:
-            hits = [line for line in text.splitlines() if pattern.search(line) and not (allow and allow.search(line))]
+            hits = [line for line in text.splitlines() if _tripped(line, pattern, allow)]
             if hits:
                 errors.append(f"{src.rel(pack_toml)}:{_text_line(pack_toml, name, hits[0])}: "
                               f"[{name}] instructions: tripwire {tid}: {t.get('message', t['pattern'])}")
     return errors
+
+
+# Where one clause of a line ends: a semicolon, or a full stop, ! or ? before a capital letter or
+# the line's end ("e.g. foo" stays one clause), or a dash between spaces.
+CLAUSE_END = re.compile(r";\s*|[.!?]+(?=\s+[A-Z\"'`(*_]|\s*$)\s*|\s+[\u2013\u2014-]{1,2}\s+")
+
+
+def _tripped(line: str, pattern: re.Pattern, allow: re.Pattern | None) -> bool:
+    """A hit of `pattern` in a clause of the line that `allow` doesn't match (#210): "Use X; never
+    hard-code secrets" trips a tripwire on X even though "never" is on the line."""
+    if not pattern.search(line):
+        return False
+    if allow is None:
+        return True
+    clauses = [c for c in CLAUSE_END.split(line) if c]
+    return any(pattern.search(c) and not allow.search(c) for c in clauses) \
+        or not any(pattern.search(c) for c in clauses) and not allow.search(line)  # a hit across clauses
 
 
 def _text_line(pack_toml: Path, table: str, text: str) -> int:

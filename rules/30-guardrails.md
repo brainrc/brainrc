@@ -7,7 +7,7 @@ alwaysApply: true
 
 - Ask once before outward or hard-to-undo steps (push, PR, publish, deploy, deleting data,
   `reset --hard`, `rm -rf`); a guard prompt or Gatework gate counts. Always ask before
-  messaging people or posting publicly. One approval, one action.
+  messaging people or posting publicly. One yes, one action.
 - When stuck (repeated failures, unclear asks), stop and ask; don't guess.
 - Report honestly: say what failed or was skipped. Never call a check, test, scan or review
   passed unless it ran this session and you saw it pass.

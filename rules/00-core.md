@@ -3,7 +3,7 @@ trigger: always_on
 alwaysApply: true
 ---
 
-# Working agreements
+# Core
 
 - Read the code before changing it; match its style, naming and comment density.
 - Make the smallest change that fully solves the problem: no speculative abstractions, no

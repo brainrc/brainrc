@@ -1269,7 +1269,7 @@ class RuleFrontmatterTest(TempRepoCase):
 
     def test_render_and_budget_leave_out_the_trigger(self):
         out = brainrc.render_instructions()
-        self.assertIn("# Working agreements", out)
+        self.assertIn("# Core\n", out)
         self.assertNotIn("trigger:", out)
         _, items = brainrc.always_tokens(brainrc.Source("core", self.repo))
         rule = self.repo / "rules/00-core.md"

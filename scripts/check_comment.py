@@ -3,19 +3,22 @@
 permission changes between the base branch's brainrc.lock and the PR's, as one Markdown body.
 
 Usage: python3 scripts/check_comment.py --head-lock brainrc.lock [--base-lock FILE]
-           --output FILE --exit N [--sha SHA]
+           --output FILE --exit N [--sha SHA] [--path DIR]
+       python3 scripts/check_comment.py --print-marker [--path DIR]
 
 --base-lock names where the base branch's lock was written; a missing file there means the base
 has no lock, so every permission in the PR's lock is listed as added. Leave it out when the base
 couldn't be read at all, and no permission table is shown.
 
-Prints the body. Its first line is MARKER, which the action looks for to update its own comment
-in place instead of adding another. Prints nothing when there's nothing to say and --always isn't
+Prints the body. Its first line is the marker for --path (the folder checked, from the
+repository's root), which the action looks for to update its own comment in place instead of
+adding another; two copies of the action on different folders keep a comment each. Prints nothing when there's nothing to say and --always isn't
 given, so a clean PR gets no comment.
 """
 from __future__ import annotations
 
 import argparse
+import posixpath
 import sys
 from pathlib import Path
 
@@ -23,7 +26,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from brainrc import lock, permissions  # noqa: E402
 from brainrc.config import ConfigError  # noqa: E402
 
-MARKER = "<!-- brainrc-check -->"
+def marker(path: str = ".") -> str:
+    """The first line of the comment for the folder at path, from the repository's root."""
+    folder = posixpath.normpath(path.strip().replace("\\", "/") or ".")
+    return f"<!-- brainrc-check {folder.replace('--', '-%2D')} -->"  # `--` would end the HTML comment
+
+
+MARKER = marker()
 MAX_LINES = 50  # a long drift list is cut, with the rest in the job's log
 
 
@@ -52,7 +61,7 @@ def _cell(text: str) -> str:
 
 
 def render(output: str, code: int, base: dict | None, head: dict | None, sha: str = "", always: bool = False,
-           problems: list[str] | None = None) -> str:
+           problems: list[str] | None = None, mark: str = MARKER) -> str:
     """base: the base branch's lock, NO_LOCK when it has none, None when unknown. head: the PR's."""
     drift = [line for line in output.splitlines() if line.startswith(("DRIFT ", "ERROR "))]
     notes = (problems or []) + [line[5:] for line in output.splitlines() if line.startswith("NOTE ")]
@@ -61,7 +70,7 @@ def render(output: str, code: int, base: dict | None, head: dict | None, sha: st
         return ""
     title = "in sync with brainrc.lock" if code == 0 else (
         f"{len(drift)} difference{'s' * (len(drift) != 1)} from brainrc.lock" if drift else "failed")
-    parts = [MARKER, f"### brainrc check: {title}", ""]
+    parts = [mark, f"### brainrc check: {title}", ""]
     if drift:
         parts += [f"- {_cell(line.split(' ', 1)[1])}" for line in drift[:MAX_LINES]]
         if len(drift) > MAX_LINES:
@@ -89,18 +98,25 @@ def render(output: str, code: int, base: dict | None, head: dict | None, sha: st
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--head-lock", required=True)
+    ap.add_argument("--head-lock")
     ap.add_argument("--base-lock")
-    ap.add_argument("--output", required=True, help="a file holding `brainrc check`'s output")
-    ap.add_argument("--exit", type=int, required=True, help="`brainrc check`'s exit code")
+    ap.add_argument("--output", help="a file holding `brainrc check`'s output")
+    ap.add_argument("--exit", type=int, help="`brainrc check`'s exit code")
+    ap.add_argument("--path", default=".", help="the folder checked, from the repository's root")
+    ap.add_argument("--print-marker", action="store_true", help="print the comment's marker for --path and stop")
     ap.add_argument("--sha", default="")
     ap.add_argument("--always", action="store_true", help="print a body even when all is in sync")
     args = ap.parse_args(argv)
+    if args.print_marker:
+        print(marker(args.path))
+        return 0
+    if args.head_lock is None or args.output is None or args.exit is None:
+        ap.error("--head-lock, --output and --exit are required")
     output = Path(args.output).read_text(encoding="utf-8", errors="replace")
     problems: list[str] = []
     base = _base(args.base_lock, problems)
     head = _lock(args.head_lock, problems, "this PR's brainrc.lock") if Path(args.head_lock).exists() else None
-    print(render(output, args.exit, base, head, args.sha, args.always, problems), end="")
+    print(render(output, args.exit, base, head, args.sha, args.always, problems, marker(args.path)), end="")
     return 0
 
 

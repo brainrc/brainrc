@@ -1,6 +1,8 @@
 """The check action (#326): `brainrc check` on a pull request, with its drift and the PR's permission
 changes in one comment that it keeps current. No YAML parser in the stdlib, so the action is read
 as text, as tests/test_validate_pack_action.py does."""
+import json
+import os
 import re
 import subprocess
 import sys
@@ -113,6 +115,90 @@ class RenderTest(unittest.TestCase):
             self.assertNotIn("#### Permissions", out)
 
 
+class MarkerTest(unittest.TestCase):
+    def test_each_folder_has_its_own_marker(self):
+        self.assertEqual(check_comment.MARKER, "<!-- brainrc-check . -->")
+        self.assertEqual(check_comment.marker(""), check_comment.MARKER)
+        self.assertEqual(check_comment.marker("services/a/"), "<!-- brainrc-check services/a -->")
+        self.assertEqual(check_comment.marker("a--b"), "<!-- brainrc-check a-%2Db -->")
+        body = check_comment.render(DRIFT, 1, None, None, mark=check_comment.marker("services/a"))
+        self.assertTrue(body.startswith("<!-- brainrc-check services/a -->\n"))
+
+
+FAKE_GH = r"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+log = open(os.environ["FAKE_LOG"], "a", encoding="utf-8")
+if args[:2] == ["api", "user"]:
+    if os.environ.get("FAKE_LOGIN"):
+        print(os.environ["FAKE_LOGIN"])
+        sys.exit(0)
+    # gh 2.89 on an HTTP error: the error's body on stdout, --jq skipped, exit 1
+    print('{"message":"Resource not accessible by integration","status":"403"}')
+    sys.exit(1)
+if "-X" in args:
+    log.write("PATCH " + args[args.index("-X") + 2].rsplit("/", 1)[1] + "\n")
+elif "-f" in args:
+    log.write("POST\n")
+else:  # the comment lookup: the action's jq filter, in Python
+    me, mark = os.environ["ME"], os.environ["MARKER"]
+    for c in json.loads(os.environ["FAKE_COMMENTS"]):
+        mine = c["user"]["login"] == me if me else c["user"]["type"] == "Bot"
+        if mine and c["body"].startswith(mark):
+            print(c["id"])
+"""
+
+FAKE_GIT = """#!/bin/sh
+case "$*" in *rev-parse*) echo "$FAKE_PREFIX" ;; *) exit 1 ;; esac
+"""
+
+
+@unittest.skipIf(sys.platform == "win32", "the fakes are shebang scripts, which Windows can't run from PATH")
+class CommentStepTest(unittest.TestCase):
+    """Runs the action's comment step in bash with a fake gh and git on PATH (#492 review)."""
+
+    def step(self) -> str:
+        action = ACTION.read_text(encoding="utf-8")
+        runs = re.findall(r"run: \|\n((?:        .*\n)+)", action)
+        [run] = [r for r in runs if "gh api user" in r]
+        return "".join(line[8:] for line in run.splitlines(keepends=True))
+
+    def run_step(self, comments: list[dict], login: str = "", prefix: str = "") -> list[str]:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            for name, text in (("gh", FAKE_GH), ("git", FAKE_GIT)):
+                (bin_dir / name).write_text(text, encoding="utf-8")
+                (bin_dir / name).chmod(0o755)
+            (tmp / "brainrc-check.txt").write_text(DRIFT, encoding="utf-8")
+            (tmp / "script.sh").write_text(self.step(), encoding="utf-8")
+            env = {"PATH": f"{bin_dir}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+                   "RUNNER_TEMP": str(tmp), "CORE": str(ROOT), "PROJECT": str(tmp), "CODE": "1",
+                   "REPO": "acme/repo", "PR": "7", "BASE_REF": "main", "SHA": "abc123",
+                   "FAKE_LOG": str(tmp / "log"), "FAKE_LOGIN": login, "FAKE_PREFIX": prefix,
+                   "FAKE_COMMENTS": json.dumps(comments)}
+            subprocess.run(["bash", "-e", str(tmp / "script.sh")], env=env, check=True, capture_output=True, text=True)
+            return (tmp / "log").read_text(encoding="utf-8").split()
+
+    def comment(self, id: int, login: str, kind: str, path: str = ".") -> dict:
+        return {"id": id, "user": {"login": login, "type": kind}, "body": check_comment.marker(path) + "\n### x"}
+
+    def test_the_default_token_updates_its_bot_comment(self):
+        # /user is a 403 for GITHUB_TOKEN; its error body must not become the login
+        log = self.run_step([self.comment(1, "jacob", "User"), self.comment(2, "github-actions[bot]", "Bot")])
+        self.assertEqual(log, ["PATCH", "2"])
+
+    def test_a_personal_token_updates_its_own_comment(self):
+        log = self.run_step([self.comment(2, "github-actions[bot]", "Bot"), self.comment(3, "acme-ci", "User")],
+                            login="acme-ci")
+        self.assertEqual(log, ["PATCH", "3"])
+
+    def test_another_folders_comment_is_left_alone(self):
+        log = self.run_step([self.comment(2, "github-actions[bot]", "Bot", path=".")], prefix="services/a/")
+        self.assertEqual(log, ["POST"])
+
+
 class ActionTest(unittest.TestCase):
     def action(self) -> str:
         return ACTION.read_text(encoding="utf-8")
@@ -141,8 +227,7 @@ class ActionTest(unittest.TestCase):
     def test_it_finds_its_own_comment_by_the_marker_and_its_token(self):
         # #492 review: a personal token posts as a person, so its own comment is the token's login
         action = self.action()
-        self.assertIn(f'startswith("{check_comment.MARKER}")', action)
-        self.assertIn('export ME="$(gh api user --jq .login 2>/dev/null || true)"', action)
+        self.assertIn("startswith(env.MARKER)", action)
         self.assertIn('if env.ME != "" then .user.login == env.ME else .user.type == "Bot" end', action)
 
     def test_the_base_lock_is_passed_whenever_the_base_was_fetched(self):

@@ -154,7 +154,10 @@ jobs:
 
 The ref you pin is the brainrc that checks. A fork's pull request gets a read-only token, so there
 the job fails or passes without a comment. With a personal token in `token`, the action finds its
-comment by that token's account, so it still updates one comment instead of adding more.
+comment by that token's account, so it still updates one comment instead of adding more. Two
+copies of the action with different `path`s keep a comment each. Run it on `pull_request`, never
+`pull_request_target`: that runs with a write token on the base branch, and the action reads the
+PR's files.
 
 ## `brainrc.toml`
 

@@ -87,19 +87,24 @@ runs:
         base="$tmp/brainrc-base.lock"
         prefix="$(git -C "$PROJECT" rev-parse --show-prefix)"
         rm -f "$base"
-        args=(--head-lock "$PROJECT/brainrc.lock" --output "$tmp/brainrc-check.txt" --exit "$CODE" --sha "$SHA")
+        folder="${prefix:-.}"
+        args=(--head-lock "$PROJECT/brainrc.lock" --output "$tmp/brainrc-check.txt" --exit "$CODE" --sha "$SHA"
+          --path "$folder")
         # The base read: --base-lock with no file there means the base branch has no lock, so every
         # permission is new; a base that can't be fetched passes nothing and shows no permissions.
         if git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF" 2>/dev/null; then
           git show "FETCH_HEAD:${prefix}brainrc.lock" > "$base" 2>/dev/null || rm -f "$base"
           args+=(--base-lock "$base")
         fi
-        # Its own comment: written by this token's account. GITHUB_TOKEN can't read /user, and posts
-        # as a bot; a personal token posts as its person.
-        export ME="$(gh api user --jq .login 2>/dev/null || true)"
+        # Its own comment: this folder's marker, written by this token's account. GITHUB_TOKEN can't
+        # read /user and posts as a bot; a personal token posts as its person. On an HTTP error gh
+        # prints the error's body and skips --jq, so only its exit code says whether a login came back.
+        if login="$(gh api user --jq .login 2>/dev/null)"; then export ME="$login"; else export ME=""; fi
+        MARKER="$("$python" "$CORE/scripts/check_comment.py" --print-marker --path "$folder")"
+        export MARKER
         id="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
           --jq '.[] | select((if env.ME != "" then .user.login == env.ME else .user.type == "Bot" end)
-            and (.body | startswith("<!-- brainrc-check -->"))) | .id' | head -n1)"
+            and (.body | startswith(env.MARKER))) | .id' | head -n1)"
         [ -n "$id" ] && args+=(--always)
         body="$("$python" "$CORE/scripts/check_comment.py" "${args[@]}")"
         if [ -z "$body" ]; then

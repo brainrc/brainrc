@@ -12,6 +12,65 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.73 (2026-12-26)
+
+- Sandbox tickets 038 and 039 and eval case `sandbox-036` grade Gatework's `/brainrc-work --next` (gatework #19).
+- docs/gatework.md explains `--budget`; sandbox ticket 040 and eval case `sandbox-037` grade a run budget stop (gatework #20).
+- docs/post-deliver.md designs the `measure` phase; sandbox ticket 041, its fixtures and eval cases `sandbox-038` to `040` grade met, missed and inconclusive (gatework #18).
+- docs/gatework.md says how stacked PRs merge and how a run's last records reach main (gatework #21).
+- `brainrc eval --pack DIR` runs a pack's task cases (`evals/tasks.toml`) on a model command with and without the pack, and reports success, token and cost deltas, with `--json` for the pack registry (#302). examples/pack-acme ships two task cases.
+
+## 0.8.72 (2026-12-26)
+
+- Each `docs/enforcement.md` row ends with the hash of its rule, so a reworded rule fails
+  `test_enforcement` until its row is checked again; `--hashes` prints them (#459).
+- The `check` action (`brainrc/brainrc/.github/actions/check@<tag>`) runs `brainrc check` on a pull
+  request and posts what drifted and the pack permissions the PR adds or removes as one comment it
+  keeps current; a PR that adds the first lock lists everything it grants, and a clean PR gets none
+  (#326).
+- A draft proposal, `docs/lockfile-standard.md`: `brainrc.lock` and the permission manifest as an
+  open standard for any tool that installs agent configuration (#334).
+
+## 0.8.71 (2026-12-26)
+
+- validate: a Domains row's `skills` counts only when it is a list, so an int, bool or string no longer crashes the lint or is read letter by letter (#462).
+- The unused-agent-tools lint reads `[Read, Bash]`, block lists and `Bash(git:*)`, warns on an agent with no `tools`, and doesn't count a noun or a ban as a use: a ban runs from never, don't or must not, behind any markup, to the end of its clause (not into a later "and run the tests" or past a dash, until or always, and never from inside an if or when clause), and everything under a Must not heading and its subheadings. A shell, shell-session or shellscript code block and a Writes section count as a use, other code blocks don't, and "you'll run" acts (#463).
+- A tripwire allow pattern is matched against the clause of the hit, not the whole line (#210). An existing tripwire can newly fail where the allowed word sits in another sentence, as in "Don't use X. It was replaced.": put the allowed word in the hit's own clause.
+- Item names that differ only in case collide (#211).
+
+## 0.8.70 (2026-12-25)
+
+- `brainrc risk` grades a diff low, medium or high with its reasons, from one table of path classes
+  in `brainrc/risk.py`. High: hooks and their shipped copies and adapters, guard rules, what
+  installs, applies and updates packs and from where, CI and release (with the templates people
+  copy), secrets, the pack schema, and the tests of each. Medium: dependencies,
+  shipped templates, other code and any test code a diff adds or changes. Low: docs, examples
+  and test data (only known data files, like JSON, YAML or TOML fixtures, stay low under tests). A pack's `[guard]` rules or a
+  new credential file make a diff high; a large diff, a release bump above patch, or one that
+  changes, takes out, skips or switches off existing tests, changes a test result, or ends the
+  test run early, is at least medium. `--json` for CI and Gatework, `--table` to print
+  the table (#417).
+- `.github/CODEOWNERS` now names the maintainer for the high-risk paths only, one line for each
+  pattern in `brainrc risk`'s high classes, and a test keeps the two in step (#418).
+- A new `risk` workflow labels each pull request `risk:low`, `risk:medium` or `risk:high` with
+  main's `brainrc risk`, on `pull_request_target` so only main's copy runs and no PR code does. It
+  turns on squash auto-merge for a low-risk PR from the repo's owner that is ready, targets `main`
+  and has no `needs-human` label, once `main` requires the `validate` check from GitHub Actions,
+  and turns it off, failing closed, on any other outcome. The merge runs in a separate job whose
+  `auto-merge` environment holds the `AUTO_MERGE_TOKEN`; without it the workflow only labels (#419).
+- `release.yml` pushes the release commit and tag with a deploy key, `RELEASE_DEPLOY_KEY` in a
+  `release` environment only `main` may use, so `main`'s ruleset can let the key bypass it instead
+  of GitHub Actions. Without the key it pushes with `GITHUB_TOKEN` as before. A tag for the version
+  that isn't on the commit that set `VERSION` stops the release (#419).
+  The dist and Homebrew jobs build from the release commit's SHA, not the tag by name.
+- `validate` runs the tests through `scripts/check_test_run.py`, which fails unless unittest
+  reported the whole run passing, with at least the base commit's test count less the tests the
+  diff takes out, so a test file that exits at import or empties the suite can't pass (#419).
+- `brainrc risk` keeps docs low only for plain prose and images: a line of any low Markdown file
+  with code in any form (a fence, an indented block, inline code), an HTML tag, a URL or a
+  command, any edit inside a code block, or a docs file that isn't Markdown, is medium, so a new
+  install command in the README gets a person's review.
+
 ## 0.8.69 (2026-12-24)
 
 - Core's guard hooks compile each regular expression the first time a call uses it, and load the gate approval code only for a command with a risky step, so a Cursor shell command spends about a quarter less time in the guards (#430).

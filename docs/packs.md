@@ -32,7 +32,8 @@ acme-ai-pack/
   overrides/opencode/plugin.js            linked beside core's guard plugin, as brainrc-guard-acme.js
   mcp/servers.toml       MCP servers, synced after core's (see formats.md#mcp-servers-mcpserverstoml)
   tripwires.toml         patterns that must not appear in the pack (checked by validate)
-  evals/triggers.toml    skill-selection cases; evals/cases/*.toml graded run cases (evals.md)
+  evals/triggers.toml    skill-selection cases; evals/cases/*.toml graded run cases (evals.md); evals/tasks.toml
+                         task cases for `brainrc eval`
 ```
 
 Skills, agents, commands, and MCP servers must start with the pack's `prefix`, and no name may
@@ -598,9 +599,13 @@ Stale facts that must not come back, checked by `validate`:
 id = "old-pager"
 pattern = '(?i)\bpagerbot\b'
 message = "pagerbot was replaced by the new on-call tool"
-allow = '(?i)replaced|decommissioned|never'   # lines matching this pass (they warn against it)
+allow = '(?i)replaced|decommissioned|never'   # a hit passes when its clause matches (it warns against it)
 paths = ["*.md"]                              # default; fnmatch against the path in the pack
 ```
+
+`allow` is matched against the clause that holds the hit, not the whole line: a line splits at a
+semicolon, at a full stop, `!` or `?` before a capital letter or the line's end, and at a dash
+between spaces. So "Never use pagerbot." passes, while "Use pagerbot; never hard-code tokens." fails.
 
 ## Compatibility
 

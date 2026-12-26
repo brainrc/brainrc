@@ -91,3 +91,4 @@ nav:
       - Roadmap: roadmap.md
       - Harness packages research: harness-packages.md
       - Hook latency: hook-latency.md
+      - 'Proposal: an agent config lockfile': lockfile-standard.md

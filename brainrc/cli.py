@@ -13,7 +13,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import adapters, capabilities, config, copies, gate, guard, guardlog
+from . import adapters, capabilities, config, copies, gate, guard, guardlog, risk
 from .config import (
     ConfigError,
     check_config,
@@ -49,6 +49,7 @@ from .plugins import machine_findings, render_extensions
 from .scope import cmd_scope
 from .release import cmd_release, cmd_release_notes
 from .tokens import cmd_tokens
+from .packeval import CMD_ENV as EVAL_CMD_ENV, cmd_eval
 from .validate import cmd_validate, pack_errors
 from .doctor import cmd_doctor
 from .manifest import checked_manifest, updated_manifest, write_manifest
@@ -877,7 +878,31 @@ def _parser() -> argparse.ArgumentParser:
                            description="Approve each step once: one command per argument, quoted, exactly "
                            "as the run will execute it. Replaces the run's last approval.")
     p.add_argument("steps", nargs="+", metavar="step", help="a command, quoted, e.g. 'git push -u origin feat'")
+    p = add("risk", "grade a diff low, medium or high, and say why", "Read the diff from the merge "
+            "base of --base to --head (the working tree and untracked files without --head) and grade "
+            "it from one table of path classes: hooks, guard rules, install, CI and release, secrets "
+            "and the pack schema are high; dependencies, code and any test code are medium; docs, "
+            "examples and test data are low. A diff gets its highest class. Changing a pack's [guard] "
+            "rules or adding a credential file makes it high; a large diff or one that removes or skips "
+            "tests is at least medium. CODEOWNERS, the risk workflow and Gatework read the same table. "
+            "Reads only.")
+    p.add_argument("paths", nargs="*", metavar="PATH",
+                   help="grade these paths instead of a diff, as a planned change would touch them")
+    p.add_argument("--base", metavar="REF", help="compare with this ref (default: origin/HEAD, else main)")
+    p.add_argument("--head", metavar="REF", help="the change's last commit (default: the working tree)")
+    p.add_argument("--json", action="store_true", help="print the verdict, or the table, as JSON")
+    p.add_argument("--table", action="store_true", help="print the table of path classes instead")
     add("tokens", "estimate the context cost of every skill, agent and command")
+    p = add("eval", "run a pack's task cases with and without it, and compare success, tokens and cost",
+            "Run each case in the pack's evals/tasks.toml on a model command twice: with the context "
+            "core and your enabled packs load, then with the pack added. Prints each side's success, "
+            "tokens and cost, and the deltas. Every case is two model calls per run.")
+    p.add_argument("--pack", required=True, metavar="DIR", help="the pack to measure")
+    p.add_argument("--cmd", dest="model_cmd", metavar="CMD", help=f"the model command; reads the prompt on stdin and runs in an empty temporary folder, so give "
+                   f"a script by absolute path (default: ${EVAL_CMD_ENV})")
+    p.add_argument("--runs", type=int, default=1, metavar="N", help="run every case N times (default: 1)")
+    p.add_argument("--file", action="append", metavar="TOML", help="task cases to run instead of the pack's")
+    p.add_argument("--json", action="store_true", help="print the report as JSON, for the pack registry")
     add("plugin", "write the plugin manifests and plugins/brainrc/", hidden=True)
     p = add("capabilities", "print the capability matrix from harnesses.toml", hidden=True)
     p.add_argument("--write", action="store_true", help=f"rewrite its table in {capabilities.PAGE}")
@@ -945,6 +970,8 @@ def _dispatch(argv: list[str]) -> int:
             return 2
         return cmd_validate(args.pack, fetch_defaults=args.fetch_defaults,
                             local_tripwires=args.local_tripwires)
+    if cmd == "eval":
+        return cmd_eval(args.pack, args.model_cmd, args.runs, args.json, args.file)
     if cmd == "plugin":
         return cmd_plugin()
     if cmd == "capabilities":
@@ -955,6 +982,8 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_doctor()
     if cmd == "guard" and args.action == "mode":
         return guard.cmd_mode(args.mode)
+    if cmd == "risk":
+        return risk.cmd_risk(args.paths, args.base, args.head, args.json, args.table)
     if cmd == "guard":
         return guardlog.cmd_stats(args.days, args.json)
     if cmd == "gate":

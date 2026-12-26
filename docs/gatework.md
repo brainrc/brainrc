@@ -79,6 +79,21 @@ PR titled `[blocked] ...` that says what blocked it.
 
 Neither mode ever merges, changes a PR's base or closes an issue, and ticket comments stay drafts.
 
+**`--budget tokens=N,usd=X,minutes=N`** caps a run (or, with `--campaign`, a whole campaign). Without
+it, a run gets this machine's `budget` (`[extensions.gatework]`), else the smallest of each limit
+across the enabled packs' `budget`, else 240 minutes.
+Minutes don't count time a gate waits for you; tokens and USD are checked only where the harness
+reports usage or `ccusage` is installed. Gatework checks before every stage and agent run, and a
+reached budget is a stop: `--oneshot` opens a draft `[blocked] ...: run budget reached` PR, other runs
+stop and say which limit was reached.
+
+Set a default budget per machine in `brainrc.local.toml`:
+
+```toml
+[extensions.gatework]
+budget = { minutes = 120, usd = 10 }
+```
+
 ## Planning
 
 `/brainrc-plan <topic>` turns a topic into tickets. A researcher role reads the repo (the web only
@@ -100,7 +115,9 @@ shapes from the tickets (`--shape` overrides):
   predecessor merges) or `stacked` (all PRs at once, each based on the previous branch).
 
 Dependencies come from GitHub issue dependencies, a `Depends on #N` line, or, for local tickets,
-`depends_on:` in the frontmatter. Details:
+`depends_on:` in the frontmatter. A stacked PR body states the whole merge order; after each
+merge, Gatework merges `main` into the next branch and pushes it, never forced, and settles
+conflicts in run records by itself. Any other conflict stops for you. Details:
 [campaign.md](https://github.com/brainrc/gatework/blob/main/skills/brainrc-gatework/references/campaign.md).
 
 ## After delivery
@@ -127,7 +144,8 @@ retro proposes one for any correction you made during the run. Adapted from Curs
 ## Where a run keeps its state
 
 - **`specs/<slug>/` in your repo**: the ticket, spec, plan, log, handoffs and `state.json`. Any
-  session, in any tool, can resume from it.
+  session, in any tool, can resume from it. The last checkpoint lands after the PR merges, so it
+  reaches `main` with the next open PR: a later campaign child's, else the next run's.
 - **Its own git worktree** at `<repo parent>/.brainrc-worktrees/<repo-name>/<slug>`, so your
   checkout is never touched. A run won't start while your checkout is on the run's branch. Remove
   a finished worktree with `git worktree remove <path>`. If your tool's sandbox blocks writes

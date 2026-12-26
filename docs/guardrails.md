@@ -246,6 +246,70 @@ a token. Past about 1 MB it moves to `guard-log.jsonl.1`, replacing the one befo
 asks worth turning into allows. `BRAINRC_GUARD_LOG=0` turns it off for a process; a log that can't be
 written is skipped and never changes a decision. `brainrc uninstall --purge` deletes it.
 
+## Review by risk
+
+People review what is high-stakes and let routine changes merge on green checks (E35). One table,
+`CLASSES` in `brainrc/risk.py`, sorts paths into classes, and nothing else defines one:
+`brainrc risk --table` prints it with its patterns.
+
+| Level | Classes | Review |
+|---|---|---|
+| high | `hooks`, `guard-rules`, `install`, `sources`, `ci-release`, `review-rules`, `secrets`, `pack-schema` | a person, always: CODEOWNERS names the maintainer for exactly these paths |
+| medium | `dependencies`, `templates`, and `code` for any path in no class | the usual review |
+| low | `docs` (plain prose and images only), `tests`, `examples` (under a test path only data files stay low, such as JSON, YAML, TOML, Markdown or text fixtures; any other file a diff adds or changes is test code, medium) | may merge on green checks |
+
+The levels follow the guard's tiers above: high is a hard stop, medium tier 2, low tier 1. A diff
+gets the highest level of any path it touches, a renamed file counting under both names, so a
+one-line hook change is high. High covers what runs or installs code on someone's machine: the
+hooks and the shipped copies of them, the adapters that write hook entries, what installs and
+updates packs and from where, CI and release (and the workflow and pre-commit templates people
+copy), and the tests of all of these, which take their subject's class. Shipped templates and
+`mkdocs.yml` (which can name Python hooks) are medium.
+
+A diff is also high when it changes a pack's `[guard]` tables in `pack.toml` (`pack-guard-rules`)
+or adds a file the secrets guard treats as a credential (`credential-file`), and at least medium
+when it changes a low Markdown file beyond plain prose (`doc-code`: a line it adds or takes out
+that holds code in any form, a fence, an indented block or inline code, an HTML tag, a URL with or
+without a scheme, or a command such as `curl`, a pipe into a shell or a package install, or any
+line inside a code block, since people copy those; changelog fragments and `dev/specs/` may use
+inline code), adds or changes a
+docs file that isn't Markdown or an image (`doc-files`), when it adds or changes test code (`test-code`: any file under a test path that isn't a known data
+file, so a compiled module, a binary or a script in any language counts; a person reads every test
+change, so a test-only PR never auto-merges), deletes test files (`deleted-tests`), takes out more test definitions than it adds
+(`removed-tests`), adds to a test file lines that skip or narrow tests, patch out the runner, its
+asserts, a test or a result, reach into the runner's frames or memory, or end the run (`os._exit`,
+`os.exec*`, `atexit`, an exit at import, a test defined again under a name already used, an empty
+`load_tests`: `skipped-tests`), changes, moves out of discovery
+or takes out any line of an existing test file or adds a `return` inside a test it already had
+(`edits-tests`),
+has a changelog fragment that asks for more than a patch release, read as the release reads it
+(`release-bump`), or is `large` (over 400 changed lines or 25 files). `review-rules`
+holds the table, CODEOWNERS and their tests, so no change can lower its own level and merge
+unreviewed.
+
+[`brainrc risk`](commands.md#brainrc-risk) prints the verdict with its reasons, and `--json` is
+what CI and Gatework read.
+
+On pull requests, `.github/workflows/risk.yml` labels each one `risk:low`, `risk:medium` or
+`risk:high`. It runs on `pull_request_target`, so only main's copy of the workflow runs, and it
+grades with main's `brainrc risk` and never runs the PR's code. It turns on squash auto-merge only
+for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or
+an agent working as one), aimed at the default branch, and without the `needs-human` label, and
+only when that branch requires the `validate` check from GitHub Actions, so GitHub waits for green.
+Anyone, an agent included, may add `needs-human` to keep a PR for a person. Each run turns
+auto-merge off before it grades, and again whenever the outcome isn't to turn it on, failing if it
+can't, so a new push, a higher grade, the label or an API error stops a pending merge. If GitHub's
+API refuses both of those calls, auto-merge from an earlier grade stays on and the failed run is
+the only sign, so a red `risk` run on an open PR wants a look. A separate
+job, in an `auto-merge` environment only main may use, holds the fine-grained `AUTO_MERGE_TOKEN`;
+without it the workflow only labels. Every merge to main cuts a release, an auto-merged one too,
+which is why a fragment asking for more than a patch is medium.
+
+The `validate` check runs the tests through `scripts/check_test_run.py`, which fails unless
+unittest itself reported the run complete and passing, with at least as many tests as the base
+commit less the test definitions the diff takes out. A test file that exits early or empties the
+suite can't turn it green, so neither the grading nor the check alone has to catch every trick.
+
 ## Auditing what agents load
 
 `brainrc audit` lists, per harness, every skill, agent, command, rule, hook and MCP server brainrc

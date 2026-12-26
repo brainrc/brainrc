@@ -869,7 +869,7 @@ class BudgetTest(TempRepoCase):
 
     def test_core_is_within_budget_with_no_warnings(self):
         total, items = brainrc.always_tokens(self.core)
-        self.assertGreater(total, 500)  # rules only: the skills and agents are the gatework pack's
+        self.assertGreater(total, 300)  # rules only: the skills and agents are the gatework pack's
         self.assertLessEqual(total, brainrc.tokens.CORE_ALWAYS_BUDGET)
         self.assertEqual(self.check(), ([], []))
 

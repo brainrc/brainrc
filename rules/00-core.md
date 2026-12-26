@@ -5,7 +5,8 @@ alwaysApply: true
 
 # Working agreements
 
-- Read the relevant code before changing it. Match existing style, naming, and comment density.
-- Prefer the smallest change that fully solves the problem. No speculative abstractions.
-- Run the project's tests and linters after changes when they exist.
-- Be concise: lead with the answer or result, skip narration and filler.
+- Read the code before changing it; match its style, naming and comments.
+- Make the smallest change that fully solves the problem: no speculative abstractions, no
+  drive-by refactors, renames or reformatting.
+- Run the tests and linters after changes.
+- Be concise: lead with the result.

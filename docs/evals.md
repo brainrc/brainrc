@@ -152,11 +152,13 @@ the repo, and every eval run waits until the environment's required reviewer app
 Actions tab; until then the check shows as waiting. Draft PRs don't run the evals, so a PR asks for
 approval when it is marked ready for review and on each push after that.
 
-**Before you approve a run**, check that its commit is the PR head you read, and read the PR's
-changes to `.github/workflows/`, `.github/scripts/`, `scripts/evals.py` and `brainrc/`: one approval
-releases the key to every job in that run that names environment `evals`, and the PR controls the
-workflow file. A PR that changes only `rules/`, `skills/` or `agents/` (and `evals/`) can't reach
-the key.
+**Before you approve a run**, check that its commit is the PR head you read. If the PR changes
+anything besides `rules/`, `skills/`, `agents/`, `evals/` or docs, read every such change first: one
+approval releases the key to every job in that run that names environment `evals`, the PR controls
+the workflow file, and any code the run imports (a new file under `scripts/` or at the repo root
+named like a standard module, say) runs with the key. The workflow runs `python3 -I`, which keeps
+`scripts/` off the import path, but the repo root still comes first. A PR that changes only those
+folders can't reach the key.
 
 **Set it up in this order**, because GitHub creates a missing environment, unprotected, the first
 time a run names it:

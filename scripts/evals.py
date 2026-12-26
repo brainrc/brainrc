@@ -504,8 +504,9 @@ CI_MAX_OUTPUT_TOKENS = 64  # each case asks for one word; eval_model.py reads it
 
 def ci_default_cmd() -> str:
     """`.github/scripts/eval_model.py` by absolute path: every call runs in an empty temp folder
-    (packeval.call), where a relative path finds nothing."""
-    return f'"{sys.executable}" "{CI_MODEL}"'
+    (packeval.call), where a relative path finds nothing. -I keeps its folder and the environment's
+    PYTHON* settings out of its imports."""
+    return f'"{sys.executable}" -I "{CI_MODEL}"'
 
 
 def _dollars(text: str) -> float | None:

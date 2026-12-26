@@ -1548,9 +1548,9 @@ class CoreCiEvalTest(unittest.TestCase):
         env = {"MAX_USD": "1", "BRAINRC_EVAL_USD_PER_MTOK": "3,15", "GITHUB_STEP_SUMMARY": str(summary),
                "BRAINRC_EVAL_MODEL": "m", "ANTHROPIC_API_KEY": ""}
         words = [re.sub(r"\$(\w+)", lambda m: env[m.group(1)], w) for w in shlex.split(line)]
-        self.assertEqual(words[:3], ["python3", "scripts/evals.py", "ci"])
+        self.assertEqual(words[:4], ["python3", "-I", "scripts/evals.py", "ci"])
         with mock.patch.dict(os.environ, env):
-            code, out = quiet(evals.main, ["evals.py", *words[2:]])
+            code, out = quiet(evals.main, ["evals.py", *words[3:]])
         self.assertEqual(code, 1, out)
         self.assertEqual(out.count("eval_model: set ANTHROPIC_API_KEY"), 14, out)
         self.assertNotIn("No such file", out)

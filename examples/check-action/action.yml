@@ -1,0 +1,49 @@
+# brainrc check: run `brainrc check` on a pull request and comment what drifted and which pack
+# permissions the PR changes, as one comment kept current. This repository holds only this file,
+# its README and brainrc's license; the action itself is brainrc's own, at the release named below.
+# Written from brainrc's examples/check-action by scripts/check_action_repo.py on each release.
+name: brainrc check
+description: Check agent config files against brainrc.lock on a pull request, and comment drift and pack permission changes.
+author: brainrc
+branding:
+  icon: shield
+  color: green
+inputs:
+  path:
+    description: The folder holding brainrc.toml and brainrc.lock, relative to the workspace.
+    required: false
+    default: "."
+  comment:
+    description: >-
+      "true" comments on the pull request when something drifted or a permission changed, and keeps
+      that one comment current; "false" only fails the job.
+    required: false
+    default: "true"
+  fail-on-drift:
+    description: '"true" fails the job when `brainrc check` finds a difference.'
+    required: false
+    default: "true"
+  token:
+    description: The token that writes the comment; it needs pull-requests write.
+    required: false
+    default: ${{ github.token }}
+  python-version:
+    description: >-
+      A Python (3.11 or later) for the action to set up; empty uses the python3 already there.
+    required: false
+    default: ""
+outputs:
+  exit-code:
+    description: "`brainrc check`'s exit code: 0 in sync, 1 drifted."
+    value: ${{ steps.check.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      uses: brainrc/brainrc/.github/actions/check@{{sha}} # v{{version}}
+      with:
+        path: ${{ inputs.path }}
+        comment: ${{ inputs.comment }}
+        fail-on-drift: ${{ inputs.fail-on-drift }}
+        token: ${{ inputs.token }}
+        python-version: ${{ inputs.python-version }}

@@ -82,7 +82,17 @@ workflow holds no PyPI token. Last, it writes `Formula/brainrc.rb` for the relea
 (`scripts/homebrew_formula.py`, pointing at the PyPI sdist), installs and tests it with Homebrew,
 and pushes it to [brainrc/homebrew-tap](https://github.com/brainrc/homebrew-tap) over HTTPS with the
 token in secret `HOMEBREW_TAP_TOKEN` (fine-grained, Contents read and write on the tap only); without
-that secret the step skips with a notice. Each run works on the
+that secret the step skips with a notice. The `check-action` job does the same for
+[brainrc/check-action](https://github.com/brainrc/check-action), the check action as GitHub
+Marketplace lists it: `scripts/check_action_repo.py` writes `examples/check-action` with its one step
+pinned to the release commit, and the job pushes it, tags `vX.Y.Z` and creates that tag's GitHub
+Release, with secret `CHECK_ACTION_TOKEN` in environment `release` (Contents read and write on that
+repository only; as a repository secret, any branch's workflow could read it). A re-run of an older
+release leaves a newer `action.yml` there alone. GitHub's docs describe listing a version on
+Marketplace only as a box on its release in the web UI, and the REST API has no such field, so tick
+it on a release to list that version; the tags work for users either way. A fine-grained token
+expires: the job then fails at the push, so make a new one, replace the secret and re-run (a GitHub
+App installed on that repository only doesn't expire). Each run works on the
 version in `VERSION` at `main`'s tip: a tag without a release, a missing asset or a missing PyPI
 upload of that version gets it on the next run, or when you run the workflow by hand (**Actions →
 release → Run workflow**). If publishing fails, run it again before the next merge; once `VERSION`

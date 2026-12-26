@@ -18,6 +18,14 @@ name: release
 # brainrc/homebrew-tap repo over HTTPS with the token in secret HOMEBREW_TAP_TOKEN (a fine-grained
 # token with Contents read and write on that repo only), best kept in environment `release` too. Without the secret it skips with a notice,
 # and the release still succeeds.
+#
+# The `check-action` job does the same for brainrc/check-action, the check action as GitHub
+# Marketplace lists it (#326): it writes examples/check-action for the release
+# (scripts/check_action_repo.py, its one step pinned to the release commit), pushes it, tags
+# v<VERSION> and creates that tag's GitHub Release, with secret CHECK_ACTION_TOKEN in environment
+# `release` (Contents read and write on that repo only). Without the secret it skips with a notice;
+# a re-run of an older release skips too, so it never puts an older action.yml over a newer one.
+# Those releases aren't listed on Marketplace by themselves: that is a box on a release in the web UI.
 
 on:
   push:
@@ -272,3 +280,80 @@ jobs:
           git add Formula/brainrc.rb
           git commit -m "brainrc ${VERSION}"
           git push origin HEAD
+
+  check-action:
+    needs: [release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release # so CHECK_ACTION_TOKEN can live in the main-only environment, not the repo
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA: ${{ needs.release.outputs.sha }}
+      TARGET: brainrc/check-action
+    steps:
+      - name: Check for the action repository's token
+        id: key
+        env:
+          ACTION_TOKEN: ${{ secrets.CHECK_ACTION_TOKEN }}
+        run: |
+          if [ -n "$ACTION_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Check action not updated::Secret CHECK_ACTION_TOKEN is not set in environment release, so ${TARGET} stays as it was. Add a fine-grained token with Contents read and write on ${TARGET} only as that secret in environment release (not as a repository secret, which any branch's workflow could read), then re-run this workflow."
+          fi
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.sha }} # not the tag by name, which could move after the push
+          persist-credentials: false
+      - name: Write the action repository
+        if: steps.key.outputs.present == 'true'
+        run: python3 scripts/check_action_repo.py --sha "$SHA" --version "$VERSION" --out "$RUNNER_TEMP/files"
+      # As for the tap: the token reaches git and the API only through the environment, never a URL,
+      # the clone's .git/config or a command line.
+      - name: Push it, tag it and release it
+        if: steps.key.outputs.present == 'true'
+        env:
+          ACTION_TOKEN: ${{ secrets.CHECK_ACTION_TOKEN }}
+          GH_TOKEN: ${{ secrets.CHECK_ACTION_TOKEN }}
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.helper
+          GIT_CONFIG_VALUE_1: '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${ACTION_TOKEN}"; }; f'
+        run: |
+          git clone --depth 1 "https://github.com/${TARGET}.git" "$RUNNER_TEMP/action"
+          if ! git -C "$RUNNER_TEMP/action" rev-parse --verify --quiet HEAD >/dev/null; then
+            echo "::error::${TARGET} has no commit to build on; create it with a first commit on main (a README), then re-run"
+            exit 1
+          fi
+          if python3 scripts/check_action_repo.py --holds-newer "$RUNNER_TEMP/action" --version "$VERSION"; then
+            echo "::notice title=Check action not updated::${TARGET} already pins a later brainrc than ${VERSION}, so this re-run leaves it as it is"
+            exit 0
+          fi
+          cd "$RUNNER_TEMP/action"
+          cp "$RUNNER_TEMP/files/action.yml" "$RUNNER_TEMP/files/README.md" "$RUNNER_TEMP/files/LICENSE" .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add action.yml README.md LICENSE
+          if git diff --cached --quiet; then
+            echo "${TARGET} already holds brainrc ${VERSION}"
+          else
+            git commit -m "brainrc ${VERSION}"
+            git push origin HEAD || { echo "::error::couldn't push to ${TARGET}: a fine-grained CHECK_ACTION_TOKEN expires, so make a new one and replace the secret, then re-run"; exit 1; }
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null; then
+            echo "v${VERSION} is already tagged in ${TARGET}"
+          else
+            git tag "v${VERSION}"
+            git push origin "refs/tags/v${VERSION}" || { echo "::error::couldn't push the tag to ${TARGET}: has CHECK_ACTION_TOKEN expired?"; exit 1; }
+          fi
+          if gh api "repos/${TARGET}/releases/tags/v${VERSION}" >/dev/null 2>&1; then
+            echo "v${VERSION} already has a GitHub Release in ${TARGET}"
+          else
+            gh api "repos/${TARGET}/releases" -f tag_name="v${VERSION}" -f name="brainrc check v${VERSION}" \
+              -f body="Runs brainrc ${VERSION}: https://github.com/brainrc/brainrc/releases/tag/v${VERSION}" >/dev/null
+          fi

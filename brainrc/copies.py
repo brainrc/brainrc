@@ -230,7 +230,7 @@ def place(harness: str, dest: Path, source: Path, render=None) -> None:
                 text = path.read_bytes().decode("utf-8")  # bytes, so a CRLF file keeps its line ends
             except UnicodeDecodeError:
                 continue
-            if (new := render(text, src)) != text:
+            if (new := render(text, src)) != text:  # pyright: ignore[reportOptionalCall] - typed in #486
                 path.write_bytes(new.encode("utf-8"))
         if os.path.lexists(dest):
             _remove_path(dest)
@@ -281,7 +281,7 @@ def stale(wanted: set[Path], in_scope) -> tuple[list[Path], list[Path]]:
     """Recorded copies apply no longer makes, in scope: (unedited ones to prune, edited ones it
     leaves). A copy already deleted by hand is neither; apply drops it from the record."""
     prune, kept = [], []
-    wanted = {key(d) for d in wanted}
+    wanted = {key(d) for d in wanted}  # pyright: ignore[reportAssignmentType] - typed in #486
     for dest, entry in sorted(read().items()):
         p = Path(dest)
         if key(p) in wanted or not in_scope(entry.get("harness", "")) or not os.path.lexists(p) or p.is_symlink():

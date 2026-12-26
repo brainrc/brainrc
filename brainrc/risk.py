@@ -18,6 +18,7 @@ test of a high path is in that path's class. A renamed file counts under its old
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set
 import difflib
 import functools
 import importlib.util
@@ -186,6 +187,7 @@ def _secrets_guard():
     """The secrets hook, for its list of credential files (one list, the guard's)."""
     path = config.REPO / "overrides" / "claude" / "hooks" / "guard_secrets.py"
     spec = importlib.util.spec_from_file_location("brainrc_guard_secrets", path)
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -333,7 +335,7 @@ _PREFIX = re.compile(r"^(?:[ ]{0,3}(?:>[ ]?|(?:[-*+]|\d{1,9}[.)])[ ]))*")
 def _indent(line: str) -> int:
     """The indent of a Markdown line's content, after its blockquote and list markers."""
     expanded = line.expandtabs(4)
-    rest = expanded[_PREFIX.match(expanded).end():]
+    rest = expanded[_PREFIX.match(expanded).end():]  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
     return len(rest) - len(rest.lstrip(" ")) if rest.strip() else 0
 
 
@@ -494,7 +496,7 @@ def shadowed_tests(text: str | None) -> int:
         if name and (indent or name.startswith(("test", "Test")) or name.endswith("Test")
                      or line.startswith("class")):
             dups += key in seen
-            seen.add(key)
+            seen.add(key)  # pyright: ignore[reportArgumentType] - typed in #486
     return dups
 
 
@@ -503,7 +505,7 @@ def added_returns(text: str) -> dict[str, list[int]]:
     found: dict[str, list[int]] = {}
     for path, sign, line, n in _diff_lines(text):
         if sign == "+" and path and is_test(path) and re.match(r"\s*return\b", line):
-            found.setdefault(path, []).append(n)
+            found.setdefault(path, []).append(n)  # pyright: ignore[reportArgumentType] - typed in #486
     return found
 
 
@@ -574,9 +576,9 @@ def guard_rules_changed(cwd: Path, start: str, head: str | None, change: Change)
         return True
 
 
-def assess(changes: list[Change], *, guard_files: list[str] = (), removed: int = 0, skipped: int = 0,
-           bumps: dict[str, str] | None = None, returns: set[str] = frozenset(), sized: bool = True,
-           doc_code: list[str] = ()) -> dict:
+def assess(changes: list[Change], *, guard_files: Sequence[str] = (), removed: int = 0, skipped: int = 0,
+           bumps: dict[str, str] | None = None, returns: Set[str] = frozenset(), sized: bool = True,
+           doc_code: Sequence[str] = ()) -> dict:
     """The verdict for these changes: {level, reasons: [{level, class, why, paths}], size}."""
     reasons: dict[str, dict] = {}
 

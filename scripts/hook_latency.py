@@ -139,18 +139,19 @@ def cases(home: Path) -> list[tuple[str, str, int, object]]:
     out = [("Baseline", "sh + python3 -c pass", 0, lambda: run("python3 -c pass", "", env))]
     for name, tool, tool_input in CALLS:
         fn, hooks = claude_call(tool, tool_input, env)
-        out.append(("Claude Code", name, hooks, fn))
+        out.append(("Claude Code", name, hooks, fn))  # pyright: ignore[reportArgumentType] - typed in #486
     # Cursor runs one hook per event; its guard.py runs the Claude guards the event needs.
     fn, _ = cursor_call({"hook_event_name": "beforeShellExecution", "command": "git status"}, env)
-    out.append(("Cursor", "shell command", 2, fn))
+    out.append(("Cursor", "shell command", 2, fn))  # pyright: ignore[reportArgumentType] - typed in #486
     fn, _ = cursor_call({"hook_event_name": "beforeReadFile", "file_path": "src/app.py"}, env)
-    out.append(("Cursor", "file read", 1, fn))
+    out.append(("Cursor", "file read", 1, fn))  # pyright: ignore[reportArgumentType] - typed in #486
     start = hook_commands("SessionStart")
-    out.append(("Claude Code", "session start, no MCP pins", len(start), parallel(start, "{}", env)))
+    out.append(("Claude Code", "session start, no MCP pins", len(start), parallel(start, "{}", env)))  # pyright: ignore[reportArgumentType] - typed in #486
     pinned = home.parent / "pinned"
     pinned.mkdir()
     (pinned / "server.py").write_text(SERVER)
     spec = importlib.util.spec_from_file_location("check_mcp_pins", CLAUDE / "hooks" / "check_mcp_pins.py")
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     pins = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pins)  # pin the server with the hook's own client, as `pin-mcp` does
     tools = pins.list_tools(sys.executable, [str(pinned / "server.py")], 10)
@@ -162,8 +163,8 @@ def cases(home: Path) -> list[tuple[str, str, int, object]]:
     outcome = json.loads((pinned / pins.LAST).read_text())["servers"].get("bench")
     if outcome != "same":  # the hook fails open, so check it really reached the server
         raise SystemExit(f"the pinned server wasn't checked: {outcome}")
-    out.append(("Claude Code", "session start, 1 pinned server", len(start), fn))
-    return out
+    out.append(("Claude Code", "session start, 1 pinned server", len(start), fn))  # pyright: ignore[reportArgumentType] - typed in #486
+    return out  # pyright: ignore[reportReturnType] - typed in #486
 
 
 def measure(runs: int) -> dict:
@@ -190,7 +191,7 @@ def table(result: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--runs", type=int, default=50, help="timed runs per case (after 3 warm-up runs)")
     parser.add_argument("--json", action="store_true", help="print JSON instead of a Markdown table")
     parser.add_argument("--summary", metavar="FILE", help="also append the table to FILE (CI's step summary)")

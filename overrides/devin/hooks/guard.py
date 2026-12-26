@@ -30,7 +30,7 @@ def text(value) -> str:
 def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
     """Devin PreToolUse payload -> (guard, Claude tool name, tool input) calls."""
     tool = text(payload.get("tool_name"))
-    args = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    args = got if isinstance(got := payload.get("tool_input"), dict) else {}
     path = text(args.get("file_path")) or text(args.get("path"))
     if tool == "exec":
         return guard_bridge.shell_calls(text(args.get("command")))

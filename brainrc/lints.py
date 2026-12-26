@@ -145,7 +145,7 @@ def _acting_words(body: str) -> set[str]:
             if re.match(r"(writes|edits)\b", heading, re.I):
                 words |= {"write", "edit"}  # a Writes section lists the files it writes or edits
             continue
-        tokens = re.findall(r"[a-z]+(?:'[a-z]+)?|,", sentence.lower())
+        tokens = re.findall(r"[a-z]+(?:'[a-z]+)?|,", sentence.lower())  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
         for i, tok in enumerate(tokens):
             if tok not in NOUNS_TOO or i == 0 or tokens[i - 1] in ACT_AFTER or tokens[i - 1] == ",":
                 words.add(tok)

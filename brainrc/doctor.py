@@ -340,7 +340,7 @@ def doctor_findings() -> list[Finding]:
     found += _plugin_findings()
     found += _double_install_findings(linked)
     found += _moved_findings()
-    return found
+    return found  # pyright: ignore[reportReturnType] - typed in #486
 
 
 def _moved_findings() -> list[Finding]:

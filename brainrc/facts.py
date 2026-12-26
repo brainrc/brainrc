@@ -20,7 +20,7 @@ DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 def today() -> datetime.date:
     """Today's date in UTC: the clock every freshness check reads (tests patch it)."""
-    return datetime.datetime.now(datetime.timezone.utc).date()
+    return datetime.datetime.now(datetime.UTC).date()
 
 
 @dataclass

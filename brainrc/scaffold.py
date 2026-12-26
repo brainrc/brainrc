@@ -9,6 +9,7 @@ before `write_pack` touches the disk; `add_files` writes new items into a pack t
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 import os
 import re
 import tempfile
@@ -135,7 +136,7 @@ def _frontmatter_value(value: str) -> str:
     return _toml_string(" ".join(value.split()))  # a JSON-style double-quoted scalar is valid YAML too
 
 
-def _frontmatter(fields: list[tuple[str, str]], extra: list[str] = ()) -> str:
+def _frontmatter(fields: list[tuple[str, str]], extra: Sequence[str] = ()) -> str:
     lines = [f"{k}: {v}" for k, v in fields if v] + [line.rstrip() for line in extra]
     return "---\n" + "\n".join(lines) + "\n---\n\n"
 
@@ -243,7 +244,7 @@ def render_pack(spec: PackSpec) -> dict[str, str | Copied]:
     return files
 
 
-def check_dest(dest: Path, files: dict[str, str | Copied], force: bool = False, sources: list[Path] = ()) -> None:
+def check_dest(dest: Path, files: dict[str, str | Copied], force: bool = False, sources: Sequence[Path] = ()) -> None:
     """Raise ConfigError if write_pack would refuse dest: so a caller can check before it asks."""
     if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
         raise ConfigError(f"{tilde(dest)} is a link or a file, not a folder")
@@ -277,7 +278,7 @@ def _write(path: Path, data: str | Copied) -> None:
         path.chmod(path.stat().st_mode | 0o111)
 
 
-def write_pack(dest: Path, files: dict[str, str | Copied], force: bool = False, sources: list[Path] = ()) -> list[Path]:
+def write_pack(dest: Path, files: dict[str, str | Copied], force: bool = False, sources: Sequence[Path] = ()) -> list[Path]:
     """Write files under dest: into a temporary folder beside it, then moved into place. dest must
     not exist, or be empty but for `.git`. With force it may also be an earlier pack (it has a
     pack.toml), which is replaced, but never a folder that holds one of the sources or is a link.

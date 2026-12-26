@@ -50,3 +50,29 @@ packages = ["brainrc"]
 "VERSION" = "brainrc/_core/VERSION"
 "CHANGELOG.md" = "brainrc/_core/CHANGELOG.md"
 "docs/schemas" = "brainrc/_core/docs/schemas"
+
+# Development checks only (#427): CI and pre-commit run Ruff and Pyright on the main code. Nothing
+# in brainrc/ imports either, and neither is a dependency of the package. Tests and the reformat
+# come later.
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+include = ["brainrc/**/*.py", "scripts/**/*.py", "overrides/**/*.py"]
+extend-exclude = ["dist", "plugins", ".claude-plugin", ".cursor-plugin", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = ["E501"]  # long lines wait for the reformat, the second part of #427
+
+[tool.ruff.lint.per-file-ignores]
+"brainrc/__init__.py" = ["F401"]  # re-exports: the names scripts/brainrc.py and older callers import from brainrc
+# Hooks run on whatever python3 is first on PATH (3.9 on macOS, 3.10 on Ubuntu 22.04), not
+# brainrc's 3.11+, and a hook that crashes lets the call through: no zip(strict=) or datetime.UTC.
+"overrides/**" = ["B905", "UP017"]
+
+[tool.pyright]
+include = ["brainrc", "scripts", "overrides"]
+exclude = ["dist", "plugins", "**/__pycache__"]
+typeCheckingMode = "basic"
+pythonVersion = "3.11"
+extraPaths = ["overrides/claude/hooks", "scripts"]

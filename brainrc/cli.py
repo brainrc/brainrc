@@ -20,7 +20,6 @@ from .config import (
     home_extensions_file,
     legacy_extensions,
     legacy_instructions,
-    rendered_agents_dir,
     rendered_instructions,
     settings_home,
     tilde,
@@ -179,7 +178,7 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         print(f"ERROR {e}")
         return 1
     if apply:
-        for key, cfg, root in packs:
+        for _key, cfg, root in packs:
             adopt_record(cfg, root)
     for key, cfg, root in pending:
         print(describe(key, cfg, pins[key]))
@@ -350,7 +349,7 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         owned = settings_owned(m) if state != "conflict" else None
         if state == "ok":
             if apply and owned != read_owned(m.dest):
-                record_settings_owned(m.dest, owned)  # e.g. an entry the user took out by hand
+                record_settings_owned(m.dest, owned)  # e.g. an entry the user took out by hand  # pyright: ignore[reportArgumentType] - typed in #486
             continue
         print(f"{state.upper():9} {m.harness:9} {tilde(m.dest)}"
               + (f"  ({conflict_reason(m)}, fix by hand)" if state == "conflict" else "  (hooks)"))
@@ -360,12 +359,12 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         changes += 1
         if apply:
             try:
-                write_settings(m.dest, merged, before)
+                write_settings(m.dest, merged, before)  # pyright: ignore[reportArgumentType] - typed in #486
             except FileChanged:
                 changed += 1
                 print(f"{'CHANGED':9} {m.harness:9} {tilde(m.dest)}  {CHANGED_HINT}")
             else:
-                record_settings_owned(m.dest, owned)
+                record_settings_owned(m.dest, owned)  # pyright: ignore[reportArgumentType] - typed in #486
     for s in mcp_plan(srcs):
         before = read_current(s.dest)
         state, text, clashing, owned = mcp_change(s)
@@ -381,7 +380,7 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
             print(f"{'MERGE':9} {s.harness:9} {tilde(s.dest)}  (mcp)")
             if apply:
                 try:
-                    write_mcp(s, text, owned, before)
+                    write_mcp(s, text, owned, before)  # pyright: ignore[reportArgumentType] - typed in #486
                 except FileChanged:
                     changed += 1
                     print(f"{'CHANGED':9} {s.harness:9} {tilde(s.dest)}  {CHANGED_HINT}")
@@ -440,7 +439,7 @@ def cmd_install(frozen: bool, scope: str | None = None, force: bool = False, yes
         print(f"ERROR no {PROJECT_MANIFEST} here or above, up to the repo root")
         return 2
     if scope == "project":
-        return _locked(lambda: frozen_install.project(root, force))
+        return _locked(lambda: frozen_install.project(root, force))  # pyright: ignore[reportArgumentType] - typed in #486
     return _locked(lambda: frozen_install.user(lambda: _sync(True, relock=False)))
 
 
@@ -452,7 +451,7 @@ def cmd_check(scope: str | None = None) -> int:
     if scope == "project" and root is None:
         print(f"ERROR no {PROJECT_MANIFEST} here or above, up to the repo root")
         return 2
-    return drift.project(root) if scope == "project" else drift.user()
+    return drift.project(root) if scope == "project" else drift.user()  # pyright: ignore[reportArgumentType] - typed in #486
 
 
 def cmd_update(names: list[str] | None = None, yes: bool = False) -> int:
@@ -491,7 +490,7 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False, no_verify:
             return 1
         new = pack_index.head(pack_index.clone_root(entry.cfg(), staged)) or "?"
         same = cfg is not None and cfg.get("ref") == entry.tag and old == new
-        if same and cfg.get("enabled", True) is not False:
+        if same and cfg.get("enabled", True) is not False:  # pyright: ignore[reportOptionalMemberAccess] - typed in #486
             print(f"{'CURRENT':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, already added")
             return 0
         if cfg is not None and not same:

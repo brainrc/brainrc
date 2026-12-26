@@ -129,9 +129,9 @@ def _field(data: dict, dotted: str):
     """Dotted path into state; a digit segment indexes a list (out of range is None)."""
     for key in dotted.split("."):
         if isinstance(data, list):
-            data = data[int(key)] if key.isdigit() and int(key) < len(data) else None
+            data = data[int(key)] if key.isdigit() and int(key) < len(data) else None  # pyright: ignore[reportAssignmentType] - typed in #486
         else:
-            data = data.get(key) if isinstance(data, dict) else None
+            data = data.get(key) if isinstance(data, dict) else None  # pyright: ignore[reportAssignmentType] - typed in #486
     return data
 
 
@@ -178,7 +178,7 @@ def _campaign(project: Path, state: dict, order: list[str] | None = None, delive
     branch. `ready`: `pr_draft` false on every delivered member, and not true on any.
     `min_members` (default 2 without `order`): the fewest members."""
     if "members" not in state:
-        state = json.loads((find_campaign(project, _field(state, "ticket.ref")) / "campaign.json").read_text(encoding="utf-8"))
+        state = json.loads((find_campaign(project, _field(state, "ticket.ref")) / "campaign.json").read_text(encoding="utf-8"))  # pyright: ignore[reportArgumentType] - typed in #486
     delivery = delivery or state.get("delivery") or "sequential"
     if delivery not in ("sequential", "stacked"):
         return False, f"campaign delivery {delivery!r}, expected 'sequential' or 'stacked'"
@@ -470,7 +470,7 @@ def cmd_triggers(cmd: str | None = None, answer: str | None = None, files: list 
             return 1
         text = result.stdout
     else:
-        text = Path(answer).read_text(encoding="utf-8")
+        text = Path(answer).read_text(encoding="utf-8")  # pyright: ignore[reportArgumentType] - typed in #486
     parsed = parse_answer(text)
     if not parsed:
         print("ERROR no JSON object in the model's reply")

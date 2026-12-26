@@ -56,7 +56,7 @@ def plan(sources: list[tuple[str, Path]], name: str = DEFAULT_NAME, prefix: str 
     got = [FORMATS[fmt].read(path) for fmt, path in sources]
     used, taken, kept_reads = [], set(), set()
     hooks: dict[str, list] = {}
-    for i, ((fmt, path), one) in enumerate(zip(sources, got)):
+    for i, ((fmt, path), one) in enumerate(zip(sources, got, strict=False)):
         me = path.resolve()
         # A file another source inlines (CLAUDE.md's `@AGENTS.md`) comes in there, whatever the order.
         by = [p for j, (_, p) in enumerate(sources) if j != i and me in got[j].read and p.resolve() not in one.read]
@@ -107,7 +107,7 @@ def plan(sources: list[tuple[str, Path]], name: str = DEFAULT_NAME, prefix: str 
         spec.files[HOOKS_FRAGMENT] = json.dumps({"hooks": hooks}, indent=2) + "\n"
     spec.description = "Imported by brainrc import from " + ", ".join(
         f"{p.parent.name}/{p.name}" if p.is_dir() else p.name for _, p in used)
-    return Plan(spec, render_pack(spec), used, warnings)
+    return Plan(spec, render_pack(spec), used, warnings)  # pyright: ignore[reportArgumentType] - typed in #486
 
 
 def _rewrite(text: str, names: dict[str, dict[str, str]], namespace: str) -> str:
@@ -238,7 +238,7 @@ def cmd_import(paths: list[str], to: str | None = None, name: str = DEFAULT_NAME
             if enable_pack:
                 print(enable(name, dest, dry_run=True))
             return 0
-        write_pack(dest, p.files, force=force, sources=[path for _, path in p.sources])
+        write_pack(dest, p.files, force=force, sources=[path for _, path in p.sources])  # pyright: ignore[reportArgumentType] - typed in #486
     except ConfigError as e:
         print(f"ERROR {e}")
         return 1

@@ -13,8 +13,9 @@ python3 -m pip install pre-commit
 pre-commit install
 ```
 
-You need Python 3.11+. The pre-commit hooks run gitleaks, `brainrc validate`, the tests, and a
-check for home-directory paths on every commit.
+You need Python 3.11+. The pre-commit hooks run gitleaks, `brainrc validate`, the tests, Ruff and
+Pyright on the main code (pre-commit installs them in its own environment; brainrc never imports
+them), and a check for home-directory paths on every commit.
 
 To keep your employer's or clients' names out of the repo, list them in `tripwires.local.toml`
 at the repo root. Git ignores the file, and `validate` fails on any tracked file that contains
@@ -45,7 +46,12 @@ While the secret isn't set, the check skips with a notice instead of failing.
    python3 scripts/brainrc.py validate
    python3 -m unittest discover -s tests
    python3 scripts/check_tutorial.py
+   ruff check && pyright   # dev only: python3 -m pip install ruff==0.16.9 pyright==1.1.414
    ```
+
+   Ruff and Pyright read their settings from `pyproject.toml` and check `brainrc/`, `scripts/` and
+   `overrides/` (tests come later, #427). A finding you can't fix gets a line comment that says why,
+   `# noqa: <code> - why` or `# pyright: ignore[<rule>] - why`.
 
    If you changed `docs/tutorial.md` or how `brainrc` installs packs, also run
    `dev/specs/013-tutorial/run-tutorial.sh`.

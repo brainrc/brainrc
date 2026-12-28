@@ -382,7 +382,8 @@ record a hash of each one. A hook then warns at session start when a pinned tool
 
 Print a [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`) settings object
 from the same path and host deny rules `apply` compiles into Claude Code's sandbox, including
-core gate files when `[sandbox] protect_gate_files` is on in `guard.local.toml`. Reads only.
+core gate files when `[sandbox] protect_gate_files` is on in `guard.local.toml`. The object
+includes `network.allowedDomains` as an empty list, which `srt` requires. Reads only.
 `apply` does not write this file. Use it as `srt --settings` for a command you wrap yourself
 ([guardrails](guardrails.md#external-sandboxes)). No options.
 

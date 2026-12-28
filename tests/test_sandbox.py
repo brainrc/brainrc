@@ -26,6 +26,7 @@ class SrtConfigTest(TempRepoCase):
         self.assertEqual(cfg["filesystem"]["denyRead"], claude["filesystem"]["denyRead"])
         self.assertEqual(cfg["filesystem"]["denyWrite"], claude["filesystem"]["denyWrite"])
         self.assertEqual(cfg["network"]["deniedDomains"], claude["network"]["deniedDomains"])
+        self.assertEqual(cfg["network"]["allowedDomains"], [])
         self.assertEqual(cfg["filesystem"]["allowWrite"], ["."])
 
     def test_opt_in_gate_files_appear_in_the_srt_config(self):

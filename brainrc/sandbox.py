@@ -20,7 +20,10 @@ def srt_config(srcs: list[Source] | None = None) -> dict:
     filesystem = box.get("filesystem", {})
     network = box.get("network", {})
     return {
-        "network": {"deniedDomains": list(network.get("deniedDomains", []))},
+        "network": {
+            "allowedDomains": [],
+            "deniedDomains": list(network.get("deniedDomains", [])),
+        },
         "filesystem": {
             "denyRead": list(filesystem.get("denyRead", [])),
             "allowWrite": ["."],

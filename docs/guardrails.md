@@ -356,9 +356,11 @@ before.
 
 [`brainrc sandbox`](commands.md#brainrc-sandbox) prints a
 [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`) config from those same
-path and host deny lists. `srt` uses bubblewrap on Linux and Seatbelt on macOS. Generating the
-config is opt-in: `apply` does not write it. Run `srt --settings` with the printed JSON when you
-want an OS sandbox around a command outside Claude Code.
+path and host deny lists. The printed JSON sets `network.allowedDomains` to `[]`, which `srt`
+requires, and copies the deny lists into `deniedDomains`, `denyRead` and `denyWrite`. `srt` uses
+bubblewrap on Linux and Seatbelt on macOS. Generating the config is opt-in: `apply` does not
+write it. Run `srt --settings` with the printed JSON when you want an OS sandbox around a
+command outside Claude Code.
 
 For unattended runs, Docker Sandboxes (`sbx`) can hold the agent in a microVM. Keep the
 environment file outside the workspace the agent can write:

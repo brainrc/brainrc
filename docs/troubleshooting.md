@@ -28,11 +28,12 @@ broken link to anything else stays a `CONFLICT`, and your own working links are 
 ## Every skill shows up twice, or a hook runs twice
 
 Both the plugin and the `brainrc` command's links are installed. `doctor` warns when it sees both
-in Claude Code, Cursor or Grok Bot, and names which to remove. Keep one: in Claude Code, `/plugin uninstall
+in Claude Code or Cursor, and names which to remove. Keep one: in Claude Code, `/plugin uninstall
 brainrc@brainrc` (the links also bring the rules and your packs), or set `[claude] enabled = false`
 in `harnesses.local.toml` and run `apply`. In Cursor, keep the plugin (it brings the rules) and set
-`[cursor] enabled = false`, or remove `~/.cursor/plugins/local/brainrc`. In Grok Bot, keep the
-plugin (it brings the rules) and set `[grok-bot] enabled = false`, or remove the plugin.
+`[cursor] enabled = false`, or remove `~/.cursor/plugins/local/brainrc`. On Grok Bot, the
+`gatework` plugin and `apply --only grok-bot` both install skills: keep one. `doctor` does not
+see Grok Bot marketplace plugin installs.
 
 If `doctor` warns that the old plugin `ai-config@ai-config` is installed, you have the plugin
 under both names: follow [Moving from ai-config](upgrade.md#moving-from-ai-config).

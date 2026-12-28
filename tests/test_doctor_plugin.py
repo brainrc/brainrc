@@ -225,15 +225,11 @@ class DoubleInstallTest(unittest.TestCase):
         self.assertIn("[cursor] enabled = false", fix)
         self.assertEqual(self.findings({"claude"}), [])
 
-    def test_grok_bot_plugin_and_links_warn(self):
+    def test_cursor_local_plugin_does_not_warn_for_grok_bot(self):
         self.cursor_plugin.parent.mkdir(parents=True)
         symlink(self.cursor_plugin, self.home / "src/brainrc")
-        [(level, what, fix)] = self.findings({"grok-bot"})
-        self.assertEqual(level, "WARN")
-        self.assertIn("Grok Bot", what)
-        self.assertIn("~/agent-data/workflows", what)
-        self.assertIn("[grok-bot] enabled = false", fix)
-        self.assertEqual(self.findings({"claude"}), [])
+        self.assertEqual(self.findings({"grok-bot"}), [])
+        self.assertEqual(len(self.findings({"cursor"})), 1)
 
 
 class DoubleInstallDoctorTest(TempRepoCase):

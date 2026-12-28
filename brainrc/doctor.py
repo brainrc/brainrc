@@ -259,11 +259,6 @@ def _double_install_findings(linked: set[str]) -> list[Finding]:
                       f"remove brainrc's links: set `[cursor] enabled = false` in harnesses.local.toml and run "
                       f"`{command('apply')}` (the plugin also brings the rules, which Cursor gets no other way). "
                       f"To keep the links instead, remove {tilde(plugin)}"))
-    if "grok-bot" in linked and _exists(plugin):
-        found.append(("WARN", f"Grok Bot has both the plugin at {tilde(plugin)} and brainrc's links in "
-                      "~/agent-data/workflows, so every skill loads twice",
-                      f"remove brainrc's links: set `[grok-bot] enabled = false` in harnesses.local.toml and run "
-                      f"`{command('apply')}`. To keep the links instead, remove {tilde(plugin)}"))
     return found
 
 

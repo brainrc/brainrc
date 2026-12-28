@@ -19,7 +19,7 @@ Install both to get close to what `brainrc apply` installs.
 | Lockfile, `check`, `audit` | no | yes |
 
 **Use one, not both**, for each tool: together they load every skill and hook twice. `doctor`
-warns when it sees both in Claude Code, Cursor or Grok Bot ([fix](troubleshooting.md#every-skill-shows-up-twice-or-a-hook-runs-twice)).
+warns when it sees both in Claude Code or Cursor ([fix](troubleshooting.md#every-skill-shows-up-twice-or-a-hook-runs-twice)).
 
 ## Claude Code
 
@@ -85,7 +85,8 @@ plugins from the marketplace listing.
 
 The `brainrc` plugin brings the rules. Guard hooks (`beforeShellExecution` and `beforeReadFile`)
 are unsupported on Grok Bot. The `gatework` plugin brings the skills. `brainrc apply --only grok-bot`
-links skills into `~/agent-data/workflows`. Pick one route: together they load every skill twice
+links skills into `~/agent-data/workflows`. Pick one skill route: together they load every skill
+twice. `doctor` does not inspect Grok Bot's marketplace plugin cache
 ([research](harness-packages.md#grok-bot)).
 
 ## OpenCode

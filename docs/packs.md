@@ -249,6 +249,7 @@ are folders of [brainrc/packs](https://github.com/brainrc/packs), enabled with `
 | `brainrc/rust` | Rust: rustfmt, Clippy and cargo test ([rust](https://github.com/brainrc/packs/tree/main/rust)) | [#185](https://github.com/brainrc/brainrc/issues/185) |
 | `brainrc/security-baseline` | the default guard policy, secret protection and a sandbox profile ([security-baseline](https://github.com/brainrc/packs/tree/main/security-baseline)) | [#323](https://github.com/brainrc/brainrc/issues/323) |
 | `brainrc/pack-builder` | a skill that builds a pack of your own from the instruction files you have and a short interview; not a default pack ([pack-builder](https://github.com/brainrc/packs/tree/main/pack-builder)) | [#168](https://github.com/brainrc/brainrc/issues/168) |
+| `brainrc/pstack` | pstack's engineering skills and playbooks, adapted as a pack; not a default pack ([pstack](https://github.com/brainrc/packs/tree/main/pstack)) | [#431](https://github.com/brainrc/brainrc/issues/431) |
 
 `brainrc/go`, `brainrc/terraform-aws` and `brainrc/kubernetes` hold the domain skills Gatework
 shipped up to 0.8, under the same names (#318). Gatework 0.9 no longer ships them, so enable the
@@ -384,6 +385,8 @@ entries are: your own stay, and the pack's go when it's disabled or brainrc is u
 take effect only where Claude Code's sandbox is on (`sandbox.enabled`), and the sandbox covers
 Bash, not the Read tool or web fetches ([guardrails](guardrails.md#known-gaps)). Other tools have
 no sandbox brainrc can write, so there these rules do nothing.
+`[sandbox] protect_gate_files = true` in `guard.local.toml` adds core's gate and guard files to
+the same lists ([guardrails](guardrails.md#known-gaps)).
 
 Test a rule with [`brainrc.testing`](#pack-tests) against core's hook, with `BRAINRC_HOME` set to
 a directory holding the rendered file, and a near miss beside the risky command.

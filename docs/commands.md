@@ -13,7 +13,7 @@ there is.
 [new command](#brainrc-new-command) ·
 **Install**: [status](#brainrc-status) · [apply](#brainrc-apply) · [update](#brainrc-update) · [search](#brainrc-search) · [add](#brainrc-add) · [install](#brainrc-install) · [uninstall](#brainrc-uninstall) ·
 **Check**: [check](#brainrc-check) · [audit](#brainrc-audit) · [audit-facts](#brainrc-audit-facts) · [scope](#brainrc-scope) · [doctor](#brainrc-doctor) · [validate](#brainrc-validate) · [risk](#brainrc-risk) · [tokens](#brainrc-tokens) · [eval](#brainrc-eval) ·
-**Other**: [pin-mcp](#brainrc-pin-mcp) · [migrate](#brainrc-migrate)
+**Other**: [sandbox](#brainrc-sandbox) · [pin-mcp](#brainrc-pin-mcp) · [migrate](#brainrc-migrate)
 
 ## brainrc init
 
@@ -377,6 +377,14 @@ record a hash of each one. A hook then warns at session start when a pinned tool
 |---|---|
 | `SERVER ...` | the servers to pin (default: every one) |
 | `--yes`, `-y` | approve new and changed tool definitions without asking |
+
+## brainrc sandbox
+
+Print a [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`) settings object
+from the same path and host deny rules `apply` compiles into Claude Code's sandbox, including
+core gate files when `[sandbox] protect_gate_files` is on in `guard.local.toml`. Reads only.
+`apply` does not write this file. Use it as `srt --settings` for a command you wrap yourself
+([guardrails](guardrails.md#external-sandboxes)). No options.
 
 ## brainrc migrate
 

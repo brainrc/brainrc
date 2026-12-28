@@ -13,7 +13,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import adapters, capabilities, config, copies, gate, guard, guardlog, risk
+from . import adapters, capabilities, config, copies, gate, guard, guardlog, risk, sandbox
 from .config import (
     ConfigError,
     check_config,
@@ -849,6 +849,12 @@ def _parser() -> argparse.ArgumentParser:
                    "exist and list a term (CI writes it from a secret)")
     add("doctor", "diagnose this machine's install (read-only); exits 1 on any problem, each "
         "with its fix")
+    add("sandbox", "print an srt config from the same path and host deny rules as Claude Code's sandbox",
+        "Print a sandbox-runtime (srt) settings JSON object compiled from every enabled pack's "
+        "path and host deny rules, and from core gate files when [sandbox] protect_gate_files is "
+        "on in guard.local.toml. Reads only: apply does not write this file. Pass it to "
+        "`srt --settings`. The sandbox covers Bash and child processes, not Read or WebFetch, so "
+        "keep guard_secrets.py and guard_outward.py.")
     p = add("migrate", "move an old settings home (AICFG_HOME or ~/.config/ai-config) to "
             "BRAINRC_HOME, then apply; refuses a non-empty target")
     p.add_argument("--dry-run", action="store_true", help="only print the move")
@@ -980,6 +986,8 @@ def _dispatch(argv: list[str]) -> int:
         return cmd_release_notes(args.notes) if args.notes else cmd_release(dry_run=args.dry_run)
     if cmd == "doctor":
         return cmd_doctor()
+    if cmd == "sandbox":
+        return sandbox.cmd_sandbox()
     if cmd == "guard" and args.action == "mode":
         return guard.cmd_mode(args.mode)
     if cmd == "risk":

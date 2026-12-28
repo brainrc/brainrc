@@ -14,7 +14,7 @@ Install both to get close to what `brainrc apply` installs.
 |---|---|---|
 | Skills and agents | yes, from `gatework` | yes |
 | Guard hooks | Claude Code and Cursor | Claude Code, OpenCode and Cursor |
-| Rules | Antigravity and Cursor only | every tool |
+| Rules | Antigravity, Cursor and Grok Bot | every tool with an instructions file |
 | Your own packs | no | yes |
 | Lockfile, `check`, `audit` | no | yes |
 
@@ -76,6 +76,18 @@ The first brings the rules and the guard hooks for shell commands and file reads
 instead of asking); the second brings the skills and agents. Cursor keeps its user rules in its
 Settings, not in a file, so this plugin is the only way brainrc's rules reach Cursor. Built from
 Cursor's official plugin repo and not yet run in a real Cursor ([research](harness-packages.md#cursor)).
+
+## Grok Bot
+
+Grok Bot loads the same `.cursor-plugin` package. Import this repo and
+[brainrc/gatework](https://github.com/brainrc/gatework) as team marketplaces, or install the
+plugins from the marketplace listing.
+
+The `brainrc` plugin brings the rules. Guard hooks (`beforeShellExecution` and `beforeReadFile`)
+are unsupported on Grok Bot. The `gatework` plugin brings the skills. `brainrc apply --only grok-bot`
+links skills into `~/agent-data/workflows`. Pick one skill route: together they load every skill
+twice. `doctor` does not inspect Grok Bot's marketplace plugin cache
+([research](harness-packages.md#grok-bot)).
 
 ## OpenCode
 

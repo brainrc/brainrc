@@ -19,6 +19,7 @@ from .copilot import Copilot
 from .cursor import Cursor
 from .devin import Devin
 from .gemini import Gemini
+from .grok_bot import GrokBot
 from .junie import Junie
 from .kiro import Kiro
 from .opencode import OpenCode
@@ -26,7 +27,7 @@ from .opencode import OpenCode
 ENTRY_POINTS = "brainrc.adapters"
 # The tools brainrc ships, in harnesses.toml's order.
 BUILTIN: dict[str, Adapter] = {a.name: a for a in (Claude(), Codex(), OpenCode(), Antigravity(), Gemini(), Cursor(),
-                                                     Copilot(), Devin(), Kiro(), Amp(), Junie())}
+                                                     Copilot(), Devin(), Kiro(), Amp(), Junie(), GrokBot())}
 # The formats harnesses.toml can name: "claude" (as written), then each shipped adapter's own.
 AGENT_FORMATS = ("claude", *(n for n, a in BUILTIN.items() if a.defines_agents_format))
 SETTINGS_FORMATS = ("claude", *(n for n, a in BUILTIN.items() if a.defines_settings_format))

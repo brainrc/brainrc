@@ -14,6 +14,7 @@ consumer accounts on 2026-06-18; [Antigravity CLI](#antigravity-cli) replaced it
 | Antigravity CLI | root `plugin.json` ([shipped](plugins.md#antigravity-cli), unverified); `agy plugin install <git url>` | plugin `rules/*.md` with `trigger:` frontmatter | yes: `PreToolUse` ask or deny; no known "no opinion" reply | markdown, `agents/` | separate plugin; no dependencies found |
 | OpenCode | JS plugin (npm or `~/.config/opencode/plugins/`): hooks and tools only | `instructions[]` config or `AGENTS.md` | blocks by throwing; no ask | markdown files with a different frontmatter | `plugin[]`, `instructions[]`, `skills.paths` |
 | Cursor | `.cursor-plugin/plugin.json` ([shipped](plugins.md#cursor), unverified); symlink a checkout to `~/.cursor/plugins/local/` | plugin `rules/` with `alwaysApply: true` | yes: allow, deny; ask reported broken | markdown, `agents/` | separate plugin; a `.cursor-plugin/marketplace.json` lists several |
+| Grok Bot | same `.cursor-plugin/plugin.json` ([shipped](plugins.md#grok-bot), unverified); team marketplace import of the repo | plugin `rules/` with `alwaysApply: true` | no: `beforeShellExecution` and `beforeReadFile` unsupported | no named subagents | separate plugin |
 
 ## Claude Code
 
@@ -116,10 +117,23 @@ community [`cursor-hooks`](https://www.npmjs.com/package/cursor-hooks) package.
   `{command}`, `beforeReadFile` `{file_path, content}`; the reply is `{permission, user_message,
   agent_message}`. `permission: ask` was reported broken in 2.4.21 and reads take only allow or deny.
 
+## Grok Bot
+
+Grok Bot loads `.cursor-plugin/plugin.json`, the same manifest Cursor uses. Core's generated
+manifest already names `rules` and `hooks`. It ships no skills: Gatework's plugin does. Grok Bot
+has been reported to skip plugin skills unless the manifest sets `"skills": "./skills/"`; that
+belongs on Gatework's plugin, not core's.
+
+- Apply writes skills to `~/agent-data/workflows`. There is no instructions file, so rules reach
+  Grok Bot only through the plugin.
+- Guard hooks `beforeShellExecution` and `beforeReadFile` are unsupported on Grok Bot. The Cursor
+  hook file is a Cursor guard.
+- This install is unverified in a live Grok Bot.
+
 ## What this means
 
 1. **One generated Claude plugin (`.claude-plugin/` marketplace, `plugins/brainrc/`) serves Claude Code
-   and Codex; Cursor gets `.cursor-plugin/`.**
+   and Codex; Cursor and Grok Bot get `.cursor-plugin/`.**
    Antigravity needs a root `plugin.json`; OpenCode needs a config dir plus a JS hook plugin.
 2. **Commands should become skills**, or be generated per harness: Codex skips `$ARGUMENTS`
    commands and Antigravity has no commands.

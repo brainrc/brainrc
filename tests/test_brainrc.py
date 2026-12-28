@@ -62,7 +62,7 @@ def copy_repo(dest: Path) -> None:
 
 
 HARNESS_HOMES = (".claude", ".codex", ".config/opencode", ".gemini/config", ".cursor", ".copilot", ".config/devin",
-                 ".kiro", ".config/amp", ".junie")
+                 ".kiro", ".config/amp", ".junie", "agent-data")
 
 
 def install_harnesses(home: Path) -> None:

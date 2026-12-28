@@ -23,7 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # Each tool's home as tests/test_brainrc.py lays them out; apply manages a tool whose home exists.
 HOMES = (".claude", ".codex", ".config/opencode", ".gemini/config", ".cursor", ".copilot", ".config/devin",
-         ".kiro", ".config/amp", ".junie")
+         ".kiro", ".config/amp", ".junie", "agent-data")
 # Variables that would point apply at a real config instead of the temporary HOME's.
 CLEARED = ("XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "KIRO_HOME", "BRAINRC_HOME",
            "BRAINRC_LINK_MODE", "GIT_CONFIG_GLOBAL", "GIT_DIR", "GIT_WORK_TREE")

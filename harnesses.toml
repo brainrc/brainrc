@@ -158,3 +158,10 @@ hooks_dir = "~/.junie/hooks/brainrc"
 settings = "~/.junie/config.json"  # hooks under "hooks"; a project's own config.json hooks are ignored
 mcp = "~/.junie/mcp/mcp.json"  # no variable references: env_from variables come from Junie's environment
 # commands: Junie's commands take $name arguments, not $ARGUMENTS
+
+# Grok Bot reads user skills from ~/agent-data/workflows.
+# Skills only: no instructions file, agents, MCP, or command hooks brainrc can write.
+[grok-bot]
+enabled = true
+home = "~/agent-data"
+skills = "~/agent-data/workflows"

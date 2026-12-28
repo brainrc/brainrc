@@ -481,6 +481,16 @@ LINK {HOME}/.kiro/skills/brainrc-ticket-jira -> {REPO}/packs/gatework/skills/bra
 LINK {HOME}/.kiro/skills/brainrc-work -> {REPO}/packs/gatework/skills/brainrc-work
 LINK {HOME}/.kiro/skills/spec-agent -> {REPO}/packs/gatework/skills/spec-agent
 LINK {HOME}/.kiro/steering/AGENTS.md -> {BRAINRC_HOME}/instructions.md
+LINK {HOME}/agent-data/workflows/acme-context -> {PACK}/skills/acme-context
+LINK {HOME}/agent-data/workflows/acme-deploy -> {PACK}/skills/acme-deploy
+LINK {HOME}/agent-data/workflows/brainrc-aws -> {REPO}/packs/gatework/skills/brainrc-aws
+LINK {HOME}/agent-data/workflows/brainrc-gatework -> {REPO}/packs/gatework/skills/brainrc-gatework
+LINK {HOME}/agent-data/workflows/brainrc-kubernetes -> {REPO}/packs/gatework/skills/brainrc-kubernetes
+LINK {HOME}/agent-data/workflows/brainrc-terraform -> {REPO}/packs/gatework/skills/brainrc-terraform
+LINK {HOME}/agent-data/workflows/brainrc-ticket-github -> {REPO}/packs/gatework/skills/brainrc-ticket-github
+LINK {HOME}/agent-data/workflows/brainrc-ticket-jira -> {REPO}/packs/gatework/skills/brainrc-ticket-jira
+LINK {HOME}/agent-data/workflows/brainrc-work -> {REPO}/packs/gatework/skills/brainrc-work
+LINK {HOME}/agent-data/workflows/spec-agent -> {REPO}/packs/gatework/skills/spec-agent
 FILE {BRAINRC_HOME}/apply.lock
 FILE {BRAINRC_HOME}/brainrc.lock
 # brainrc.lock: written by brainrc. Don't edit it by hand.
@@ -674,6 +684,10 @@ FILE {BRAINRC_HOME}/harnesses.json
       "hooks_dir": "~/.config/devin/hooks/brainrc",
       "settings": "~/.config/devin/config.json",
       "mcp": "~/.config/devin/mcp_config.json"
+    },
+    "grok-bot": {
+      "home": "~/agent-data",
+      "skills": "~/agent-data/workflows"
     },
     "junie": {
       "home": "~/.junie",

@@ -225,6 +225,16 @@ class DoubleInstallTest(unittest.TestCase):
         self.assertIn("[cursor] enabled = false", fix)
         self.assertEqual(self.findings({"claude"}), [])
 
+    def test_grok_bot_plugin_and_links_warn(self):
+        self.cursor_plugin.parent.mkdir(parents=True)
+        symlink(self.cursor_plugin, self.home / "src/brainrc")
+        [(level, what, fix)] = self.findings({"grok-bot"})
+        self.assertEqual(level, "WARN")
+        self.assertIn("Grok Bot", what)
+        self.assertIn("~/agent-data/workflows", what)
+        self.assertIn("[grok-bot] enabled = false", fix)
+        self.assertEqual(self.findings({"claude"}), [])
+
 
 class DoubleInstallDoctorTest(TempRepoCase):
     """The warning from a real apply, through doctor_findings."""

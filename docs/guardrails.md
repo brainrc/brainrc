@@ -458,3 +458,7 @@ project), the longest that fits.
 
 Amp has no command hooks: its only hook point is a TypeScript plugin API, which brainrc doesn't
 write yet, so Amp gets your instructions and MCP servers but no guard.
+
+Grok Bot has no command-hook contract brainrc can write. Cursor's `beforeShellExecution` and
+`beforeReadFile` hooks are unsupported there, so Grok Bot gets skills from `apply` and rules from
+its [plugin](plugins.md#grok-bot), and no guard.

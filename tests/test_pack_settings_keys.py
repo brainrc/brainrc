@@ -194,5 +194,95 @@ class SandboxTest(TempRepoCase):
         self.assertEqual(merge_settings(merge_settings({}, frag), {}, owned=owned), {})
 
 
+class GateFilesSandboxTest(TempRepoCase):
+    """Opt-in core gate files in Claude Code's sandbox: owned like pack path rules."""
+
+    def setUp(self):
+        super().setUp()
+        self.old_home = saved_home()
+        self.home = self.settings_home.parent / "home"
+        self.home.mkdir()
+        restore_home(home_env(self.home))
+        install_harnesses(self.home)
+        brainrc.permissions.ASSUME_YES = True
+        self.settings = self.home / ".claude/settings.json"
+        self.user = {"sandbox": {"enabled": True, "filesystem": {"denyRead": ["~/.ssh"]}}, "model": "opus"}
+        self.settings.write_text(json.dumps(self.user))
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        brainrc.permissions.ASSUME_YES = False
+        restore_home(self.old_home)
+        super().tearDown()
+
+    def apply(self) -> None:
+        code, out = quiet(brainrc.cmd_sync, True)
+        self.assertEqual(code, 0, out)
+
+    def flag(self, on: bool) -> None:
+        (self.settings_home / "guard.local.toml").write_text(
+            f"[sandbox]\nprotect_gate_files = {str(on).lower()}\n")
+
+    def box(self) -> dict:
+        return json.loads(self.settings.read_text()).get("sandbox")
+
+    def owned(self) -> dict:
+        path = self.settings_home / "settings-owned.json"
+        return json.loads(path.read_text()) if path.is_file() else {}
+
+    def gate_paths(self) -> tuple[str, list[str]]:
+        home = brainrc.tilde(self.settings_home)
+        return f"{home}/gate.key", [f"{home}/gate.key", f"{home}/gate-used.json",
+                                    f"{home}/guard-rules.json", f"{home}/guard.local.toml"]
+
+    def test_disabled_apply_leaves_settings_without_core_gate_files(self):
+        before = self.settings.read_text()
+        self.apply()
+        after = json.loads(self.settings.read_text())
+        self.assertEqual(after.get("sandbox"), self.user["sandbox"])
+        self.assertEqual(after.get("model"), "opus")
+        self.assertNotIn("gate.key", self.settings.read_text())
+        self.flag(False)
+        self.apply()
+        self.assertEqual(json.loads(self.settings.read_text()).get("sandbox"), self.user["sandbox"])
+        self.assertEqual(before, json.dumps(self.user))
+
+    def test_enabled_adds_core_gate_files_and_records_them(self):
+        self.flag(True)
+        self.apply()
+        key, writes = self.gate_paths()
+        self.assertEqual(self.box()["filesystem"]["denyRead"], ["~/.ssh", key])
+        self.assertEqual(self.box()["filesystem"]["denyWrite"], writes)
+        owned = self.owned()[str(self.settings)]["sandbox"]
+        self.assertEqual(owned["filesystem.denyRead"], [key])
+        self.assertEqual(owned["filesystem.denyWrite"], writes)
+
+    def test_disabling_removes_owned_entries_and_keeps_the_users(self):
+        self.flag(True)
+        self.apply()
+        self.flag(False)
+        self.apply()
+        self.assertEqual(self.box(), self.user["sandbox"])
+        self.assertEqual(json.loads(self.settings.read_text())["model"], "opus")
+        self.assertFalse((self.settings_home / "settings-owned.json").exists())
+
+    def test_an_entry_the_user_had_first_stays_theirs(self):
+        key, writes = self.gate_paths()
+        self.settings.write_text(json.dumps({"sandbox": {"filesystem": {"denyRead": [key], "denyWrite": [writes[1]]}}}))
+        self.flag(True)
+        self.apply()
+        self.flag(False)
+        self.apply()
+        self.assertEqual(self.box(), {"filesystem": {"denyRead": [key], "denyWrite": [writes[1]]}})
+
+    def test_uninstall_takes_owned_gate_entries_out(self):
+        self.flag(True)
+        self.apply()
+        code, out = quiet(brainrc.uninstall.cmd_uninstall)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.box(), self.user["sandbox"])
+        self.assertEqual(json.loads(self.settings.read_text())["model"], "opus")
+
+
 if __name__ == "__main__":
     unittest.main()

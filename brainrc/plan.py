@@ -174,7 +174,7 @@ class SettingsMerge:
     fragments: list[tuple[Path, str | None]]  # (fragment, hooks dir) per source, in order
     extra_markers: set[str] = field(default_factory=set)
     fmt: str = "claude"  # harnesses.toml settings_format: where the file keeps its hooks
-    sandbox: dict = field(default_factory=dict)  # guard.sandbox(): packs' path and host rules (#322)
+    sandbox: dict = field(default_factory=dict)  # guard.sandbox(): packs' path and host rules, and core gate files when opted in
     # A removal from a tool brainrc doesn't manage (off, never applied): a file it can't parse with
     # nothing of brainrc's in it is left alone, not a conflict (a Gemini CLI settings.json with comments).
     lenient: bool = False
@@ -337,7 +337,7 @@ def plan(srcs: list[Source] | None = None, every_src: list[Source] | None = None
             fragment = src.root / "overrides" / name / "settings.fragment.json"
             if fragment.is_file():
                 fragments.append((fragment, hooks_dir))
-        box = guard_sandbox(srcs, name) if "settings" in h and hooks_on else {}  # minimal: rules only
+        box = guard_sandbox(srcs, name) if "settings" in h and hooks_on else {}  # minimal: rules only; opted-in gate files ride with hooks
         if "settings" in h and (fragments or box):
             known = {pack_hooks_dir(h["hooks_dir"], s.name) for s in every_src if "hooks_dir" in h}
             merges.append(SettingsMerge(name, expand(h["settings"]), fragments, known,

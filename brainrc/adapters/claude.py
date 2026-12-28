@@ -10,6 +10,7 @@ class Claude(Adapter):
     writes_mcp = True
     mcp_key = "mcpServers"
     # Packs' path and host guard rules compile into its sandbox settings (#322).
+    # Opt-in core gate files use the same lists: denyRead for gate.key, denyWrite for the rest.
     sandbox = {"path": [("filesystem", "denyRead"), ("filesystem", "denyWrite")],
                "host": [("network", "deniedDomains")]}
 

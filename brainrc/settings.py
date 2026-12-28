@@ -2,8 +2,8 @@
 
 Hook groups are brainrc's by where their command lives (OWNED_HOOK). Permission entries
 (`permissions.allow`, `deny` and `ask` in a settings fragment, #142) and sandbox entries (packs'
-path and host guard rules, #322) are plain strings a user could have written too, so the ones
-brainrc added are recorded per file in
+path and host guard rules, #322, and core gate files when `[sandbox] protect_gate_files` is on)
+are plain strings a user could have written too, so the ones brainrc added are recorded per file in
 $BRAINRC_HOME/settings-owned.json: a later apply removes exactly those it no longer wants, and an
 entry the user had first is never brainrc's to remove.
 """
@@ -23,8 +23,8 @@ from .config import BACKUPS_KEPT, OWNED_HOOK, settings_home
 from .plan import SettingsMerge
 
 PERMISSION_LISTS = ("allow", "deny", "ask")
-# The OS sandbox's lists packs' path and host guard rules compile to (#322), owned like permission
-# entries, under the kind `sandbox.<section>.<key>`.
+# The OS sandbox's lists packs' path and host guard rules compile to (#322), plus core gate files
+# when protect_gate_files is on, owned like permission entries, under `sandbox.<section>.<key>`.
 SANDBOX_LISTS = (("filesystem", "denyRead"), ("filesystem", "denyWrite"), ("network", "deniedDomains"))
 SANDBOX_KINDS = tuple(f"sandbox.{section}.{key}" for section, key in SANDBOX_LISTS)
 

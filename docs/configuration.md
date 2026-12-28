@@ -20,7 +20,7 @@ packs into it.
 | `packs.local.toml` | which packs this machine adds, or turns off |
 | `brainrc.local.toml` | the profile, items to leave out, and this machine's pack settings |
 | `rules/*.local.md` | rules for this machine only, loaded after all the others |
-| `guard.local.toml` | the guard's mode, its decision log, and your own allow, ask and deny rules; always in the settings home ([guardrails](guardrails.md#tiers-and-allow-rules)) |
+| `guard.local.toml` | the guard's mode, its decision log, your own allow, ask and deny rules, and the opt-in `[sandbox] protect_gate_files` flag; always in the settings home ([guardrails](guardrails.md#tiers-and-allow-rules)) |
 
 `brainrc init` writes the first three for you. Every file is optional.
 

@@ -118,6 +118,9 @@ own `guard.local.toml` in the settings home, never committed:
 mode = "balanced"   # strict, balanced (default) or trusted: see Modes below
 log = true          # the decision log below
 
+[sandbox]
+protect_gate_files = true   # opt-in: Claude Code's sandbox denies gate.key reads and writes of the gate and guard files
+
 [[guard.allow]]
 match = "gh pr create"
 reason = "I open ready PRs on my own repos"
@@ -341,6 +344,43 @@ A pack's `path` and `host` [guard rules](packs.md#guard-rules) close part of thi
 they compile into its OS sandbox, which refuses the read, write or connection whatever program
 makes it, once `sandbox.enabled` is on. The sandbox covers Bash and what it starts, not the Read
 tool or web fetches, which follow permission rules.
+
+`[sandbox] protect_gate_files = true` in `guard.local.toml` is opt-in. With it on, `apply` also
+puts `$BRAINRC_HOME/gate.key` in `sandbox.filesystem.denyRead` and `denyWrite`, and
+`gate-used.json`, `guard-rules.json` and `guard.local.toml` in `denyWrite`. Those entries are
+recorded in `settings-owned.json`. Turning the flag off, or uninstalling, removes only the
+entries brainrc added. With the flag off (the default), `apply` writes the same settings as
+before.
+
+### External sandboxes
+
+[`brainrc sandbox`](commands.md#brainrc-sandbox) prints a
+[sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`) config from those same
+path and host deny lists. The printed JSON sets `network.allowedDomains` to `[]`, which `srt`
+requires, and copies the deny lists into `deniedDomains`, `denyRead` and `denyWrite`. `srt` uses
+bubblewrap on Linux and Seatbelt on macOS. Generating the config is opt-in: `apply` does not
+write it. Run `srt --settings` with the printed JSON when you want an OS sandbox around a
+command outside Claude Code.
+
+For unattended runs, Docker Sandboxes (`sbx`) can hold the agent in a microVM. Keep the
+environment file outside the workspace the agent can write:
+
+```yaml
+# sbxenv.yaml
+schemaVersion: "1"
+name: brainrc-unattended
+agent: claude
+```
+
+```console
+sbx env create --force
+sbx env exec -- claude -p "run the task"
+sbx env rm --force
+```
+
+Do not mount `$BRAINRC_HOME` or credential directories into the sandbox. Claude Code's sandbox
+and `srt` cover Bash and child processes only, not the Read tool or WebFetch, so
+`guard_secrets.py` and `guard_outward.py` must stay intact.
 
 So the hooks are a seatbelt. What stops a write is the **credentials**: a run should hold none
 that can apply, mutate a cluster, or write to a cloud account.

@@ -448,8 +448,15 @@ def symlink(link: Path, target) -> None:
 
 def tilde(path: Path) -> str:
     """path for messages: under ~ written with ~, and with / as separator on every OS, so a
-    path reads (and pastes into a shell) the same on Windows as elsewhere."""
-    return Path(path).as_posix().replace(Path.home().as_posix(), "~", 1)
+    path reads (and pastes into a shell) the same on Windows as elsewhere. A sibling whose
+    name starts with the home directory stays an absolute path."""
+    path = Path(path)
+    home = Path.home()
+    if path == home:
+        return "~"
+    if path.is_relative_to(home):
+        return f"~/{path.relative_to(home).as_posix()}"
+    return path.as_posix()
 
 
 HARNESS_VARS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME", "KIRO_HOME")  # harnesses.toml (#110)

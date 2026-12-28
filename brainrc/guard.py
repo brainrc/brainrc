@@ -29,6 +29,9 @@ that would match one, and the hook never lets one through whatever the rules say
 guard.local.toml in the settings home is yours and never committed: `[guard] mode` ("strict",
 "balanced", the default, or "trusted") and `log` (true), plus your own [[guard.allow]], [[guard.ask]]
 and [[guard.deny]] rules, unscoped unless a rule says otherwise. apply renders them with the packs'.
+`[sandbox] protect_gate_files = true` is opt-in: apply then also denies reads of gate.key and writes
+of gate.key, gate-used.json, guard-rules.json and guard.local.toml in Claude Code's sandbox. Off, the
+sandbox lists stay as they were.
 
 `path` and `host` rules (#322) aren't for the hook: apply compiles them into the OS sandbox settings
 of each harness whose adapter has one (its `sandbox`, brainrc/adapters/), where no command can talk
@@ -74,6 +77,10 @@ SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "xargs",
                     "node", "perl", "ruby"})
 KINDS = ("match", "tool", "path", "host")  # what a rule is about: exactly one per rule
 SANDBOX_KINDS = ("path", "host")
+# Core files under $BRAINRC_HOME that `[sandbox] protect_gate_files` compiles into the sandbox.
+# Pack path rules still skip core (`is_core`); these names are the only core paths that join.
+GATE_DENY_READ = ("gate.key",)
+GATE_DENY_WRITE = ("gate.key", "gate-used.json", "guard-rules.json", LOCAL_FILE)
 VERSION = 1
 HOST = re.compile(r"^(\*\.)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 # The commands the hook looks past to find the program (its WRAPPERS); tests/test_guard_rules.py
@@ -329,18 +336,31 @@ def local_file() -> Path:
 
 
 def local() -> dict | None:
-    """guard.local.toml as {"mode", "log", "rules"}, or None when there is none. Raises ConfigError,
-    naming the file, for a value or rule that's wrong: a broken file must stop apply, not loosen."""
+    """guard.local.toml as {"mode", "log", "rules", "protect_gate_files"}, or None when there is
+    none. Raises ConfigError, naming the file, for a value or rule that's wrong: a broken file
+    must stop apply, not loosen."""
     path = local_file()
     data = config._read_toml(path)
     if not path.is_file():
         return None
     where = config.tilde(path)
     table = data.get("guard", {})
-    unknown = set(data) - {"guard"} or set(table if isinstance(table, dict) else {}) - {"mode", "log", *ACTIONS}
+    box = data.get("sandbox", {})
+    extra = set(data) - {"guard", "sandbox"}
+    unknown_guard = set(table if isinstance(table, dict) else {}) - {"mode", "log", *ACTIONS}
+    unknown = extra or unknown_guard
     errors = [f"{where}: unknown key `{k}`; it holds [guard] mode, log and rules" for k in sorted(unknown)]
     if not isinstance(table, dict):
         raise ConfigError(f"{where}: `guard` must be a table")
+    if not isinstance(box, dict):
+        raise ConfigError(f"{where}: `sandbox` must be a table")
+    unknown_box = set(box) - {"protect_gate_files"}
+    if not extra:
+        errors += [f"{where}: unknown key `{k}`; [sandbox] holds protect_gate_files"
+                   for k in sorted(unknown_box)]
+    protect = box.get("protect_gate_files", False)
+    if not isinstance(protect, bool):
+        errors.append(f"{where}: sandbox.protect_gate_files must be true or false")
     mode = table.get("mode", DEFAULT_MODE)
     if mode not in MODES:
         errors.append(f"{where}: guard.mode must be one of {', '.join(MODES)}, not {mode!r}")
@@ -360,7 +380,26 @@ def local() -> dict | None:
     found = [{"pack": LOCAL_PACK, "action": action, "match": words(r["match"]) if "match" in r else None,
               "tool": r.get("tool"), "reason": r["reason"], "scope": r.get("scope")}
              for action in ACTIONS for r in table.get(action, [])]
-    return {"mode": mode, "log": table.get("log", True), "rules": found}
+    return {"mode": mode, "log": table.get("log", True), "rules": found, "protect_gate_files": protect}
+
+
+def protect_gate_files() -> bool:
+    """True when guard.local.toml opts in to sandbox protection of core gate files."""
+    mine = local()
+    return bool(mine and mine["protect_gate_files"])
+
+
+def _add_sandbox(out: dict[str, dict[str, list[str]]], targets: dict, kind: str, value: str) -> None:
+    for section, key in targets.get(kind, []):
+        found = out.setdefault(section, {}).setdefault(key, [])
+        if value not in found:
+            found.append(value)
+
+
+def _core_gate_paths() -> tuple[list[str], list[str]]:
+    home = config.settings_home()
+    return ([config.tilde(home / name) for name in GATE_DENY_READ],
+            [config.tilde(home / name) for name in GATE_DENY_WRITE])
 
 
 def render(srcs: list[Source]) -> str | None:
@@ -379,7 +418,9 @@ def render(srcs: list[Source]) -> str | None:
 def sandbox(srcs: list[Source], harness: str) -> dict:
     """The sandbox lists every enabled pack's path and host rules compile to in harness's settings
     file: {"filesystem": {"denyRead": [...], ...}, "network": {...}}; {} when the harness has no
-    sandbox or no pack has such a rule. A malformed rule is left out here; validate names it."""
+    sandbox or no pack has such a rule. A malformed rule is left out here; validate names it.
+    When `[sandbox] protect_gate_files` is on, core gate files join those lists. Core is still
+    skipped for every other rule (`is_core`)."""
     targets = adapters.get(harness).sandbox
     out: dict[str, dict[str, list[str]]] = {}
     for src in srcs if targets else []:
@@ -391,10 +432,21 @@ def sandbox(srcs: list[Source], harness: str) -> dict:
             alone = {"guard": {"deny": [rule]}, "scope": src.meta.get("scope")}  # the pack's scope counts
             if kind is None or not isinstance(rule.get("reason"), str) or check(alone, ""):
                 continue
-            for section, key in targets.get(kind, []):
-                found = out.setdefault(section, {}).setdefault(key, [])
-                if rule[kind] not in found:
-                    found.append(rule[kind])
+            _add_sandbox(out, targets, kind, rule[kind])
+    if targets and protect_gate_files():
+        reads, writes = _core_gate_paths()
+        for path in reads:
+            for section, key in targets.get("path", []):
+                if key == "denyRead":
+                    found = out.setdefault(section, {}).setdefault(key, [])
+                    if path not in found:
+                        found.append(path)
+        for path in writes:
+            for section, key in targets.get("path", []):
+                if key == "denyWrite":
+                    found = out.setdefault(section, {}).setdefault(key, [])
+                    if path not in found:
+                        found.append(path)
     return out
 
 

@@ -243,6 +243,37 @@ class GuardRulesTest(TempRepoCase):
         self.assertEqual(pack_toml_findings(src), ([], []))
         self.assertEqual(guard.sandbox([src], "claude"), {"network": {"deniedDomains": ["acme.example"]}})
 
+    def test_protect_gate_files_is_off_until_guard_local_toml_opts_in(self):
+        src = self.pack('[[guard.deny]]\npath = "~/.acme/credentials"\nreason = "acme keys"\n')
+        self.assertEqual(guard.sandbox([Source("core", self.repo), src], "claude"), {
+            "filesystem": {"denyRead": ["~/.acme/credentials"], "denyWrite": ["~/.acme/credentials"]}})
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        (self.settings_home / "guard.local.toml").write_text("[sandbox]\nprotect_gate_files = false\n")
+        self.assertEqual(guard.sandbox([src], "claude")["filesystem"]["denyRead"], ["~/.acme/credentials"])
+
+    def test_protect_gate_files_adds_core_gate_paths_and_keeps_the_core_skip(self):
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        (self.settings_home / "guard.local.toml").write_text("[sandbox]\nprotect_gate_files = true\n")
+        home = brainrc.tilde(self.settings_home)
+        box = guard.sandbox([Source("core", self.repo)], "claude")
+        self.assertEqual(box["filesystem"]["denyRead"], [f"{home}/gate.key"])
+        self.assertEqual(box["filesystem"]["denyWrite"],
+                         [f"{home}/gate.key", f"{home}/gate-used.json", f"{home}/guard-rules.json",
+                          f"{home}/guard.local.toml"])
+        self.assertNotIn("network", box)
+        self.assertEqual(guard.sandbox([Source("core", self.repo)], "cursor"), {})
+
+    def test_a_bad_sandbox_flag_stops_the_render(self):
+        self.settings_home.mkdir(parents=True, exist_ok=True)
+        for text, error in [("[sandbox]\nprotect_gate_files = \"yes\"\n", "must be true or false"),
+                            ("[sandbox]\nfoo = true\n", "unknown key `foo`"),
+                            ("sandbox = true\n", "`sandbox` must be a table")]:
+            with self.subTest(text=text):
+                (self.settings_home / "guard.local.toml").write_text(text)
+                with self.assertRaises(ConfigError) as caught:
+                    guard.render([self.pack("")])
+                self.assertIn(error, str(caught.exception))
+
     def test_validate_flags_the_re_review_runners_and_installs_and_passes_its_near_misses(self):
         check = lambda m: pack_toml_findings(self.pack(f'[[guard.allow]]\nmatch = "{m}"\nreason = "r"\n'))[0]  # noqa: E731
         for match in ("irb *", "jython *", "wsl *", "ghci *", "sbcl *", "nu *", "ansible *", "tmux *", "oc rsh *",

@@ -706,6 +706,14 @@ class ConfigPathTest(unittest.TestCase):
         self.assertEqual(brainrc.config.config_path(Path.home() / "x/y"), "~/x/y")
         self.assertEqual(brainrc.config.config_path(Path("/srv/packs/team")), "/srv/packs/team")
 
+    def test_tilde_leaves_a_sibling_home_prefix_absolute(self):
+        home = Path.home()
+        self.assertEqual(brainrc.config.tilde(home), "~")
+        self.assertEqual(brainrc.config.tilde(home / "brainrc" / "gate.key"), "~/brainrc/gate.key")
+        sibling = home.parent / f"{home.name}-custom" / "brainrc" / "gate.key"
+        self.assertEqual(brainrc.config.tilde(sibling), sibling.as_posix())
+        self.assertNotIn("~", brainrc.config.tilde(sibling))
+
 
 if __name__ == "__main__":
     unittest.main()

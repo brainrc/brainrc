@@ -120,7 +120,7 @@ jobs:
             || echo '[]' > "$RUNNER_TEMP/rules.json"
           # The event's copy of the repo: GET repos/{repo} leaves allow_auto_merge out for this token.
           printf '%s' "$EVENT_REPO" > "$RUNNER_TEMP/repo.json"
-          echo "Repo auto-merge (allow_auto_merge): $(jq -r '.allow_auto_merge // "not shown"' "$RUNNER_TEMP/repo.json")" \
+          echo "Repo auto-merge (allow_auto_merge): $(jq -r 'if has("allow_auto_merge") then .allow_auto_merge else "not shown" end' "$RUNNER_TEMP/repo.json")" \
             | tee -a "$GITHUB_STEP_SUMMARY"
           # A PR that changes how risk_pr.py is called runs its own copy of this file against the
           # base commit's risk_pr.py; if that copy can't decide, auto-merge stays off.

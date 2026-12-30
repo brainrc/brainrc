@@ -2,6 +2,7 @@
 (#424, #428)."""
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,6 +44,33 @@ class ReleaseFilesTest(unittest.TestCase):
     def test_the_readme_and_an_edited_fragment_are_not_new_fragments(self):
         files = [("M", "changelog.d/README.md"), ("M", "changelog.d/old.md")]
         self.assertEqual(len(check_pr.release_problems(files, False)), 1)
+
+
+class RiskFilesTest(unittest.TestCase):
+    NEEDS = (".github/workflows/risk.yml", ".github/workflows/new.yml", ".github/actions/x/action.yml",
+             "scripts/risk_pr.py")
+    DOESNT = (".github/CODEOWNERS", ".github/scripts/check-x.py", "scripts/check_pr.py", "brainrc/risk.py",
+              "examples/.github/workflows/ci.yml", "scripts/risk_pr.pyc")
+
+    def test_editing_a_workflow_an_action_or_the_decision_needs_risk_high(self):
+        for path in self.NEEDS:
+            with self.subTest(path=path):
+                problems = check_pr.risk_problems([("M", path), ("A", "changelog.d/x.md")], False)
+                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems[0].startswith(f"{path}: "), problems)
+                self.assertIn("risk:high", problems[0])
+                self.assertEqual(check_pr.risk_problems([("A", path)], True), [])
+
+    def test_other_files_dont(self):
+        self.assertEqual(check_pr.risk_problems([("M", p) for p in self.DOESNT], False), [])
+
+    def test_validate_waits_for_the_label_on_exactly_those_paths(self):
+        text = (REPO / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        pattern = re.compile(re.search(r"grep -qE '([^']+)'", text).group(1))
+        for path in self.NEEDS + self.DOESNT:
+            with self.subTest(path=path):
+                self.assertEqual(bool(pattern.search(path)), check_pr.needs_risk_high(path))
+        self.assertIn('flag="$flag --risk-high"', text)
 
 
 class SilencedChecksTest(unittest.TestCase):

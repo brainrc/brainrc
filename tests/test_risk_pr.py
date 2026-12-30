@@ -1,6 +1,7 @@
 """The risk workflow (E35, #419): scripts/risk_pr.py's auto-merge decision, and risk.yml's shape.
-A low-risk PR from an owner with the validate check required auto-merges; a high-risk, needs-human,
-fork, non-owner or draft PR doesn't."""
+In a repo that allows auto-merge, a low-risk PR from an owner with the validate check required
+auto-merges; a high-risk, needs-human, fork, non-owner or draft PR doesn't, and while the repo's
+auto-merge is off no PR does."""
 import contextlib
 import copy
 import importlib.util
@@ -29,18 +30,34 @@ PR = {"state": "open", "draft": False, "labels": [{"name": "risk:low"}],
 RULES = [{"type": "required_status_checks",
           "parameters": {"required_status_checks": [{"context": "validate", "integration_id": 15368}]}}]
 LOW = {"level": "low", "head": SHA}
+ALLOWED = {"full_name": NAME, "allow_auto_merge": True}
+OFF = "skip: the repo has auto-merge turned off (allow_auto_merge is false), so a person merges every PR"
 
 
-def decide(verdict=LOW, pr=PR, permission="admin", rules=RULES, **changes) -> str:
+def decide(verdict=LOW, pr=PR, permission="admin", rules=RULES, settings=ALLOWED, **changes) -> str:
     pr = copy.deepcopy(pr)
     for key, value in changes.items():
         pr[key] = value
-    return risk_pr.decide(verdict, pr, permission, NAME, "main", rules)
+    return risk_pr.decide(verdict, pr, permission, NAME, "main", rules, settings)
 
 
 class DecideTest(unittest.TestCase):
     def test_a_low_risk_pr_from_an_owner_auto_merges(self):
         self.assertEqual(decide(), "enable")
+
+    def test_repo_auto_merge_off_is_the_reason_to_skip(self):
+        """While the repo's allow_auto_merge is false, even a PR that would otherwise merge waits,
+        and the reason names the setting (factory pilot step 1). It comes first, so a draft or
+        high-risk PR gives it too."""
+        off = {"full_name": NAME, "allow_auto_merge": False}
+        self.assertEqual(decide(settings=off), OFF)
+        self.assertEqual(decide(settings=off, draft=True), OFF)
+        self.assertEqual(decide(settings=off, verdict={"level": "high", "head": SHA}), OFF)
+        for name, settings in {"field missing": {"full_name": NAME}, "null": {"allow_auto_merge": None},
+                               "a string": {"allow_auto_merge": "true"}, "not a dict": []}.items():
+            with self.subTest(settings=name):
+                self.assertEqual(decide(settings=settings),
+                                 "skip: the repo's settings don't say whether auto-merge is allowed")
 
     def test_anything_else_waits_for_a_person(self):
         fork = copy.deepcopy(PR["head"])
@@ -80,19 +97,22 @@ class DecideTest(unittest.TestCase):
                 head = repo.git("rev-parse", "HEAD").strip()
                 pr = copy.deepcopy(PR)
                 pr["head"]["sha"] = head
-                self.assertEqual(risk_pr.decide({**verdict, "head": head}, pr, "admin", NAME, "main", RULES), expected)
+                self.assertEqual(risk_pr.decide({**verdict, "head": head}, pr, "admin", NAME, "main", RULES,
+                                                ALLOWED), expected)
 
     def test_main_reads_files_and_prints_the_decision(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(rmtree, tmp, True)
         paths = []
-        for name, data in (("v", LOW), ("pr", PR), ("rules", RULES)):
+        for name, data in (("v", LOW), ("pr", PR), ("rules", RULES), ("repo", ALLOWED),
+                           ("off", {"allow_auto_merge": False})):
             (tmp / name).write_text(json.dumps(data), encoding="utf-8")
             paths.append(str(tmp / name))
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = risk_pr.main(["risk_pr.py", paths[0], paths[1], "admin\n", NAME, "main", paths[2]])
-        self.assertEqual((code, out.getvalue()), (0, "enable\n"))
+        for settings, expected in ((paths[3], "enable\n"), (paths[4], OFF + "\n")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = risk_pr.main(["risk_pr.py", paths[0], paths[1], "admin\n", NAME, "main", paths[2], settings])
+            self.assertEqual((code, out.getvalue()), (0, expected))
 
 
 class WorkflowTest(unittest.TestCase):
@@ -104,15 +124,33 @@ class WorkflowTest(unittest.TestCase):
         nxt = re.search(r"\n  [a-z-]+:\n", jobs[start + 1:])
         return jobs[start:start + 1 + nxt.start()] if nxt else jobs[start:]
 
-    def test_only_mains_copy_runs_and_no_pr_code_runs(self):
-        """pull_request_target runs this file as main has it; the job checks out main, never the
-        PR's head, and reads the PR's commits only as git objects."""
-        self.assertRegex(self.flow, r"(?m)^  pull_request_target:$")
-        self.assertNotRegex(self.flow, r"(?m)^  pull_request:$")
-        self.assertIn("ref: ${{ github.sha }}", self.flow)
+    def test_runs_on_pull_request_and_no_pr_code_runs(self):
+        """GitHub restricts pull_request_target on public repos by default, so the workflow runs on
+        pull_request and keeps the restriction. The job checks out the PR's base commit, never
+        github.sha (on pull_request, the merge with the PR's code) or the PR's head, and reads the
+        PR's commits only as git objects."""
+        self.assertRegex(self.flow, r"(?m)^  pull_request:$")
+        triggers = self.flow[self.flow.index("\non:"):self.flow.index("\npermissions:")]
+        self.assertEqual(re.findall(r"(?m)^  ([a-z_]+):", triggers), ["pull_request"])
+        self.assertNotIn("pull_request_target:", self.flow)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", self.flow)
+        self.assertNotIn("${{ github.sha }}", self.flow)
         self.assertNotIn("pull_request.head.ref", self.flow)
         self.assertEqual(self.flow.count("actions/checkout@"), 1)
         self.assertNotRegex(self.flow, r"github\.event\.pull_request\.(title|body|head\.ref|head\.label)")
+
+    def test_a_fork_is_graded_but_not_labelled(self):
+        grade = self.job("grade")
+        self.assertIn("FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}", grade)
+        label = grade[grade.index("- name: Label the PR"):grade.index("- name: Decide")]
+        self.assertLess(label.index('if [ "$FORK" = true ]; then'), label.index("gh api"))
+
+    def test_the_decision_reads_the_repo_setting_and_fails_safe(self):
+        decide = self.job("grade").split("- name: Decide on auto-merge", 1)[1]
+        self.assertIn("repository(owner: $owner, name: $name) { autoMergeAllowed }", decide)
+        self.assertIn("--jq '{allow_auto_merge: .data.repository.autoMergeAllowed}'", decide)
+        self.assertIn('"$RUNNER_TEMP/rules.json" "$RUNNER_TEMP/repo.json")"; then', decide)
+        self.assertIn("decision=\"skip: the base commit's scripts/risk_pr.py couldn't decide\"", decide)
 
     def test_least_privilege(self):
         self.assertRegex(self.flow, r"(?m)^permissions: \{\}$")

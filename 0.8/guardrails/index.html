@@ -2103,7 +2103,7 @@
 - AWS CLI writes (create/delete/put/update/terminate/invoke/…, <code>s3 cp|mv|rm|sync</code>) and secret reads
   (<code>secretsmanager get-secret-value</code>, <code>ssm get-parameter --with-decryption</code>)
 - migration tools and <code>psql</code> writes against <strong>non-local</strong> databases
-- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.75/examples/pack-homelab/README.md">homelab example pack</a>.
+- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.76/examples/pack-homelab/README.md">homelab example pack</a>.
 - <code>rm -rf</code> in any flag spelling</p>
 <p>A pack adds its own deny and ask rules in <code>pack.toml</code>, under its <code>[scope]</code>, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask (<a href="../packs/#guard-rules">guard rules</a>).</p>
@@ -2381,9 +2381,17 @@ unreviewed.</p>
 <p><a href="../commands/#brainrc-risk"><code>brainrc risk</code></a> prints the verdict with its reasons, and <code>--json</code> is
 what CI and Gatework read.</p>
 <p>On pull requests, <code>.github/workflows/risk.yml</code> labels each one <code>risk:low</code>, <code>risk:medium</code> or
-<code>risk:high</code>. It runs on <code>pull_request_target</code>, so only main's copy of the workflow runs, and it
-grades with main's <code>brainrc risk</code> and never runs the PR's code. It turns on squash auto-merge only
-for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or
+<code>risk:high</code>, and its run summary gives the grade. It runs on <code>pull_request</code> (GitHub restricts
+<code>pull_request_target</code> on public repos by default) and grades with the base commit's <code>brainrc risk</code>,
+never running the PR's code. A PR runs its own copy of the workflow, though, and any workflow
+with write access can relabel it, so the label is advice: nothing may trust it, auto-merge
+included, until labelling moves to a run that only main's copy controls (for example
+<code>workflow_run</code>). The PR files check fails a PR that edits a workflow, an action or
+<code>scripts/risk_pr.py</code> unless it carries <code>risk:high</code>, but that check runs as the PR has it too, so
+it catches a workflow that stops labelling by mistake, not a deliberate change. A fork's PR is graded but not labelled: its
+token can't write. While the repo's auto-merge setting (<code>allow_auto_merge</code>) is off, that setting
+is the reason the run gives for leaving every PR to a person. Once it is on, the workflow turns on
+squash auto-merge only for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or
 an agent working as one), aimed at the default branch, and without the <code>needs-human</code> label, and
 only when that branch requires the <code>validate</code> check from GitHub Actions, so GitHub waits for green.
 Anyone, an agent included, may add <code>needs-human</code> to keep a PR for a person. Each run turns

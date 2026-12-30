@@ -147,8 +147,7 @@ class WorkflowTest(unittest.TestCase):
 
     def test_the_decision_reads_the_repo_setting_and_fails_safe(self):
         decide = self.job("grade").split("- name: Decide on auto-merge", 1)[1]
-        self.assertIn("EVENT_REPO: ${{ toJSON(github.event.repository) }}", decide)
-        self.assertIn('printf \'%s\' "$EVENT_REPO" > "$RUNNER_TEMP/repo.json"', decide)
+        self.assertIn('gh api "repos/$REPO" > "$RUNNER_TEMP/repo.json"', decide)
         self.assertIn('"$RUNNER_TEMP/rules.json" "$RUNNER_TEMP/repo.json")"; then', decide)
         self.assertIn("decision=\"skip: the base commit's scripts/risk_pr.py couldn't decide\"", decide)
 

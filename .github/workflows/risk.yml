@@ -111,15 +111,13 @@ jobs:
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          EVENT_REPO: ${{ toJSON(github.event.repository) }}
         run: |
           set -euo pipefail
           gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
           permission="$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission 2>/dev/null || echo none)"
           gh api "repos/$REPO/rules/branches/$DEFAULT_BRANCH" > "$RUNNER_TEMP/rules.json" 2>/dev/null \
             || echo '[]' > "$RUNNER_TEMP/rules.json"
-          # The event's copy of the repo: GET repos/{repo} leaves allow_auto_merge out for this token.
-          printf '%s' "$EVENT_REPO" > "$RUNNER_TEMP/repo.json"
+          gh api "repos/$REPO" > "$RUNNER_TEMP/repo.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/repo.json"
           echo "Repo auto-merge (allow_auto_merge): $(jq -r 'if has("allow_auto_merge") then .allow_auto_merge else "not shown" end' "$RUNNER_TEMP/repo.json")" \
             | tee -a "$GITHUB_STEP_SUMMARY"
           # A PR that changes how risk_pr.py is called runs its own copy of this file against the

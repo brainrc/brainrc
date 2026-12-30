@@ -61,9 +61,9 @@ While the secret isn't set, the check skips with a notice instead of failing.
 
 The `risk` workflow labels each PR `risk:low`, `risk:medium` or `risk:high` from
 `brainrc risk`. Docs, examples and test data are low; any change to code, tests included, is at
-least medium. A low-risk PR by the repo's owner merges by itself once `validate` passes, and
-that merge cuts a release like any other; medium
-and high wait for the maintainer, who also owns every high-risk path in `.github/CODEOWNERS`.
+least medium. Once the repo turns auto-merge on, a low-risk PR by the repo's owner merges by itself
+once `validate` passes, and that merge cuts a release like any other; until then every PR, and
+always medium and high, waits for the maintainer, who also owns every high-risk path in `.github/CODEOWNERS`.
 Add the `needs-human` label to keep any PR for a person ([review by risk](docs/guardrails.md#review-by-risk)).
 
 PRs are **squash-merged**: one commit per change on `main`, titled by the PR. A Gatework

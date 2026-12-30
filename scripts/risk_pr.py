@@ -8,7 +8,7 @@
   REPO        owner/name
   DEFAULT     the repo's default branch
   RULES       GET repos/{repo}/rules/branches/{default}: the rules in force there
-  SETTINGS    GET repos/{repo}: the repo itself, for allow_auto_merge
+  SETTINGS    the event's repository object, for allow_auto_merge
 It prints `enable` or `skip: <reason>` and exits 0. A PR auto-merges only when the repo allows
 auto-merge at all (its allow_auto_merge setting; while that is off, it is the reason every PR
 gives), the PR is open, not a draft, has no needs-human label, comes from a branch of this repo

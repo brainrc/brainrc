@@ -117,7 +117,11 @@ jobs:
           permission="$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission 2>/dev/null || echo none)"
           gh api "repos/$REPO/rules/branches/$DEFAULT_BRANCH" > "$RUNNER_TEMP/rules.json" 2>/dev/null \
             || echo '[]' > "$RUNNER_TEMP/rules.json"
-          gh api "repos/$REPO" > "$RUNNER_TEMP/repo.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/repo.json"
+          # GraphQL's autoMergeAllowed: GET repos/{repo} and the event leave allow_auto_merge out for this token.
+          gh api graphql -F owner="${REPO%%/*}" -F name="${REPO#*/}" \
+            -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { autoMergeAllowed } }' \
+            --jq '{allow_auto_merge: .data.repository.autoMergeAllowed}' > "$RUNNER_TEMP/repo.json" 2>/dev/null \
+            || echo '{}' > "$RUNNER_TEMP/repo.json"
           echo "Repo auto-merge (allow_auto_merge): $(jq -r 'if has("allow_auto_merge") then .allow_auto_merge else "not shown" end' "$RUNNER_TEMP/repo.json")" \
             | tee -a "$GITHUB_STEP_SUMMARY"
           # A PR that changes how risk_pr.py is called runs its own copy of this file against the

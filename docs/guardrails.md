@@ -293,9 +293,12 @@ what CI and Gatework read.
 On pull requests, `.github/workflows/risk.yml` labels each one `risk:low`, `risk:medium` or
 `risk:high`, and its run summary gives the grade. It runs on `pull_request` (GitHub restricts
 `pull_request_target` on public repos by default) and grades with the base commit's `brainrc risk`,
-never running the PR's code. A PR runs its own copy of the workflow, though, so the label is
-advice while auto-merge is off, and the PR files check fails a PR that edits `risk.yml` or
-`scripts/risk_pr.py` unless it carries `risk:high`. A fork's PR is graded but not labelled: its
+never running the PR's code. A PR runs its own copy of the workflow, though, and any workflow
+with write access can relabel it, so the label is advice: nothing may trust it, auto-merge
+included, until labelling moves to a run that only main's copy controls (for example
+`workflow_run`). The PR files check fails a PR that edits a workflow, an action or
+`scripts/risk_pr.py` unless it carries `risk:high`, but that check runs as the PR has it too, so
+it catches a workflow that stops labelling by mistake, not a deliberate change. A fork's PR is graded but not labelled: its
 token can't write. While the repo's auto-merge setting (`allow_auto_merge`) is off, that setting
 is the reason the run gives for leaving every PR to a person. Once it is on, the workflow turns on
 squash auto-merge only for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or

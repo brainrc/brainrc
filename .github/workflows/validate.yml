@@ -174,8 +174,11 @@ jobs:
   # What AGENTS.md asks of every PR (#424, #428): no hand edits to VERSION, CHANGELOG.md or dist/,
   # exactly one changelog.d fragment (none with the `no-changelog` label), and a reason on every
   # skip, noqa, type: ignore or pragma: no cover the PR adds. Labels are read when the job runs,
-  # so after adding `no-changelog`, re-run this job. A PR that edits the risk workflow needs
-  # `risk:high`, which the risk run adds, so the job waits up to 5 minutes for it.
+  # so after adding `no-changelog`, re-run this job. A PR that edits a workflow, an action or
+  # scripts/risk_pr.py needs `risk:high`, which the risk run adds, so the job waits up to 5 minutes
+  # for it. A risk:high left from the PR's previous head counts at once, before the new run relabels;
+  # that is harmless while the label is advice. This job runs as the PR has it, so the check is a
+  # tripwire, not a guard (scripts/check_pr.py).
   pr-files:
     name: PR files
     if: ${{ github.event_name == 'pull_request' }}
@@ -197,9 +200,9 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           labels() { gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name'; }
-          # RISK_FILES in scripts/check_pr.py: wait for the risk run to label such a PR.
+          # RISK_PATHS in scripts/check_pr.py: wait for the risk run to label such a PR.
           if git diff --name-only --no-renames "$BASE...$HEAD" \
-              | grep -qxE '\.github/workflows/risk\.yml|scripts/risk_pr\.py'; then
+              | grep -qE '^(\.github/workflows/|\.github/actions/|scripts/risk_pr\.py$)'; then
             for _ in $(seq 20); do
               if labels | grep -qx 'risk:high'; then break; fi
               sleep 15

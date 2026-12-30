@@ -119,7 +119,7 @@ jobs:
             || echo '[]' > "$RUNNER_TEMP/rules.json"
           gh api "repos/$REPO" > "$RUNNER_TEMP/repo.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/repo.json"
           echo "Repo auto-merge (allow_auto_merge): $(jq -r '.allow_auto_merge // "not shown"' "$RUNNER_TEMP/repo.json")" \
-            >> "$GITHUB_STEP_SUMMARY"
+            | tee -a "$GITHUB_STEP_SUMMARY"
           # A PR that changes how risk_pr.py is called runs its own copy of this file against the
           # base commit's risk_pr.py; if that copy can't decide, auto-merge stays off.
           if ! decision="$(python3 scripts/risk_pr.py "$RUNNER_TEMP/risk.json" "$RUNNER_TEMP/pr.json" "$permission" \

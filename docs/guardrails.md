@@ -291,9 +291,14 @@ unreviewed.
 what CI and Gatework read.
 
 On pull requests, `.github/workflows/risk.yml` labels each one `risk:low`, `risk:medium` or
-`risk:high`. It runs on `pull_request_target`, so only main's copy of the workflow runs, and it
-grades with main's `brainrc risk` and never runs the PR's code. It turns on squash auto-merge only
-for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or
+`risk:high`, and its run summary gives the grade. It runs on `pull_request` (GitHub restricts
+`pull_request_target` on public repos by default) and grades with the base commit's `brainrc risk`,
+never running the PR's code. A PR runs its own copy of the workflow, though, so the label is
+advice while auto-merge is off, and the PR files check fails a PR that edits `risk.yml` or
+`scripts/risk_pr.py` unless it carries `risk:high`. A fork's PR is graded but not labelled: its
+token can't write. While the repo's auto-merge setting (`allow_auto_merge`) is off, that setting
+is the reason the run gives for leaving every PR to a person. Once it is on, the workflow turns on
+squash auto-merge only for a PR that is low, ready (not a draft), from a branch of this repo, by an owner of the repo (or
 an agent working as one), aimed at the default branch, and without the `needs-human` label, and
 only when that branch requires the `validate` check from GitHub Actions, so GitHub waits for green.
 Anyone, an agent included, may add `needs-human` to keep a PR for a person. Each run turns

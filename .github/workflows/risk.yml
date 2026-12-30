@@ -1,15 +1,25 @@
 name: risk
 
 # Grade each pull request with `brainrc risk` and label it risk:low, risk:medium or risk:high
-# (E35, #419). A low-risk PR from one of the repo's owners (or an agent working as one) gets squash
+# (E35, #419). While the repo's auto-merge setting (allow_auto_merge) is off, that is all it does:
+# scripts/risk_pr.py gives the setting as its reason and the run summary shows it. Once auto-merge is
+# on, a low-risk PR from one of the repo's owners (or an agent working as one) gets squash
 # auto-merge, so it merges once the required `validate` check passes; anything else waits for a
 # person. The needs-human label, which anyone may add, keeps a PR out of auto-merge.
 #
-# Only main's copy of this file ever runs: it triggers on pull_request_target, which runs the
-# workflow from the default branch, so a PR that edits this file changes nothing until it merges
-# (and such a PR is high). Nothing here runs the PR's code: the job checks out main and fetches the
-# PR's commits only as git objects for `git diff` and `git show`. main's brainrc risk grades them,
-# so a PR can't lower its own grade, and scripts/risk_pr.py, also from main, decides.
+# It triggers on pull_request: GitHub restricts pull_request_target on public repos by default, and
+# that restriction stays. Nothing here runs the PR's code: the job checks out the PR's base commit
+# and fetches the PR's commits only as git objects for `git diff` and `git show`. The base commit's
+# brainrc risk grades them, so a PR can't lower its own grade by changing brainrc/ or scripts/, and
+# scripts/risk_pr.py, also from the base commit, decides. A PR from a fork gets a read-only token, so
+# it is graded but not labelled; the grade is in the run summary.
+#
+# On pull_request, though, a PR runs its own copy of this file, so a PR that edits it could change
+# its own label. The label is advice while auto-merge is off. Such a PR is high, and the PR files
+# check (scripts/check_pr.py) fails a PR that edits this file or scripts/risk_pr.py unless it
+# carries risk:high. Before auto-merge goes on, the merge job has to move to a run that only main's
+# copy of this file controls (for example workflow_run): the auto-merge environment refuses jobs
+# from pull_request runs, which run on refs/pull/<n>/merge, not main.
 #
 # Each run first turns auto-merge off, and if the outcome is anything but `enable` it turns it off
 # again and fails when it can't. If GitHub refuses both calls, auto-merge from an earlier grade stays
@@ -22,7 +32,7 @@ name: risk
 # Workflows permission. Without the secret the job only labels. Every auto-merge cuts a release.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
 
 permissions: {}
@@ -45,6 +55,7 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       REPO: ${{ github.repository }}
+      FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Turn auto-merge off until the new grade is in
@@ -56,17 +67,18 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }} # main, the commit this workflow file came from; never the PR's
+          # The PR's base commit, never github.sha: on pull_request that is the merge with the PR's code.
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
-      - name: Grade the PR with main's brainrc risk
+      - name: Grade the PR with the base commit's brainrc risk
         id: grade
         run: |
           if [ ! -f brainrc/risk.py ]; then
-            echo "::notice::main has no brainrc risk yet, so nothing grades this PR."
+            echo "::notice::The base commit has no brainrc risk, so nothing grades this PR."
             exit 0
           fi
           git fetch --no-tags --quiet origin "+refs/pull/$PR/head:refs/remotes/pr/head"
@@ -83,6 +95,10 @@ jobs:
         env:
           LEVEL: ${{ steps.grade.outputs.level }}
         run: |
+          if [ "$FORK" = true ]; then
+            echo "::notice::A fork's token can't label, so the PR stays unlabelled; its grade is $LEVEL (run summary)."
+            exit 0
+          fi
           for other in low medium high; do
             if [ "$other" != "$LEVEL" ]; then
               gh api -X DELETE "repos/$REPO/issues/$PR/labels/risk:$other" --silent 2>/dev/null || true
@@ -101,8 +117,15 @@ jobs:
           permission="$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission 2>/dev/null || echo none)"
           gh api "repos/$REPO/rules/branches/$DEFAULT_BRANCH" > "$RUNNER_TEMP/rules.json" 2>/dev/null \
             || echo '[]' > "$RUNNER_TEMP/rules.json"
-          decision="$(python3 scripts/risk_pr.py "$RUNNER_TEMP/risk.json" "$RUNNER_TEMP/pr.json" "$permission" \
-            "$REPO" "$DEFAULT_BRANCH" "$RUNNER_TEMP/rules.json")"
+          gh api "repos/$REPO" > "$RUNNER_TEMP/repo.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/repo.json"
+          echo "Repo auto-merge (allow_auto_merge): $(jq -r '.allow_auto_merge // "not shown"' "$RUNNER_TEMP/repo.json")" \
+            >> "$GITHUB_STEP_SUMMARY"
+          # A PR that changes how risk_pr.py is called runs its own copy of this file against the
+          # base commit's risk_pr.py; if that copy can't decide, auto-merge stays off.
+          if ! decision="$(python3 scripts/risk_pr.py "$RUNNER_TEMP/risk.json" "$RUNNER_TEMP/pr.json" "$permission" \
+              "$REPO" "$DEFAULT_BRANCH" "$RUNNER_TEMP/rules.json" "$RUNNER_TEMP/repo.json")"; then
+            decision="skip: the base commit's scripts/risk_pr.py couldn't decide"
+          fi
           echo "Auto-merge: $decision" >> "$GITHUB_STEP_SUMMARY"
           echo "decision=$decision" >> "$GITHUB_OUTPUT"
           if [ "$decision" != enable ]; then

@@ -2,6 +2,7 @@
 (#424, #428)."""
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,6 +44,27 @@ class ReleaseFilesTest(unittest.TestCase):
     def test_the_readme_and_an_edited_fragment_are_not_new_fragments(self):
         files = [("M", "changelog.d/README.md"), ("M", "changelog.d/old.md")]
         self.assertEqual(len(check_pr.release_problems(files, False)), 1)
+
+
+class RiskFilesTest(unittest.TestCase):
+    def test_editing_the_risk_workflow_or_its_decision_needs_risk_high(self):
+        for path in check_pr.RISK_FILES:
+            with self.subTest(path=path):
+                problems = check_pr.risk_problems([("M", path), ("A", "changelog.d/x.md")], False)
+                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems[0].startswith(f"{path}: "), problems)
+                self.assertIn("risk:high", problems[0])
+                self.assertEqual(check_pr.risk_problems([("M", path)], True), [])
+
+    def test_other_workflows_and_scripts_dont(self):
+        files = [("M", ".github/workflows/validate.yml"), ("M", "scripts/check_pr.py"), ("M", "brainrc/risk.py")]
+        self.assertEqual(check_pr.risk_problems(files, False), [])
+
+    def test_validate_waits_for_the_label_on_exactly_those_files(self):
+        text = (REPO / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        pattern = re.search(r"grep -qxE '([^']+)'", text).group(1)
+        self.assertEqual(sorted(p.replace("\\", "") for p in pattern.split("|")), sorted(check_pr.RISK_FILES))
+        self.assertIn('flag="$flag --risk-high"', text)
 
 
 class SilencedChecksTest(unittest.TestCase):

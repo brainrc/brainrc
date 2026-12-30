@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a pull request's diff for what AGENTS.md asks of every PR (#424, #428).
 
-Usage: python3 scripts/check_pr.py --base REF [--head REF] [--no-changelog]
+Usage: python3 scripts/check_pr.py --base REF [--head REF] [--no-changelog] [--risk-high]
 
 - Release files: VERSION and CHANGELOG.md are the release workflow's to write, and dist/ is build
   output, so a PR that changes them fails. (validate already checks the plugin manifests and
@@ -13,6 +13,9 @@ Usage: python3 scripts/check_pr.py --base REF [--head REF] [--no-changelog]
   says why on that line.
   Only added lines count, so the ones already on main are grandfathered without a baseline file.
   `# noqa: E402` alone needs none: it marks an import after `sys.path.insert`, the repo's idiom.
+- Risk workflow: risk.yml runs on pull_request, so a PR runs its own copy and could set its own
+  label. A PR that edits it or scripts/risk_pr.py fails unless it carries `risk:high`
+  (`--risk-high`), the grade brainrc risk gives such a PR.
 
 Diffs are taken from the merge base of --base and --head, as GitHub shows a PR. Prints one ERROR
 line per problem, with its file and line; exits 1 on any.
@@ -27,6 +30,9 @@ import sys
 import tokenize
 
 RELEASE_FILES = ("VERSION", "CHANGELOG.md")
+# validate.yml's pr-files step waits for the risk label when a PR touches one of these; keep its list
+# in step (tests/test_check_pr.py checks it).
+RISK_FILES = (".github/workflows/risk.yml", "scripts/risk_pr.py")
 BUILD_DIRS = ("dist/",)
 FRAGMENT = re.compile(r"^changelog\.d/(?!README\.md$)[^/]+\.md$")
 FSTRING_TOKENS = {getattr(tokenize, n) for n in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END")
@@ -85,6 +91,14 @@ def release_problems(files: list[tuple[str, str]], no_changelog: bool) -> list[s
         problems.append("changelog.d: add one fragment, changelog.d/<branch>.md (see its README), or label "
                         "a docs-only PR `no-changelog`")
     return problems
+
+
+def risk_problems(files: list[tuple[str, str]], risk_high: bool) -> list[str]:
+    if risk_high:
+        return []
+    return [f"{path}: a PR that edits the risk workflow or its decision runs its own copy, so it needs "
+            "the risk:high label (the risk run adds it; a fork's run can't, so a maintainer does); "
+            "re-run this check once it's there" for _, path in files if path in RISK_FILES]
 
 
 def _has_reason(rest: str) -> bool:
@@ -155,10 +169,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base", required=True, help="the branch or commit the PR merges into")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--no-changelog", action="store_true", help="the PR has the no-changelog label")
+    ap.add_argument("--risk-high", action="store_true", help="the PR has the risk:high label")
     args = ap.parse_args(argv)
     try:
         added = added_lines(args.base, args.head)
-        problems = (release_problems(changed(args.base, args.head), args.no_changelog)
+        files = changed(args.base, args.head)
+        problems = (release_problems(files, args.no_changelog) + risk_problems(files, args.risk_high)
                     + silence_problems(added, head_sources(args.head, added)))
     except subprocess.CalledProcessError as e:
         print(f"ERROR git {' '.join(e.cmd[1:])}: {e.stderr.strip()}")

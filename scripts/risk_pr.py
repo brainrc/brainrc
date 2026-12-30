@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """The risk workflow's decision (E35, #419): may this pull request auto-merge?
 
-.github/workflows/risk.yml runs it from main's checkout (pull_request_target), never the PR's, with:
+.github/workflows/risk.yml runs it from the base commit's checkout, never the PR's, with:
   VERDICT     brainrc risk --json for the PR's head commit
   PR          the PR as GET repos/{repo}/pulls/{n} returns it now (labels, draft, head, base)
   PERMISSION  the author's permission on the repo (admin, maintain, write, read, none)
   REPO        owner/name
   DEFAULT     the repo's default branch
   RULES       GET repos/{repo}/rules/branches/{default}: the rules in force there
-It prints `enable` or `skip: <reason>` and exits 0. A PR auto-merges only when it is open, not a
-draft, has no needs-human label, comes from a branch of this repo (never a fork), targets the
-default branch, its author is an admin (the owner, or an agent working as the owner), the verdict
-is low and is for the PR's current head, and the default branch requires the `validate` check from
-the GitHub Actions app, so GitHub waits for green instead of merging at once and a status that
-something else posts can't stand in for it.
+  SETTINGS    GET repos/{repo}: the repo itself, for allow_auto_merge
+It prints `enable` or `skip: <reason>` and exits 0. A PR auto-merges only when the repo allows
+auto-merge at all (its allow_auto_merge setting; while that is off, it is the reason every PR
+gives), the PR is open, not a draft, has no needs-human label, comes from a branch of this repo
+(never a fork), targets the default branch, its author is an admin (the owner, or an agent working
+as the owner), the verdict is low and is for the PR's current head, and the default branch requires
+the `validate` check from the GitHub Actions app, so GitHub waits for green instead of merging at
+once and a status that something else posts can't stand in for it.
 """
 from __future__ import annotations
 
@@ -37,7 +39,14 @@ def required_checks(rules: list) -> set[str]:
     return found
 
 
-def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, rules: list) -> str:
+def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, rules: list,
+           settings: dict) -> str:
+    allowed = settings.get("allow_auto_merge") if isinstance(settings, dict) else None
+    if allowed is False:
+        return ("skip: the repo has auto-merge turned off (allow_auto_merge is false), "
+                "so a person merges every PR")
+    if allowed is not True:
+        return "skip: the repo's settings don't say whether auto-merge is allowed"
     labels = {lb.get("name") for lb in pr.get("labels") or [] if isinstance(lb, dict)}
     head, base = pr.get("head") or {}, pr.get("base") or {}
     if pr.get("state") != "open":
@@ -63,7 +72,7 @@ def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, ru
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 7:
+    if len(argv) != 8:
         print(__doc__, file=sys.stderr)
         return 2
 
@@ -71,8 +80,9 @@ def main(argv: list[str]) -> int:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
 
-    verdict_file, pr_file, permission, repo, default, rules_file = argv[1:]
-    print(decide(load(verdict_file), load(pr_file), permission.strip(), repo, default, load(rules_file)))
+    verdict_file, pr_file, permission, repo, default, rules_file, settings_file = argv[1:]
+    print(decide(load(verdict_file), load(pr_file), permission.strip(), repo, default, load(rules_file),
+                 load(settings_file)))
     return 0
 
 

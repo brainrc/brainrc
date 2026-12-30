@@ -12,6 +12,19 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.76 (2026-12-30)
+
+- The `risk` workflow runs again: it moves from `pull_request_target`, which GitHub restricts on
+  public repos by default and which ended every run in a startup failure, to `pull_request`. It
+  still grades with the base commit's `brainrc risk` and never runs the PR's code; a fork's PR is
+  graded but not labelled (#419).
+- `scripts/risk_pr.py` reads the repo's `allow_auto_merge` setting and, while it is off, gives that
+  as the reason every PR waits for a person; the run summary shows it.
+- The PR files check fails a PR that edits a workflow, an action or `scripts/risk_pr.py` unless it
+  carries `risk:high`. On `pull_request` a PR runs its own copy of every workflow, this check
+  included, so it catches a workflow that stops labelling by mistake, not a deliberate change, and
+  nothing may trust the label until labelling moves to a run only main's copy controls.
+
 ## 0.8.75 (2026-12-26)
 
 - Core evals in CI (#249): the `evals` workflow runs `evals/tasks.toml`, one-word questions on core's guard-rails, on a real model when a PR changes `rules/`, `skills/` or `agents/`, and fails when a case in `evals/ci-baseline.json` regresses. Each case also runs without the rules, as a control, and the summary names cases that pass either way.

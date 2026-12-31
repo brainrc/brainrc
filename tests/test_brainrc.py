@@ -389,7 +389,7 @@ class SyncFakeHomeTest(TempRepoCase):
 
         lock = self.settings_home / "apply.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
-        with open(lock, "a") as held:
+        with open(lock, "a", encoding="utf-8") as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             code, out = quiet(brainrc.cmd_sync, True)
             status_code, status_out = quiet(brainrc.cmd_sync, False)
@@ -409,7 +409,7 @@ class SyncFakeHomeTest(TempRepoCase):
         with mock.patch("brainrc.cli.plan", side_effect=RuntimeError("boom")):
             with self.assertRaises(RuntimeError):
                 quiet(brainrc.cmd_sync, True)
-        with open(self.settings_home / "apply.lock", "a") as f:
+        with open(self.settings_home / "apply.lock", "a", encoding="utf-8") as f:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises if a run leaked the lock
             fcntl.flock(f, fcntl.LOCK_UN)
         code, out = quiet(brainrc.cmd_sync, True)
@@ -2901,7 +2901,7 @@ class PackApplyCheckTest(TempRepoCase):
         good = self.repo / "packs-src/good"
         (good / "skills").mkdir(parents=True)
         (good / "pack.toml").write_text('name = "good"\nrequires_core = ">=0.1"\n')
-        with open(self.repo / "packs.local.toml", "a") as f:
+        with open(self.repo / "packs.local.toml", "a", encoding="utf-8") as f:
             f.write(f"[good]\npath = '{good}'\n")
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 1, out)

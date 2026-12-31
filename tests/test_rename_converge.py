@@ -92,17 +92,19 @@ class OldInstallCase(TempRepoCase):
         )
 
     def commands(self, path: Path, event: str) -> list[str]:
-        entries = json.loads(path.read_text())["hooks"][event]
+        entries = json.loads(path.read_text(encoding="utf-8"))["hooks"][event]
         if path == self.settings:
             return [h["command"] for g in entries for h in g["hooks"]]
         return [e["command"] for e in entries]
 
     def all_commands(self, path: Path) -> list[str]:
-        return [c for event in json.loads(path.read_text())["hooks"] for c in self.commands(path, event)]
+        return [
+            c for event in json.loads(path.read_text(encoding="utf-8"))["hooks"] for c in self.commands(path, event)
+        ]
 
     def assert_no_duplicates(self, path: Path) -> None:
         """A command may serve several events, but never twice in one."""
-        for event in json.loads(path.read_text())["hooks"]:
+        for event in json.loads(path.read_text(encoding="utf-8"))["hooks"]:
             cmds = self.commands(path, event)
             self.assertEqual(len(cmds), len(set(cmds)), (event, cmds))
 

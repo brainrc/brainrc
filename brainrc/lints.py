@@ -223,7 +223,7 @@ def findings(src: Source) -> list[str]:
             )
     domains = domain_skills(src)
     for s in skills(src):
-        text = (s / "SKILL.md").read_text()
+        text = (s / "SKILL.md").read_text(encoding="utf-8")
         n = estimate_tokens(text)
         if n > SKILL_WARN_TOKENS:
             warnings.append(
@@ -236,7 +236,7 @@ def findings(src: Source) -> list[str]:
                 f"{', '.join(f'`## {h}`' for h in missing)} ({' / '.join(DOMAIN_HEADINGS)})"
             )
     for f in markdown_files("agents", src):
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         if granted_tools(_split(text)[0]) is None:
             warnings.append(f"{src.rel(f)}: has no `tools`, so it gets every tool; list the ones it needs")
         for tool in unused_tools(text):

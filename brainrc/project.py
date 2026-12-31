@@ -295,7 +295,7 @@ def state_path(root: Path) -> Path:
 def last_written(root: Path) -> dict[str, dict[str, str]]:
     """{"outputs": {path: hash}, "blocks": {path: hash}}: what brainrc wrote here last, on this machine."""
     try:
-        data = json.loads(state_path(root).read_text())
+        data = json.loads(state_path(root).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
@@ -309,7 +309,9 @@ def remember(root: Path, outputs: dict[str, str], blocks: dict[str, str]) -> Non
     path = state_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps({"outputs": outputs, "blocks": blocks}, indent=1, sort_keys=True) + "\n")
+    tmp.write_text(
+        json.dumps({"outputs": outputs, "blocks": blocks}, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+    )
     tmp.replace(path)
 
 

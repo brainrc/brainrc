@@ -39,7 +39,7 @@ _spec.loader.exec_module(homebrew_formula)
 render, sha256_of, version_of = homebrew_formula.render, homebrew_formula.sha256_of, homebrew_formula.version_of
 
 PATHS = ("uvx", "pipx", "npx", "brew")
-VERSION = (REPO / "VERSION").read_text().strip()
+VERSION = (REPO / "VERSION").read_text(encoding="utf-8").strip()
 ENV_DROP = (
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
@@ -169,7 +169,7 @@ def plan(route: str, local: Path | None, work: Path) -> tuple[str, dict[str, str
             sdist = local / f"brainrc-{VERSION}.tar.gz"
             if not sdist.is_file():
                 raise RuntimeError(f"{sdist} missing: build it with python3 -m build")
-            (local_tap(brew) / "Formula" / "brainrc.rb").write_text(local_formula(sdist))
+            (local_tap(brew) / "Formula" / "brainrc.rb").write_text(local_formula(sdist), encoding="utf-8")
             return f"brew install {LOCAL_TAP}/brainrc\nbrainrc status", extra, [str(Path(brew).parent)]
         if not public("https://github.com/brainrc/homebrew-tap", work):
             raise Skip("the brainrc/homebrew-tap tap doesn't exist yet")

@@ -47,7 +47,9 @@ def command_rule_ids() -> set[str]:
 
 
 def _function(path: Path, name: str) -> ast.FunctionDef:
-    return next(n for n in ast.parse(path.read_text()).body if isinstance(n, ast.FunctionDef) and n.name == name)
+    return next(
+        n for n in ast.parse(path.read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == name
+    )
 
 
 def mcp_check_ids() -> set[str]:

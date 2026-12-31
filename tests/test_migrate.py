@@ -193,7 +193,7 @@ class TestMigrate(MigrateCase):
 
     def test_ac12_held_lock_blocks_move(self):
         self.old.mkdir(parents=True)
-        with open(self.old / "apply.lock", "a") as f:
+        with open(self.old / "apply.lock", "a", encoding="utf-8") as f:
             self.assertTrue(cli._try_lock(f))  # flock or msvcrt, as apply takes it
             proc = self.run_cli("migrate")
         self.assertNotEqual(proc.returncode, 0)
@@ -426,7 +426,7 @@ class TestLocks(MigrateCase):
         src.mkdir()
         (src / "packs.local.toml").write_text("# x\n")
         dst.mkdir()
-        with open(dst / "apply.lock", "a") as f:  # what a running apply holds with BRAINRC_HOME set
+        with open(dst / "apply.lock", "a", encoding="utf-8") as f:  # what a running apply holds with BRAINRC_HOME set
             self.assertTrue(cli._try_lock(f))
             proc = self.run_cli("migrate", AICFG_HOME=str(src), BRAINRC_HOME=str(dst))
         self.assertNotEqual(proc.returncode, 0)

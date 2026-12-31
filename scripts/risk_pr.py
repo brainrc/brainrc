@@ -17,6 +17,7 @@ as the owner), the verdict is low and is for the PR's current head, and the defa
 the `validate` check from the GitHub Actions app, so GitHub waits for green instead of merging at
 once and a status that something else posts can't stand in for it.
 """
+
 from __future__ import annotations
 
 import json
@@ -33,18 +34,19 @@ def required_checks(rules: list) -> set[str]:
     for rule in rules if isinstance(rules, list) else []:
         if isinstance(rule, dict) and rule.get("type") == "required_status_checks":
             for check in (rule.get("parameters") or {}).get("required_status_checks") or []:
-                if (isinstance(check, dict) and isinstance(check.get("context"), str)
-                        and check.get("integration_id") == GITHUB_ACTIONS_APP):
+                if (
+                    isinstance(check, dict)
+                    and isinstance(check.get("context"), str)
+                    and check.get("integration_id") == GITHUB_ACTIONS_APP
+                ):
                     found.add(check["context"])
     return found
 
 
-def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, rules: list,
-           settings: dict) -> str:
+def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, rules: list, settings: dict) -> str:
     allowed = settings.get("allow_auto_merge") if isinstance(settings, dict) else None
     if allowed is False:
-        return ("skip: the repo has auto-merge turned off (allow_auto_merge is false), "
-                "so a person merges every PR")
+        return "skip: the repo has auto-merge turned off (allow_auto_merge is false), so a person merges every PR"
     if allowed is not True:
         return "skip: the repo's settings don't say whether auto-merge is allowed"
     labels = {lb.get("name") for lb in pr.get("labels") or [] if isinstance(lb, dict)}
@@ -66,8 +68,10 @@ def decide(verdict: dict, pr: dict, permission: str, repo: str, default: str, ru
     if not head.get("sha") or verdict.get("head") != head.get("sha"):
         return "skip: the grade is for an older commit"
     if REQUIRED_CHECK not in required_checks(rules):
-        return (f"skip: {default} doesn't require the {REQUIRED_CHECK} check from GitHub Actions, "
-                "so GitHub could merge without it")
+        return (
+            f"skip: {default} doesn't require the {REQUIRED_CHECK} check from GitHub Actions, "
+            "so GitHub could merge without it"
+        )
     return "enable"
 
 
@@ -81,8 +85,11 @@ def main(argv: list[str]) -> int:
             return json.load(f)
 
     verdict_file, pr_file, permission, repo, default, rules_file, settings_file = argv[1:]
-    print(decide(load(verdict_file), load(pr_file), permission.strip(), repo, default, load(rules_file),
-                 load(settings_file)))
+    print(
+        decide(
+            load(verdict_file), load(pr_file), permission.strip(), repo, default, load(rules_file), load(settings_file)
+        )
+    )
     return 0
 
 

@@ -1,6 +1,7 @@
 """Copy mode (#177): with link_mode = "copy" (or BRAINRC_LINK_MODE=copy), apply copies each item it
 would link and records the copy, and status, doctor and uninstall treat the copies as managed.
 Runs the same on every OS: a Windows machine without symlinks takes this path in "auto"."""
+
 import json
 import os
 import shutil
@@ -148,21 +149,35 @@ class CopyModeTest(TempRepoCase):
         text = dest.read_text()
         self.assertNotIn("realpathSync(fileURLToPath(import.meta.url))", text)
         self.assertIn(json.dumps(str(source)), text)
-        self.assertEqual(text.replace(json.dumps(str(source)), "realpathSync(fileURLToPath(import.meta.url))"),
-                         source.read_text())
+        self.assertEqual(
+            text.replace(json.dumps(str(source)), "realpathSync(fileURLToPath(import.meta.url))"), source.read_text()
+        )
 
     def test_a_copied_hook_still_finds_the_guards(self):
         """Codex's guard.py imports Claude Code's guards from beside its own real path. A copy is
         told its source's path, so it denies what the linked hook denies."""
         self.apply()
         hooks = self.a_copy("/.codex/hooks/brainrc")
-        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(self.home),
-                   "tool_input": {"command": "git push origin main"}, "session_id": "s"}
-        result = subprocess.run([sys.executable, str(hooks / "guard.py")], input=json.dumps(payload),
-                                capture_output=True, text=True, timeout=30, cwd=self.home)
+        payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "cwd": str(self.home),
+            "tool_input": {"command": "git push origin main"},
+            "session_id": "s",
+        }
+        result = subprocess.run(
+            [sys.executable, str(hooks / "guard.py")],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=self.home,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertEqual(self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))  # a run's __pycache__ doesn't count
+        self.assertEqual(
+            self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n")
+        )  # a run's __pycache__ doesn't count
 
     def test_a_dangling_link_in_a_skill_is_left_out_and_a_relative_one_followed(self):
         if not copies.can_symlink():
@@ -225,11 +240,15 @@ class LinkModeConfigTest(TempRepoCase):
         self.assertEqual(copies.mode(), "symlink" if copies.can_symlink() else "copy")
 
     def test_auto_copies_where_git_checks_links_out_as_files(self):
-        with mock.patch.object(copies, "can_symlink", return_value=True), \
-                mock.patch.object(copies, "git_makes_links", return_value=False):
+        with (
+            mock.patch.object(copies, "can_symlink", return_value=True),
+            mock.patch.object(copies, "git_makes_links", return_value=False),
+        ):
             self.assertEqual(copies.mode(), "copy")
-        with mock.patch.object(copies, "can_symlink", return_value=True), \
-                mock.patch.object(copies, "git_makes_links", return_value=True):
+        with (
+            mock.patch.object(copies, "can_symlink", return_value=True),
+            mock.patch.object(copies, "git_makes_links", return_value=True),
+        ):
             self.assertEqual(copies.mode(), "symlink")
 
     def test_git_makes_links_reads_core_symlinks_on_windows_only(self):
@@ -237,10 +256,14 @@ class LinkModeConfigTest(TempRepoCase):
         with mock.patch.object(copies.os, "name", "posix"):
             self.assertTrue(git_makes_links())
         for out, want in (("true\n", True), ("false\n", False), ("", False)):
-            with self.subTest(out=out), mock.patch.object(copies.os, "name", "nt"), \
-                    mock.patch.dict(copies._probed, clear=True), \
-                    mock.patch.object(copies.subprocess, "run",
-                                      return_value=subprocess.CompletedProcess([], 0, out, "")) as run:
+            with (
+                self.subTest(out=out),
+                mock.patch.object(copies.os, "name", "nt"),
+                mock.patch.dict(copies._probed, clear=True),
+                mock.patch.object(
+                    copies.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, out, "")
+                ) as run,
+            ):
                 self.assertIs(git_makes_links(), want)
                 self.assertIn("core.symlinks", run.call_args.args[0])
 

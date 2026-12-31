@@ -1,4 +1,5 @@
 """Split a markdown instructions file into ordered rules, one per section."""
+
 from __future__ import annotations
 
 import re
@@ -27,10 +28,10 @@ def fenced(lines: list[str]) -> list[bool]:
         m = FENCE_OPEN.match(line)
         if fence:
             out.append(True)
-            if m and m[1][0] == fence[0] and len(m[1]) >= len(fence) and not line.strip()[len(m[1]):].strip():
+            if m and m[1][0] == fence[0] and len(m[1]) >= len(fence) and not line.strip()[len(m[1]) :].strip():
                 fence = ""
             continue
-        if m and not (m[1][0] == "`" and "`" in line.strip()[len(m[1]):]):
+        if m and not (m[1][0] == "`" and "`" in line.strip()[len(m[1]) :]):
             fence = m[1]
         out.append(bool(fence))
     return out
@@ -66,14 +67,17 @@ def split(text: str, first_line: int = 1) -> list[Section]:
         tail = max(k for k, line in enumerate(chunk) if line.strip())
         if not title:  # the text before the first heading: name it by its own title, if it has one
             title = next((t for i, _, t in found if start <= i < end), "")
-        sections.append(Section(title, first_line + start + lead, first_line + start + tail,
-                                "\n".join(chunk[lead:tail + 1])))
+        sections.append(
+            Section(title, first_line + start + lead, first_line + start + tail, "\n".join(chunk[lead : tail + 1]))
+        )
     return sections
 
 
 def to_rules(sections: list[Section], label: str, fallback: str = "rules") -> list[Rule]:
-    return [Rule(slugify(s.title, fallback), s.text,
-                 f"imported by brainrc from {label}, lines {s.first}-{s.last}") for s in sections]
+    return [
+        Rule(slugify(s.title, fallback), s.text, f"imported by brainrc from {label}, lines {s.first}-{s.last}")
+        for s in sections
+    ]
 
 
 def provenance(origins: list[tuple[str, int]]) -> str:
@@ -91,9 +95,12 @@ def rules_from_lines(lines: list[tuple[str, int, str]], fallback: str) -> list[R
     """Rules from (file label, line number, text) lines that may come from several files (inlined
     imports): split as one text, each rule naming the files and lines it holds."""
     sections = split("\n".join(text for _, _, text in lines))
-    return [Rule(slugify(s.title, fallback), s.text,
-                 provenance([(label, n) for label, n, _ in lines[s.first - 1:s.last]]))
-            for s in sections]
+    return [
+        Rule(
+            slugify(s.title, fallback), s.text, provenance([(label, n) for label, n, _ in lines[s.first - 1 : s.last]])
+        )
+        for s in sections
+    ]
 
 
 def unquote(value: str) -> str:
@@ -127,4 +134,4 @@ def whole_body(text: str) -> tuple[dict[str, str], str, int, int] | None:
     text_at = [i for i in range(start, len(lines)) if lines[i].strip()]
     if not text_at:
         return None
-    return meta, "\n".join(lines[text_at[0]:text_at[-1] + 1]), text_at[0] + 1, text_at[-1] + 1
+    return meta, "\n".join(lines[text_at[0] : text_at[-1] + 1]), text_at[0] + 1, text_at[-1] + 1

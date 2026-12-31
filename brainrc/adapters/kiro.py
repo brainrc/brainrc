@@ -5,6 +5,7 @@ Kiro's hook files hold a list, {"version": "v1", "hooks": [{"name", "trigger", "
 maps each entry to a Claude Code group under its trigger and keeps the entry whole, so one brainrc
 didn't write goes back exactly as it was.
 """
+
 from __future__ import annotations
 
 import copy
@@ -28,8 +29,12 @@ def _entry(trigger: str, group: dict) -> list[dict]:
         return [group[KEPT]]
     out = []
     for hook in group.get("hooks", []):
-        entry = {"name": "brainrc-guard", "trigger": trigger, "matcher": group.get("matcher", "*"),
-                 "action": {"type": "command", "command": hook["command"]}}
+        entry = {
+            "name": "brainrc-guard",
+            "trigger": trigger,
+            "matcher": group.get("matcher", "*"),
+            "action": {"type": "command", "command": hook["command"]},
+        }
         if "timeout" in hook:
             entry["timeout"] = hook["timeout"]
         out.append(entry)
@@ -55,8 +60,9 @@ class Kiro(Adapter):
 
     def hooks_put(self, current: dict, merged: dict) -> dict:
         out = {k: v for k, v in merged.items() if k != "hooks"}
-        hooks = [e for trigger, groups in (merged.get("hooks") or {}).items() for g in groups
-                 for e in _entry(trigger, g)]
+        hooks = [
+            e for trigger, groups in (merged.get("hooks") or {}).items() for g in groups for e in _entry(trigger, g)
+        ]
         if hooks:
             return {"version": current.get("version", VERSION), **out, "hooks": hooks}
         # No hooks left: the file is empty, so uninstall can delete it, unless the user keeps more.

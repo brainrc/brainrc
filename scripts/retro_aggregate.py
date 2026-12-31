@@ -3,6 +3,7 @@
 Counts include every record. Each average uses only runs where the value is known (None is
 skipped, 0 is known) and reports its n. Duration averages use done runs only.
 """
+
 from __future__ import annotations
 
 DOMAIN_NOTE = "A run with several domains counts under each, so domain rows can sum past the run count."

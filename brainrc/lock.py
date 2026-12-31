@@ -1,4 +1,5 @@
 """brainrc.lock: read it against its schema and write it in its one canonical form (docs/project.md)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -77,8 +78,10 @@ def loads(text: str, where: str = NAME) -> dict:
     except tomllib.TOMLDecodeError as e:
         raise toml_error(Path(where), text, e) from None
     if isinstance(data.get("version"), int) and not isinstance(data["version"], bool) and data["version"] > VERSION:
-        raise ConfigError(f"{where}: lock version {data['version']} is newer than this brainrc reads "
-                          f"({VERSION}); upgrade brainrc to the version that wrote it, {data.get('brainrc', '?')}, or later")
+        raise ConfigError(
+            f"{where}: lock version {data['version']} is newer than this brainrc reads "
+            f"({VERSION}); upgrade brainrc to the version that wrote it, {data.get('brainrc', '?')}, or later"
+        )
     problems = schema.errors(data, schema.load("brainrc.lock"))
     if problems:
         raise ConfigError(f"{where}: " + "; ".join(problems))
@@ -156,8 +159,14 @@ def pack_entry(cfg: dict, root: Path, files: dict[str, str], permissions: dict |
         if commit is None:
             raise ConfigError(f"{tilde(root)}: can't read the commit checked out (git rev-parse HEAD)")
         folder = {"subdir": subdir(cfg)} if subdir(cfg) else {}
-        return {"git": clean_url(str(cfg["git"])), "ref": str(cfg.get("ref", "HEAD")), **folder, "commit": commit,
-                "files": files, **perms}
+        return {
+            "git": clean_url(str(cfg["git"])),
+            "ref": str(cfg.get("ref", "HEAD")),
+            **folder,
+            "commit": commit,
+            "files": files,
+            **perms,
+        }
     return {"path": shown_path(str(cfg["path"])), "files": files, **perms}
 
 
@@ -172,8 +181,12 @@ def moved(old: dict | None, key: str, entry: dict) -> str | None:
     """A note when the lock had this pack at the same URL and ref but another commit: a moved tag
     or branch. None otherwise."""
     was = (old or {}).get("packs", {}).get(key, {})
-    if "commit" not in entry or was.get("git") != entry["git"] or was.get("ref") != entry["ref"] \
-            or was.get("commit") in (None, entry["commit"]):
+    if (
+        "commit" not in entry
+        or was.get("git") != entry["git"]
+        or was.get("ref") != entry["ref"]
+        or was.get("commit") in (None, entry["commit"])
+    ):
         return None
     return f"{entry['ref']}: {was['commit'][:12]} -> {entry['commit'][:12]}"
 
@@ -196,6 +209,7 @@ def user_permissions(src: Source) -> dict[str, list[str]]:
     """What the user scope lets a pack do: its installed items' tool grants, and its hooks and MCP
     servers when the profile installs them."""
     from . import permissions
+
     return permissions.of_pack(src, permissions.user_items(src), config.installs("hooks"), config.installs("mcp"))
 
 

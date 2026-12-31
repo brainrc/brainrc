@@ -2,6 +2,7 @@
 
 Every case runs against a fresh temp HOME with an explicit env, never the real home.
 """
+
 import contextlib
 import errno
 import io
@@ -19,7 +20,16 @@ from brainrc import cli  # noqa: E402
 from support import bare_env, home_env, readlink, symlink  # noqa: E402
 from test_brainrc import default_pack_env  # noqa: E402
 
-HOME_VARS = ("HOME", "USERPROFILE", "BRAINRC_HOME", "AICFG_HOME", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PYTHONWARNINGS")
+HOME_VARS = (
+    "HOME",
+    "USERPROFILE",
+    "BRAINRC_HOME",
+    "AICFG_HOME",
+    "XDG_CONFIG_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "PYTHONWARNINGS",
+)
 LOCAL_FILES = {
     "packs.local.toml": "# no packs\n",
     "harnesses.local.toml": "# no overrides\n",
@@ -43,8 +53,14 @@ class MigrateCase(unittest.TestCase):
         env.update(default_pack_env())  # the default pack comes from a local stand-in, not GitHub
         env.update(home_env(self.home))
         env.update(env_vars)
-        return subprocess.run([sys.executable, "scripts/brainrc.py", *args], cwd=REPO, env=env,
-                              capture_output=True, text=True, timeout=120)
+        return subprocess.run(
+            [sys.executable, "scripts/brainrc.py", *args],
+            cwd=REPO,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
 
     def legacy_install(self):
         """An old dir with local files, then an apply that links into it."""
@@ -200,6 +216,7 @@ class TestMigrate(MigrateCase):
 class TestCrossDevice(MigrateCase):
     def test_exdev_falls_back_to_copy_then_removes_source(self):
         from brainrc import cli, migrate
+
         self.legacy_install()
         real_rename = os.rename
 
@@ -209,9 +226,11 @@ class TestCrossDevice(MigrateCase):
             return real_rename(src, dst, *a, **kw)
 
         env = bare_env(self.home)
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch("os.rename", side_effect=rename), \
-                mock.patch.object(cli, "cmd_sync", return_value=0):
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch("os.rename", side_effect=rename),
+            mock.patch.object(cli, "cmd_sync", return_value=0),
+        ):
             self.assertEqual(migrate.cmd_migrate(dry_run=False), 0)
         self.assertFalse(self.old.exists())
         for rel, text in LOCAL_FILES.items():
@@ -227,17 +246,22 @@ def exdev_rename(old):
         if str(src) == str(old):
             raise OSError(errno.EXDEV, "cross-device")
         return real(src, dst, *a, **kw)
+
     return rename
 
 
 class TestCrossDeviceSafety(MigrateCase):
     def migrate_in_process(self, rename, sync=0, **env_vars):
         from brainrc import cli, migrate
+
         env = bare_env(self.home, **env_vars)
         out = io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch("os.rename", side_effect=rename), \
-                mock.patch.object(cli, "cmd_sync", return_value=sync) as synced, \
-                contextlib.redirect_stdout(out):
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch("os.rename", side_effect=rename),
+            mock.patch.object(cli, "cmd_sync", return_value=sync) as synced,
+            contextlib.redirect_stdout(out),
+        ):
             code = migrate.cmd_migrate(dry_run=False)
         return code, out.getvalue(), synced
 
@@ -281,6 +305,7 @@ class TestCrossDeviceSafety(MigrateCase):
 
         def rename(src, dst, *a, **kw):
             raise OSError(errno.ENOTEMPTY, "Directory not empty")
+
         code, out, _ = self.migrate_in_process(rename)
         self.assertEqual(code, 1)
         self.assertIn("Nothing moved", out)
@@ -297,8 +322,11 @@ class TestCrossDeviceSafety(MigrateCase):
             d = real(*a, **kw)
             modes.append(os.stat(d).st_mode & 0o777)
             return d
-        with mock.patch("tempfile.mkdtemp", side_effect=mkdtemp), \
-                mock.patch("shutil.copytree", side_effect=OSError(errno.EIO, "stop")) as copy:
+
+        with (
+            mock.patch("tempfile.mkdtemp", side_effect=mkdtemp),
+            mock.patch("shutil.copytree", side_effect=OSError(errno.EIO, "stop")) as copy,
+        ):
             self.migrate_in_process(exdev_rename(self.old))
         self.assertTrue(copy.called)
         self.assertEqual(modes, [0o700])  # chmod happens after mkdtemp's own 0700; never wider
@@ -310,6 +338,7 @@ class TestCrossDeviceSafety(MigrateCase):
         def rmtree(path, *a, **kw):
             if str(path) == str(old):
                 raise OSError(errno.EACCES, "denied")
+
         with mock.patch("shutil.rmtree", side_effect=rmtree):
             code, out, synced = self.migrate_in_process(exdev_rename(self.old))
         self.assertEqual(code, 1)
@@ -340,8 +369,11 @@ class TestPathSanity(MigrateCase):
         self.refused("home directory", AICFG_HOME=str(self.home), BRAINRC_HOME=str(self.tmp / "dst"))
 
     def test_root_as_source_refused(self):
-        self.refused("home directory", AICFG_HOME=self.tmp.anchor,  # "/", or "C:\\" on Windows
-                     BRAINRC_HOME=str(self.tmp / "dst"))
+        self.refused(
+            "home directory",
+            AICFG_HOME=self.tmp.anchor,  # "/", or "C:\\" on Windows
+            BRAINRC_HOME=str(self.tmp / "dst"),
+        )
 
     def test_ancestor_of_target_refused(self):
         src = self.tmp / "src"
@@ -413,6 +445,7 @@ class TestLocks(MigrateCase):
 class TestLinkRepoint(unittest.TestCase):
     def state(self, home, link_to, desired_rel="rules/x.md"):
         from brainrc import plan
+
         tmp = Path(home)
         new, old = tmp / ".config" / "brainrc", tmp / ".config" / "ai-config"
         old.mkdir(parents=True)

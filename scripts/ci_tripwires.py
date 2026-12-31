@@ -9,6 +9,7 @@ Each term is masked in the log, written to a terms file in $RUNNER_TEMP (never t
 number but never the term. With the secret unset or empty, it skips with a notice (the repo's
 owner chose that over failing). Exits 0 when clean or skipped, 1 on a match.
 """
+
 import os
 import subprocess
 import sys
@@ -40,13 +41,14 @@ def mask(term: str) -> None:
 
 def main() -> int:
     if os.environ.get("NO_SECRETS") == "true":
-        print(f"::notice::Local tripwires skipped: this PR can't read the {SECRET} secret. "
-              "The push to main runs them.")
+        print(f"::notice::Local tripwires skipped: this PR can't read the {SECRET} secret. The push to main runs them.")
         return 0
     terms = [t.strip() for t in os.environ.get(SECRET, "").splitlines() if t.strip()]
     if not terms:
-        print(f"::notice::Local tripwires skipped: the {SECRET} repository secret isn't set. "
-              "Set it, one term per line, to check every PR for those terms.")
+        print(
+            f"::notice::Local tripwires skipped: the {SECRET} repository secret isn't set. "
+            "Set it, one term per line, to check every PR for those terms."
+        )
         return 0
     for t in terms:
         mask(t)

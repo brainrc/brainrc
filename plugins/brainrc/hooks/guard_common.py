@@ -6,6 +6,7 @@ The log (#408) records each decision a guard makes: when, which harness, which r
 the repository, and the words the rule matched, never the whole command, a file's contents or a
 secret. `guard.log = false` in guard.local.toml turns it off; `brainrc guard stats` reads it.
 """
+
 from __future__ import annotations
 
 import json
@@ -14,6 +15,7 @@ import re
 import shlex
 import time
 from pathlib import Path
+
 
 class LazyPattern:
     """A regular expression compiled the first time it's used (#430). A hook is a new Python for
@@ -53,8 +55,21 @@ KEY_VALUE = lazy_compile(r"^\s*([A-Za-z][A-Za-z0-9-]*)\s*(?:=(.*)|[;#].*)?$")
 # Commands that run another one, with their options that take a value (short letters, long names);
 # timeout also takes a duration before the command.
 WRAPPERS: dict[str, tuple[str, set[str]]] = {
-    "sudo": ("ugChpUDRTrt", {"--user", "--group", "--chdir", "--host", "--prompt", "--other-user",
-                             "--role", "--type", "--close-from", "--command-timeout"}),
+    "sudo": (
+        "ugChpUDRTrt",
+        {
+            "--user",
+            "--group",
+            "--chdir",
+            "--host",
+            "--prompt",
+            "--other-user",
+            "--role",
+            "--type",
+            "--close-from",
+            "--command-timeout",
+        },
+    ),
     "doas": ("uC", set()),
     "env": ("uCS", {"--unset", "--chdir", "--split-string"}),
     "nice": ("n", {"--adjustment"}),
@@ -97,8 +112,8 @@ def command_run(seg: list[str]) -> list[str]:
                 continue
             k = next((n for n, c in enumerate(opt[1:], 1) if c in letters), None)
             if k is not None:  # e.g. -u deploy, -udeploy, -Eu deploy
-                value = opt[k + 1:] or (seg[i] if i < len(seg) else "")
-                if not opt[k + 1:]:
+                value = opt[k + 1 :] or (seg[i] if i < len(seg) else "")
+                if not opt[k + 1 :]:
                     i += 1
                 if opt[k] == "S" and tok.rsplit("/", 1)[-1] == "env":
                     return split_words(value) + seg[i:]
@@ -135,8 +150,11 @@ def settings() -> dict:
     data = data if isinstance(data, dict) else {}
     rules = got if isinstance(got := data.get("rules"), list) else []
     mode = data.get("mode") if data.get("mode") in MODES else DEFAULT_MODE
-    return {"mode": mode, "log": data.get("log") is not False,
-            "rules": [r for r in rules if isinstance(r, dict) and r.get("action") in ("deny", "ask", "allow")]}
+    return {
+        "mode": mode,
+        "log": data.get("log") is not False,
+        "rules": [r for r in rules if isinstance(r, dict) and r.get("action") in ("deny", "ask", "allow")],
+    }
 
 
 def read(path: Path) -> str:
@@ -196,8 +214,10 @@ def config_files(gdir: Path) -> list[Path]:
         files.append(Path(os.path.expanduser(os.environ["GIT_CONFIG_GLOBAL"])))
     else:
         xdg = os.environ.get("XDG_CONFIG_HOME", "")
-        files += [(Path(xdg) if os.path.isabs(xdg) else Path.home() / ".config") / "git" / "config",
-                  Path.home() / ".gitconfig"]
+        files += [
+            (Path(xdg) if os.path.isabs(xdg) else Path.home() / ".config") / "git" / "config",
+            Path.home() / ".gitconfig",
+        ]
     return files + [common_dir(gdir) / "config", gdir / "config.worktree"]
 
 
@@ -210,7 +230,7 @@ def config_values(gdir: Path) -> dict[tuple[str, str], dict[str, list[str]]]:
     def load(path: Path, depth: int) -> None:
         current, name = None, ""
         for line in read(path).splitlines():
-            if (sec := SECTION.match(line)):
+            if sec := SECTION.match(line):
                 name, sub = sec.group(1).lower(), sec.group(2)
                 if sub is None and "." in name:  # the old [branch.feat] form
                     name, sub = name.split(".", 1)
@@ -263,7 +283,7 @@ def normalize_remote(url: str) -> str:
     m = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?([^/:]+)(?::\d+)?/?(.*)$", url)
     if m:
         host, path = m.groups()
-    elif (m := re.match(r"^(?:[^@/]+@)?([^/:]+):(.*)$", url)):
+    elif m := re.match(r"^(?:[^@/]+@)?([^/:]+):(.*)$", url):
         host, path = m.groups()
     else:
         return url.lower()
@@ -304,10 +324,14 @@ def log(decision: str, rule: str, matched: str, cwd: Path | None, enabled: bool 
     """Append one decision to guard-log.jsonl. Never raises: a log that can't be written is skipped."""
     if not enabled or log_off():
         return
-    entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-             "harness": os.environ.get("BRAINRC_GUARD_HARNESS") or "claude",
-             "rule": rule, "decision": decision, "repo": repo_of(cwd) if cwd else None,
-             "match": fragment(matched)}
+    entry = {
+        "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "harness": os.environ.get("BRAINRC_GUARD_HARNESS") or "claude",
+        "rule": rule,
+        "decision": decision,
+        "repo": repo_of(cwd) if cwd else None,
+        "match": fragment(matched),
+    }
     path = settings_home() / LOG_FILE
     try:
         if path.stat().st_size > LOG_MAX_BYTES:

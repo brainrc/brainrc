@@ -8,6 +8,7 @@ A starter profile is a first answer to "what should this machine install": an in
 - infra: everything, MCP servers included. Infrastructure skills come from the official
   terraform-aws and kubernetes packs (docs/gatework.md § Domain skills).
 """
+
 from __future__ import annotations
 
 import json
@@ -22,15 +23,19 @@ from .tokens import estimate_tokens
 # Gatework up to 0.8 shipped infrastructure domain skills, and the app starter excluded them. From
 # 0.9 they live in the official terraform-aws and kubernetes packs (#318), so no starter excludes
 # them; the patterns stay managed so switching starters clears them from an older file.
-OLD_APP_EXCLUDE = tuple(f"gatework:skills/{s}"
-                        for s in ("brainrc-terraform", "brainrc-aws", "brainrc-kubernetes", "brainrc-gitops"))
+OLD_APP_EXCLUDE = tuple(
+    f"gatework:skills/{s}" for s in ("brainrc-terraform", "brainrc-aws", "brainrc-kubernetes", "brainrc-gitops")
+)
 STARTERS: dict[str, tuple[str, tuple[str, ...]]] = {
     "minimal": ("minimal", ()),
     "app": ("recommended", ()),
     "infra": ("full", ()),
 }
-STARTER_HELP = {"minimal": "rules only", "app": "skills, agents, commands and hooks",
-                "infra": "everything, MCP servers included"}
+STARTER_HELP = {
+    "minimal": "rules only",
+    "app": "skills, agents, commands and hooks",
+    "infra": "everything, MCP servers included",
+}
 # patterns a starter owns
 MANAGED = frozenset([*OLD_APP_EXCLUDE, *(p for _, patterns in STARTERS.values() for p in patterns)])
 
@@ -89,7 +94,7 @@ def set_exclude(text: str, patterns: list[str]) -> str:
             end = _array_end(lines, i) if "[" in lines[i] else i
             if end is None:
                 raise ConfigError(f"`exclude` on line {i + 1} of brainrc.local.toml never closes its `[`")
-            lines[i:end + 1] = [line]
+            lines[i : end + 1] = [line]
             return "".join(lines)
     if not line:
         return text
@@ -121,6 +126,7 @@ def _hooks_in(fragment: Path) -> int:
         if isinstance(node, dict):
             return ("command" in node) + sum(walk(v) for v in node.values())
         return sum(walk(v) for v in node) if isinstance(node, list) else 0
+
     return walk(data.get("hooks", {}))
 
 
@@ -138,8 +144,9 @@ def hook_count(srcs: list[Source], harnesses: dict[str, dict], profile: str) -> 
     return found
 
 
-def session_tokens(srcs: list[Source], profile: str, exclude: list[str],
-                   extra_rules: list[str], extra_descriptions: list[str]) -> tuple[int, int]:
+def session_tokens(
+    srcs: list[Source], profile: str, exclude: list[str], extra_rules: list[str], extra_descriptions: list[str]
+) -> tuple[int, int]:
     """(rule tokens, description tokens) every session loads after apply, as `brainrc tokens`
     counts them: the rendered instructions (with extra_rules, the rules init is about to add), and
     the descriptions of the items the profile installs."""
@@ -148,7 +155,8 @@ def session_tokens(srcs: list[Source], profile: str, exclude: list[str],
     if "items" in PROFILES[profile]:
         for s in srcs:
             paths = [p / "SKILL.md" for p in skills(s) if not excluded(s, p, exclude)]
-            paths += [p for kind in ("agents", "commands") for p in markdown_files(kind, s)
-                      if not excluded(s, p, exclude)]
+            paths += [
+                p for kind in ("agents", "commands") for p in markdown_files(kind, s) if not excluded(s, p, exclude)
+            ]
             descriptions += sum(estimate_tokens(frontmatter(p).get("description", "")) for p in paths)
     return rules, descriptions

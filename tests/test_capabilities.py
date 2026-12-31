@@ -1,4 +1,5 @@
 """docs/capabilities.md is generated from harnesses.toml (#298); this fails when they disagree."""
+
 import shutil
 import sys
 import tempfile
@@ -15,8 +16,11 @@ class CapabilitiesTest(unittest.TestCase):
     def test_page_matches_harnesses_toml(self):
         page = capabilities.current((REPO / capabilities.PAGE).read_text(encoding="utf-8"))
         self.assertIsNotNone(page, "docs/capabilities.md lost its BEGIN/END marker lines")
-        self.assertEqual(page, capabilities.render(REPO),
-                         "docs/capabilities.md is stale: run `python3 scripts/brainrc.py capabilities --write`")
+        self.assertEqual(
+            page,
+            capabilities.render(REPO),
+            "docs/capabilities.md is stale: run `python3 scripts/brainrc.py capabilities --write`",
+        )
 
     def test_one_row_per_harness_with_its_label(self):
         harnesses = tomllib.loads((REPO / "harnesses.toml").read_text(encoding="utf-8"))
@@ -31,12 +35,16 @@ class CapabilitiesTest(unittest.TestCase):
             shutil.copy(REPO / capabilities.PAGE, root / capabilities.PAGE)
             shutil.copytree(REPO / "overrides", root / "overrides")
             toml = (REPO / "harnesses.toml").read_text(encoding="utf-8")
-            changed = toml.replace("\n[codex]\n", "\n[codex]\nagents = \"~/.codex/agents\"\n", 1)
+            changed = toml.replace("\n[codex]\n", '\n[codex]\nagents = "~/.codex/agents"\n', 1)
             self.assertNotEqual(changed, toml, "the [codex] table moved: update this test")
             (root / "harnesses.toml").write_text(changed, encoding="utf-8")
-            self.assertNotEqual(capabilities.current((root / capabilities.PAGE).read_text(encoding="utf-8")), capabilities.render(root))
+            self.assertNotEqual(
+                capabilities.current((root / capabilities.PAGE).read_text(encoding="utf-8")), capabilities.render(root)
+            )
             self.assertTrue(capabilities.write(root))
-            self.assertEqual(capabilities.current((root / capabilities.PAGE).read_text(encoding="utf-8")), capabilities.render(root))
+            self.assertEqual(
+                capabilities.current((root / capabilities.PAGE).read_text(encoding="utf-8")), capabilities.render(root)
+            )
             self.assertFalse(capabilities.write(root))
 
     def test_write_refuses_a_page_without_markers(self):

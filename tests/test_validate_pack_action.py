@@ -1,5 +1,6 @@
 """The validate-pack action and pre-commit hook (#139) that a pack's own CI uses. No YAML parser in
 the stdlib, so these read the files as text."""
+
 import re
 import tomllib
 import unittest
@@ -61,7 +62,7 @@ class PreCommitHookTest(unittest.TestCase):
     def test_the_hook_runs_the_installed_console_script(self):
         hooks = text(HOOKS)
         self.assertIn("- id: brainrc-validate-pack", hooks)
-        self.assertIn("entry: brainrc validate --fetch-defaults --pack\n  args: [\".\"]", hooks)
+        self.assertIn('entry: brainrc validate --fetch-defaults --pack\n  args: ["."]', hooks)
         self.assertIn("language: python", hooks)
         self.assertIn("pass_filenames: false", hooks)
         scripts = tomllib.loads(text(ROOT / "pyproject.toml"))["project"]["scripts"]

@@ -11,6 +11,7 @@ holding paths; writes (fs_write, fs_append, str_replace) a `path` and `file_text
 `content`; MCP tools are mcp_<server>_<tool>. Kiro's docs show its tool ids only in examples, so
 the fields are inferred and untested against a live Kiro.
 """
+
 from __future__ import annotations
 
 import json
@@ -46,9 +47,13 @@ def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
         return guard_bridge.write_call(path, written)
     if tool.startswith("mcp_"):  # mcp_<server>_<tool>, split by the servers it has configured
         base = Path(text(payload.get("cwd")) or ".")
-        servers = guard_bridge.config_servers([guard_bridge.home_dir("KIRO_HOME", ".kiro") / "settings" / "mcp.json",
-                                             base / ".kiro" / "settings" / "mcp.json"])
-        return guard_bridge.mcp_call(*guard_bridge.split_mcp(tool[len("mcp_"):], servers), args)
+        servers = guard_bridge.config_servers(
+            [
+                guard_bridge.home_dir("KIRO_HOME", ".kiro") / "settings" / "mcp.json",
+                base / ".kiro" / "settings" / "mcp.json",
+            ]
+        )
+        return guard_bridge.mcp_call(*guard_bridge.split_mcp(tool[len("mcp_") :], servers), args)
     return []
 
 

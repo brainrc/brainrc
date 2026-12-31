@@ -2,6 +2,7 @@
 project scope, byte for byte. Added before the tools moved onto brainrc/adapters/, so the move can
 show it changed no output. tests/fixtures/adapter-golden/ holds one dump per scenario;
 BRAINRC_REGOLDEN=1 rewrites them (then read the diff: every change there is a change users get)."""
+
 import json
 import os
 import sys
@@ -19,7 +20,7 @@ GOLDEN = Path(__file__).resolve().parent / "fixtures/adapter-golden"
 # edit to a core rule or to Gatework's stand-in doesn't churn every golden.
 SHARED_RENDERS = {"{BRAINRC_HOME}/instructions.md", "{BRAINRC_HOME}/extensions.md"}
 
-GUARD_RULES = '''
+GUARD_RULES = """
 [[guard.deny]]
 match = "acme-deploy prod"
 reason = "deploys to production"
@@ -35,9 +36,9 @@ reason = "holds the Acme deploy key"
 [[guard.deny]]
 host = "*.acme-internal.example"
 reason = "internal hosts"
-'''
+"""
 
-SERVERS = '''
+SERVERS = """
 [servers.acme-docs]
 command = "acme-docs-mcp"
 args = ["--stdio"]
@@ -49,7 +50,7 @@ url = "https://search.acme.example/mcp"
 [servers.acme-claude-only]
 command = "acme-only"
 harnesses = ["claude"]
-'''
+"""
 
 
 def full_pack(root: Path) -> Path:
@@ -60,10 +61,25 @@ def full_pack(root: Path) -> Path:
     (root / "commands/acme-ship.md").write_text("---\ndescription: Ship it.\n---\nShip $ARGUMENTS.\n")
     (root / "mcp").mkdir()
     (root / "mcp/servers.toml").write_text(SERVERS)
-    for tool, fragment in (("codex", {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
-                                {"type": "command", "command": 'python3 "{{hooks_dir}}/guard_acme.py"'}]}]}}),
-                           ("cursor", {"version": 1, "hooks": {"beforeShellExecution": [
-                                {"command": 'python3 "{{hooks_dir}}/guard_acme.py"'}]}})):
+    for tool, fragment in (
+        (
+            "codex",
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Bash",
+                            "hooks": [{"type": "command", "command": 'python3 "{{hooks_dir}}/guard_acme.py"'}],
+                        }
+                    ]
+                }
+            },
+        ),
+        (
+            "cursor",
+            {"version": 1, "hooks": {"beforeShellExecution": [{"command": 'python3 "{{hooks_dir}}/guard_acme.py"'}]}},
+        ),
+    ):
         (root / "overrides" / tool / "hooks").mkdir(parents=True)
         (root / "overrides" / tool / "hooks/guard_acme.py").write_text("print()\n")
         (root / "overrides" / tool / "settings.fragment.json").write_text(json.dumps(fragment))
@@ -93,8 +109,12 @@ class AdapterGoldenTest(TempRepoCase):
         super().tearDown()
 
     def placeholders(self, text: str) -> str:
-        for path, name in ((self.pack, "{PACK}"), (self.settings_home, "{BRAINRC_HOME}"),
-                           (self.repo, "{REPO}"), (self.home, "{HOME}")):
+        for path, name in (
+            (self.pack, "{PACK}"),
+            (self.settings_home, "{BRAINRC_HOME}"),
+            (self.repo, "{REPO}"),
+            (self.home, "{HOME}"),
+        ):
             text = text.replace(str(path), name)
         return text
 
@@ -131,8 +151,9 @@ class AdapterGoldenTest(TempRepoCase):
 
     def user_scope(self) -> str:
         # Backups carry a timestamp (Gemini CLI's settings.json takes hooks, then MCP servers).
-        return self.dump([(self.home, "{HOME}"), (self.settings_home, "{BRAINRC_HOME}")],
-                         skip=lambda rel: ".bak-brainrc-" in rel)
+        return self.dump(
+            [(self.home, "{HOME}"), (self.settings_home, "{BRAINRC_HOME}")], skip=lambda rel: ".bak-brainrc-" in rel
+        )
 
     def test_user_scope_for_every_enabled_tool(self):
         self.apply()
@@ -147,13 +168,17 @@ class AdapterGoldenTest(TempRepoCase):
     def test_turning_every_tool_off_takes_brainrc_back_out(self):
         self.apply()
         (self.repo / "harnesses.local.toml").write_text(
-            "".join(f"[{n}]\nenabled = false\n\n" for n in brainrc.config.load_harnesses(include_disabled=True)))
+            "".join(f"[{n}]\nenabled = false\n\n" for n in brainrc.config.load_harnesses(include_disabled=True))
+        )
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
         # Backups carry a timestamp, so they are listed by name pattern only.
-        self.assert_golden("user-scope-all-off", self.dump(
-            [(self.home, "{HOME}"), (self.settings_home, "{BRAINRC_HOME}")],
-            skip=lambda rel: ".bak-brainrc-" in rel))
+        self.assert_golden(
+            "user-scope-all-off",
+            self.dump(
+                [(self.home, "{HOME}"), (self.settings_home, "{BRAINRC_HOME}")], skip=lambda rel: ".bak-brainrc-" in rel
+            ),
+        )
 
     def test_project_scope_for_every_tool(self):
         proj = Path(tempfile.mkdtemp()).resolve() / "app"
@@ -161,14 +186,18 @@ class AdapterGoldenTest(TempRepoCase):
         self.addCleanup(rmtree, proj.parent)
         make_team_pack(proj / "tools/team-pack")
         every = sorted(brainrc.config.load_harnesses(include_disabled=True))
-        (proj / "brainrc.toml").write_text(f"harnesses = {json.dumps(every)}\n\n"
-                                           '[packs.gatework]\nenabled = false\n\n'
-                                           '[packs.team]\npath = "tools/team-pack"\n')
+        (proj / "brainrc.toml").write_text(
+            f"harnesses = {json.dumps(every)}\n\n"
+            "[packs.gatework]\nenabled = false\n\n"
+            '[packs.team]\npath = "tools/team-pack"\n'
+        )
         os.chdir(proj)
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
-        self.assert_golden("project-scope", self.dump(
-            [(proj, "{PROJECT}")], skip=lambda rel: rel.startswith(("{PROJECT}/.git", "{PROJECT}/tools/"))))
+        self.assert_golden(
+            "project-scope",
+            self.dump([(proj, "{PROJECT}")], skip=lambda rel: rel.startswith(("{PROJECT}/.git", "{PROJECT}/tools/"))),
+        )
 
 
 if __name__ == "__main__":

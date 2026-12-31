@@ -4,6 +4,7 @@ Sources are this repo ("core", versioned by VERSION) plus any packs listed in pa
 packs.local.toml, by `path` or by `git` URL (docs/packs.md). The commands and their options are
 built in `_parser`; `brainrc --help` and `brainrc <command> --help` print them.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,7 +26,12 @@ from .config import (
     tilde,
 )
 from .sources import (
-    check_packs, collisions, core_version, duplicate_packs, render_instructions, sources,
+    check_packs,
+    collisions,
+    core_version,
+    duplicate_packs,
+    render_instructions,
+    sources,
 )
 from .importers import FORMATS as IMPORT_FORMATS, cmd_import
 from .importers.markdown import globs as import_globs
@@ -37,8 +43,16 @@ from .packs import adopt_record, describe, fetch_pack, git_packs, pinned, printa
 from . import update as pin_update
 from . import index as pack_index
 from .plan import (
-    edited_stale_copies, hooks_copy_current, invalid_fragments, link_target, obsolete_renders, old_root, plan,
-    rendered_agents, stale_hooks_copy, stale_renders,
+    edited_stale_copies,
+    hooks_copy_current,
+    invalid_fragments,
+    link_target,
+    obsolete_renders,
+    old_root,
+    plan,
+    rendered_agents,
+    stale_hooks_copy,
+    stale_renders,
 )
 from .mcp import check_servers, mcp_change, mcp_plan, record_owned, write_mcp
 from .settings import FileChanged, conflict_reason, read_current, read_owned, settings_change, settings_owned
@@ -115,9 +129,11 @@ def _try_lock(f) -> bool:
     try:
         if os.name == "nt":
             import msvcrt
+
             msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
+
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return False
@@ -133,8 +149,7 @@ def _copy_hooks(overrides: Path, copy_root: Path) -> None:
     for stale in (tmp, old):
         shutil.rmtree(stale, ignore_errors=True)
     for hooks in sorted(overrides.glob("*/hooks")):
-        shutil.copytree(hooks, tmp / hooks.parent.name / "hooks",
-                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(hooks, tmp / hooks.parent.name / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
     if copy_root.exists():
         copy_root.rename(old)
     tmp.rename(copy_root)
@@ -161,8 +176,14 @@ def _old_roots(srcs, roots: list[Path]) -> tuple[list[Path], list[Path]]:
     return trusted, list(dict.fromkeys(prune))
 
 
-def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozenset[str] = frozenset(),
-          yes: bool = False, wrote: list | None = None) -> int:
+def _sync(
+    apply: bool,
+    repair: bool = False,
+    relock: bool = True,
+    moved: frozenset[str] = frozenset(),
+    yes: bool = False,
+    wrote: list | None = None,
+) -> int:
     """moved: git packs `update` just refetched, which keep the commit they are at; every other
     git pack is held at the commit brainrc.lock pins (#288). relock=False: install --frozen has
     already put every pack at its locked commit, and the lock is left as it is. wrote: a list that
@@ -187,10 +208,18 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
                 fetch_pack(key, cfg, root, pins[key])
             except ConfigError as e:
                 print(f"ERROR {e}")
-                gone = (f" If they're right, the locked commit may be gone from the remote: "
-                        f"`{config.command('update ' + key)}` moves the pin.") if pins[key] else ""
-                print(f"\nNothing written. Check the pack's `git` and `ref`, then re-run, or set "
-                      f"`enabled = false` for [{key}] in packs.local.toml.{gone}")
+                gone = (
+                    (
+                        f" If they're right, the locked commit may be gone from the remote: "
+                        f"`{config.command('update ' + key)}` moves the pin."
+                    )
+                    if pins[key]
+                    else ""
+                )
+                print(
+                    f"\nNothing written. Check the pack's `git` and `ref`, then re-run, or set "
+                    f"`enabled = false` for [{key}] in packs.local.toml.{gone}"
+                )
                 return 1
     try:
         srcs = sources()
@@ -259,13 +288,17 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         return 1
     perms = permissions.diff(locked, new_lock.get("packs", {}))
     if locked is None:
-        permissions.first(new_lock.get("packs", {}), "first lock: recorded as the baseline" if apply
-                          else "no brainrc.lock yet: apply records these")
+        permissions.first(
+            new_lock.get("packs", {}),
+            "first lock: recorded as the baseline" if apply else "no brainrc.lock yet: apply records these",
+        )
     permissions.report(perms)
     if apply and not relock and permissions.widens(perms):
-        print(f"\nNothing written. The packs would widen permissions that {lock.NAME} doesn't record "
-              f"(PERMS above), and install --frozen installs only what it records. Run "
-              f"`{config.command('apply')}` to review and accept them.")
+        print(
+            f"\nNothing written. The packs would widen permissions that {lock.NAME} doesn't record "
+            f"(PERMS above), and install --frozen installs only what it records. Run "
+            f"`{config.command('apply')}` to review and accept them."
+        )
         return 1
     if apply and permissions.widens(perms) and not permissions.confirm(perms, yes, ""):
         return 1
@@ -277,8 +310,10 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
     # Rendered files, not links: an edited rule changes the instructions file and no link.
     renders = stale_renders(srcs, extensions, agents, guard_rules)
     for path, exists in renders:
-        print(f"{'UPDATE' if exists else 'CREATE':9} {'':9} {tilde(path)}"
-              + ("  (a rule or pack changed, or the file was edited, since the last apply)" if exists else ""))
+        print(
+            f"{'UPDATE' if exists else 'CREATE':9} {'':9} {tilde(path)}"
+            + ("  (a rule or pack changed, or the file was edited, since the last apply)" if exists else "")
+        )
     obsolete = obsolete_renders(extensions, agents, guard_rules)
     for path in obsolete:
         print(f"{'PRUNE':9} {'':9} {tilde(path)}")
@@ -309,12 +344,20 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
 
     old, prune = _old_roots(srcs, roots) if repair else (None, None)
     links, stale, merges = plan(srcs, old_roots=prune)
-    conflicts, changed, changes, repairable, edited = 0, 0, len(pending) + len(perms) + len(renders) + len(obsolete), 0, 0
+    conflicts, changed, changes, repairable, edited = (
+        0,
+        0,
+        len(pending) + len(perms) + len(renders) + len(obsolete),
+        0,
+        0,
+    )
     for link in links:
         state = link.state(roots, old)
         if state == "ok":
             continue
-        print(f"{state.upper():9} {link.harness:9} {tilde(link.dest)}" + (f"  {EDITED_HINT}" if state == "edited" else ""))
+        print(
+            f"{state.upper():9} {link.harness:9} {tilde(link.dest)}" + (f"  {EDITED_HINT}" if state == "edited" else "")
+        )
         if state in ("conflict", "edited"):
             conflicts += 1
             edited += state == "edited"
@@ -349,10 +392,15 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         owned = settings_owned(m) if state != "conflict" else None
         if state == "ok":
             if apply and owned != read_owned(m.dest):
-                record_settings_owned(m.dest, owned)  # e.g. an entry the user took out by hand  # pyright: ignore[reportArgumentType] - typed in #486
+                record_settings_owned(
+                    m.dest,
+                    owned,  # pyright: ignore[reportArgumentType] - typed in #486
+                )  # e.g. an entry the user took out by hand
             continue
-        print(f"{state.upper():9} {m.harness:9} {tilde(m.dest)}"
-              + (f"  ({conflict_reason(m)}, fix by hand)" if state == "conflict" else "  (hooks)"))
+        print(
+            f"{state.upper():9} {m.harness:9} {tilde(m.dest)}"
+            + (f"  ({conflict_reason(m)}, fix by hand)" if state == "conflict" else "  (hooks)")
+        )
         if state == "conflict":
             conflicts += 1
             continue
@@ -370,8 +418,10 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
         state, text, clashing, owned = mcp_change(s)
         for name in clashing:
             conflicts += 1
-            print(f"{'CONFLICT':9} {s.harness:9} {tilde(s.dest)}  (your own MCP server `{name}`; "
-                  "rename it or remove it to let brainrc manage it)")
+            print(
+                f"{'CONFLICT':9} {s.harness:9} {tilde(s.dest)}  (your own MCP server `{name}`; "
+                "rename it or remove it to let brainrc manage it)"
+            )
         if state == "invalid":
             conflicts += 1
             print(f"{'CONFLICT':9} {s.harness:9} {tilde(s.dest)}  (can't parse it, fix by hand)")
@@ -396,8 +446,10 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
     missing = {n: home for n, home in config.missing_harnesses().items() if config.in_scope(n)}
     if missing:
         names = ", ".join(f"{n} ({tilde(home)})" for n, home in missing.items())
-        print(f"Skipped, not installed: {names}. To manage one anyway, set `enabled = true` "
-              "for it in harnesses.local.toml.")
+        print(
+            f"Skipped, not installed: {names}. To manage one anyway, set `enabled = true` "
+            "for it in harnesses.local.toml."
+        )
     if not apply:
         now = guard.current_mode()
         print(f"Guard mode: {now[0]} ({now[1]}).")  # "balanced (the default)" too (#454)
@@ -406,17 +458,25 @@ def _sync(apply: bool, repair: bool = False, relock: bool = True, moved: frozens
     elif not apply and changes:
         print("\nDry run. Run `apply` to write.")
     if conflicts - edited:
-        print(f"\n{conflicts - edited} conflict(s): existing files not managed by this repo. "
-              "Move them into the repo (or delete them), then re-run.")
+        print(
+            f"\n{conflicts - edited} conflict(s): existing files not managed by this repo. "
+            "Move them into the repo (or delete them), then re-run."
+        )
         if repairable:
-            print(f"{repairable} of them are broken links to where an item used to be (a moved checkout?): "
-                  f"`{config.command('apply --repair')}` relinks them.")
+            print(
+                f"{repairable} of them are broken links to where an item used to be (a moved checkout?): "
+                f"`{config.command('apply --repair')}` relinks them."
+            )
     if edited:
-        print(f"\n{edited} cop{'y' if edited == 1 else 'ies'} edited since apply wrote {'it' if edited == 1 else 'them'}, "
-              "so left alone. Move the change into its source (or delete the copy), then re-run.")
+        print(
+            f"\n{edited} cop{'y' if edited == 1 else 'ies'} edited since apply wrote {'it' if edited == 1 else 'them'}, "
+            "so left alone. Move the change into its source (or delete the copy), then re-run."
+        )
     if changed:
-        print(f"\n{changed} file(s) changed while apply ran, so they were left alone. "
-              f"Close Claude Code (it rewrites {tilde(config.claude_json())} while running), then re-run.")
+        print(
+            f"\n{changed} file(s) changed while apply ran, so they were left alone. "
+            f"Close Claude Code (it rewrites {tilde(config.claude_json())} while running), then re-run."
+        )
     return 1 if conflicts or changed or lock_code else 0
 
 
@@ -457,6 +517,7 @@ def cmd_check(scope: str | None = None) -> int:
 def cmd_update(names: list[str] | None = None, yes: bool = False) -> int:
     """Move git packs (all, or the ones named) to what their `ref` resolves to now: refetch, show
     the commits and installed files that change, then apply and relock (brainrc/update.py)."""
+
     def run() -> int:  # under apply.lock, so an apply can't put a clone back between fetch and relock
         moved = pin_update.fetch(names or [])
         if isinstance(moved, int):
@@ -473,6 +534,7 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False, no_verify:
     """Add a pack from the index (brainrc/index.py): fetch its tag into a staging clone, check it,
     check its signature by tier, validate it, show what moves if it is already installed, then write packs.local.toml and
     apply. A refused or failed apply puts packs.local.toml and the old clone back."""
+
     def run() -> int:
         try:
             entry = pack_index.find(pack_index.load(where), wanted)
@@ -494,8 +556,9 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False, no_verify:
             print(f"{'CURRENT':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, already added")
             return 0
         if cfg is not None and not same:
-            pin_update.report("user", entry.name, entry.cfg(), staged, old, locked_entry, lock.user_pack_files,
-                              repointed=old is None)
+            pin_update.report(
+                "user", entry.name, entry.cfg(), staged, old, locked_entry, lock.user_pack_files, repointed=old is None
+            )
             if not _confirm_move(entry, yes):
                 return 1
         try:
@@ -511,8 +574,10 @@ def cmd_add(wanted: str, where: str | None = None, yes: bool = False, no_verify:
             return code
         pack_index.finish(aside)
         if code:  # apply wrote, then stopped (a conflict, say): the add stands, apply finishes it
-            print(f"\n{entry.name} is in {tilde(pack_index.packs_file())} at {printable(entry.tag)}, but apply "
-                  f"stopped (above). Fix that, then run `{config.command('apply')}`.")
+            print(
+                f"\n{entry.name} is in {tilde(pack_index.packs_file())} at {printable(entry.tag)}, but apply "
+                f"stopped (above). Fix that, then run `{config.command('apply')}`."
+            )
             return code
         print(f"{'ADDED':9} {entry.name:9} {printable(entry.tag)} at {new[:12]}, in {tilde(pack_index.packs_file())}")
         return 0
@@ -550,11 +615,15 @@ def refuse_unmigrated() -> int | None:
         return None
     kind, path = old
     if kind == "env":
-        print(f"ERROR AICFG_HOME is no longer read: set BRAINRC_HOME={config.tilde(config.new_home())} "
-              "and run brainrc migrate")
+        print(
+            f"ERROR AICFG_HOME is no longer read: set BRAINRC_HOME={config.tilde(config.new_home())} "
+            "and run brainrc migrate"
+        )
     else:
-        print(f"ERROR {config.tilde(path)} is no longer read: run brainrc migrate "
-              f"to move it to {config.tilde(config.new_home())}")
+        print(
+            f"ERROR {config.tilde(path)} is no longer read: run brainrc migrate "
+            f"to move it to {config.tilde(config.new_home())}"
+        )
     return 1
 
 
@@ -600,314 +669,489 @@ def _harness_list(value: str) -> list[str]:
 
 def _parser() -> argparse.ArgumentParser:
     prog = config.command("").strip()
-    parser = argparse.ArgumentParser(prog=prog, description=SUMMARY, epilog=EPILOG,
-                                     formatter_class=_Formatter)
+    parser = argparse.ArgumentParser(prog=prog, description=SUMMARY, epilog=EPILOG, formatter_class=_Formatter)
     parser.add_argument("--version", action="store_true", help="print `brainrc <VERSION>` and exit")
     sub = parser.add_subparsers(dest="cmd", metavar="<command>", title="commands")
 
     def add(name: str, help: str, description: str | None = None, hidden: bool = False):
-        return sub.add_parser(name, help=argparse.SUPPRESS if hidden else help,
-                              description=description or help)
+        return sub.add_parser(name, help=argparse.SUPPRESS if hidden else help, description=description or help)
 
-    p = add("init", "first run: pick the harnesses to manage, and adopt their existing instruction "
-            "files", "Ask which installed harnesses brainrc should manage and write the answer to "
-            "harnesses.local.toml. A harness instructions file you wrote (~/.claude/CLAUDE.md, "
-            "~/.codex/AGENTS.md, ...) would be a CONFLICT for apply, so init copies its text into "
-            "rules/adopted-<harness>.local.md, which every harness loads, and moves the original "
-            "aside as <file>.bak-brainrc-<time>. It offers to import the CLAUDE.md, AGENTS.md, Cursor "
-            "and Copilot files in the folder it runs from into a pack, asks for a starter profile, "
-            "and shows the file, hook and token counts before it writes. It doesn't run apply.")
-    p.add_argument("--yes", "-y", action="store_true",
-                   help="ask nothing: manage every installed harness and adopt every instruction file")
-    p.add_argument("--harness", action="append", type=_harness_list, metavar="HARNESS",
-                   help="manage exactly these harnesses (repeat it, or separate names with commas); "
-                   "asks nothing")
+    p = add(
+        "init",
+        "first run: pick the harnesses to manage, and adopt their existing instruction files",
+        "Ask which installed harnesses brainrc should manage and write the answer to "
+        "harnesses.local.toml. A harness instructions file you wrote (~/.claude/CLAUDE.md, "
+        "~/.codex/AGENTS.md, ...) would be a CONFLICT for apply, so init copies its text into "
+        "rules/adopted-<harness>.local.md, which every harness loads, and moves the original "
+        "aside as <file>.bak-brainrc-<time>. It offers to import the CLAUDE.md, AGENTS.md, Cursor "
+        "and Copilot files in the folder it runs from into a pack, asks for a starter profile, "
+        "and shows the file, hook and token counts before it writes. It doesn't run apply.",
+    )
+    p.add_argument(
+        "--yes",
+        "-y",
+        action="store_true",
+        help="ask nothing: manage every installed harness and adopt every instruction file",
+    )
+    p.add_argument(
+        "--harness",
+        action="append",
+        type=_harness_list,
+        metavar="HARNESS",
+        help="manage exactly these harnesses (repeat it, or separate names with commas); asks nothing",
+    )
     p.add_argument("--no-adopt", action="store_true", help="leave instruction files where they are")
     which = p.add_mutually_exclusive_group()
-    which.add_argument("--profile", choices=("minimal", "recommended", "full"),
-                       help="what this machine installs, in brainrc.local.toml: minimal is rules only, "
-                       "recommended adds skills, agents, commands and hooks, full adds MCP servers")
-    which.add_argument("--starter", choices=("minimal", "app", "infra"),
-                       help="a starter profile instead (init asks when it asks questions): minimal is "
-                       "rules only; app is recommended without the infrastructure domain skills; infra "
-                       "is full")
-    p.add_argument("--import", dest="import_files", action="store_true",
-                   help="import the CLAUDE.md, AGENTS.md, Cursor, Copilot and Windsurf files and the Claude "
-                   "Code plugin in this folder into the pack `imported` without asking (init asks when it "
-                   "asks questions)")
+    which.add_argument(
+        "--profile",
+        choices=("minimal", "recommended", "full"),
+        help="what this machine installs, in brainrc.local.toml: minimal is rules only, "
+        "recommended adds skills, agents, commands and hooks, full adds MCP servers",
+    )
+    which.add_argument(
+        "--starter",
+        choices=("minimal", "app", "infra"),
+        help="a starter profile instead (init asks when it asks questions): minimal is "
+        "rules only; app is recommended without the infrastructure domain skills; infra "
+        "is full",
+    )
+    p.add_argument(
+        "--import",
+        dest="import_files",
+        action="store_true",
+        help="import the CLAUDE.md, AGENTS.md, Cursor, Copilot and Windsurf files and the Claude "
+        "Code plugin in this folder into the pack `imported` without asking (init asks when it "
+        "asks questions)",
+    )
     p.add_argument("--dry-run", action="store_true", help="print what init would do, write nothing")
-    p = add("import", "turn CLAUDE.md, AGENTS.md and other tools' instruction files into a pack",
-            "Read instruction files other tools load and write them as a pack: one rule per "
-            "section, in order, each with a comment naming the file and lines it came from. A "
-            "folder means the files in it brainrc can read. The pack goes to "
-            "$BRAINRC_HOME/imported/<name> unless --to names a folder, and is checked as "
-            "`validate --pack` would. A Claude Code plugin's skills, agents, commands, hooks and MCP "
-            "servers move over with the pack's prefix. --enable adds it to packs.local.toml.")
+    p = add(
+        "import",
+        "turn CLAUDE.md, AGENTS.md and other tools' instruction files into a pack",
+        "Read instruction files other tools load and write them as a pack: one rule per "
+        "section, in order, each with a comment naming the file and lines it came from. A "
+        "folder means the files in it brainrc can read. The pack goes to "
+        "$BRAINRC_HOME/imported/<name> unless --to names a folder, and is checked as "
+        "`validate --pack` would. A Claude Code plugin's skills, agents, commands, hooks and MCP "
+        "servers move over with the pack's prefix. --enable adds it to packs.local.toml.",
+    )
     p.add_argument("paths", nargs="+", metavar="PATH", help="files or folders to import, in order")
     p.add_argument("--to", metavar="DIR", help="where to write the pack (default: $BRAINRC_HOME/imported/<name>)")
     p.add_argument("--name", default="imported", help="the pack's name (default: imported)")
-    p.add_argument("--prefix", default="",
-                   help="the prefix for its skills, agents, commands and MCP servers (default: <name>-)")
-    p.add_argument("--format", dest="fmt", choices=sorted(IMPORT_FORMATS),
-                   help="read every PATH as this format, whatever its name")
+    p.add_argument(
+        "--prefix", default="", help="the prefix for its skills, agents, commands and MCP servers (default: <name>-)"
+    )
+    p.add_argument(
+        "--format", dest="fmt", choices=sorted(IMPORT_FORMATS), help="read every PATH as this format, whatever its name"
+    )
     p.add_argument("--force", action="store_true", help="replace the folder if it already has files")
     p.add_argument("--enable", action="store_true", help="add the pack to packs.local.toml")
     p.add_argument("--dry-run", action="store_true", help="print the files it would write, write nothing")
-    p = add("new", "start a new pack, or a skill, agent, rule or command in one", "Write a new pack, "
-            "or a new item in the pack you are in, from brainrc's templates. Run `new <kind> --help` "
-            "for its options.")
+    p = add(
+        "new",
+        "start a new pack, or a skill, agent, rule or command in one",
+        "Write a new pack, "
+        "or a new item in the pack you are in, from brainrc's templates. Run `new <kind> --help` "
+        "for its options.",
+    )
     kinds = p.add_subparsers(dest="kind", metavar="<kind>", title="kinds", required=True)
-    p = kinds.add_parser("pack", help="write a new pack that validates on its first run",
-                         description="Write a new pack: pack.toml, a README, an AGENTS.md for whoever edits it, "
-                         "a first rule, a facts skill, tripwires, tests, a CI workflow, a pre-commit config "
-                         "and a .gitignore. It asks for the name, prefix, harnesses and ticket system when "
-                         "stdin is a terminal and they aren't given, then checks the pack as "
-                         "`validate --pack` would.")
+    p = kinds.add_parser(
+        "pack",
+        help="write a new pack that validates on its first run",
+        description="Write a new pack: pack.toml, a README, an AGENTS.md for whoever edits it, "
+        "a first rule, a facts skill, tripwires, tests, a CI workflow, a pre-commit config "
+        "and a .gitignore. It asks for the name, prefix, harnesses and ticket system when "
+        "stdin is a terminal and they aren't given, then checks the pack as "
+        "`validate --pack` would.",
+    )
     p.add_argument("name", nargs="?", metavar="NAME", help="the pack's name")
     p.add_argument("--to", metavar="DIR", help="where to write it (default: ./<name>)")
     p.add_argument("--prefix", default="", help="the prefix for its items (default: <name>-, or <owner>- with --id)")
-    p.add_argument("--id", dest="pack_id", default="", metavar="OWNER/PACK",
-                   help="the <owner>/<pack> ID it is published under")
+    p.add_argument(
+        "--id", dest="pack_id", default="", metavar="OWNER/PACK", help="the <owner>/<pack> ID it is published under"
+    )
     p.add_argument("--description", default="", help="one line on what the pack is for")
-    p.add_argument("--harness", action="append", type=_harness_list, metavar="HARNESS",
-                   help="the harnesses you'll edit it with: claude adds a CLAUDE.md, gemini a GEMINI.md, "
-                   "each pointing at AGENTS.md (default: every enabled harness)")
-    p.add_argument("--ticket", choices=list(TICKETS),
-                   help="the ticket system Gatework uses for its refs (default: none)")
-    p.add_argument("--refs", type=_harness_list, metavar="REF,...",
-                   help="the ticket refs it handles, e.g. ACME-* (default: from the ticket system)")
+    p.add_argument(
+        "--harness",
+        action="append",
+        type=_harness_list,
+        metavar="HARNESS",
+        help="the harnesses you'll edit it with: claude adds a CLAUDE.md, gemini a GEMINI.md, "
+        "each pointing at AGENTS.md (default: every enabled harness)",
+    )
+    p.add_argument(
+        "--ticket", choices=list(TICKETS), help="the ticket system Gatework uses for its refs (default: none)"
+    )
+    p.add_argument(
+        "--refs",
+        type=_harness_list,
+        metavar="REF,...",
+        help="the ticket refs it handles, e.g. ACME-* (default: from the ticket system)",
+    )
     p.add_argument("--host", default="", help="with --ticket jira: the Jira site, e.g. acme.atlassian.net")
     p.add_argument("--yes", "-y", action="store_true", help="ask nothing: take the defaults")
     p.add_argument("--force", action="store_true", help="replace an earlier pack in that folder; its .git stays")
     p.add_argument("--enable", action="store_true", help="add the pack to packs.local.toml")
     p.add_argument("--dry-run", action="store_true", help="print the files it would write, write nothing")
     item_help = {
-        "skill": ("write skills/<prefix><name>/SKILL.md; --domain makes it a domain skill with a Domains row",
-                  "Write a skill in this pack: skills/<prefix><name>/SKILL.md with its name and description. "
-                  "--domain GLOB,... makes it a domain skill, with Validate (offline), Conventions, Review "
-                  "checklist and Never without approval sections, and adds a [[extensions.gatework.domains]] "
-                  "row for those files to pack.toml."),
-        "agent": ("write agents/<prefix><name>.md with least-privilege tools and a handoff section",
-                  "Write an agent in this pack: agents/<prefix><name>.md with its name, description, tools "
-                  f"(default: {newitem.AGENT_TOOLS}, read only) and model (default {newitem.AGENT_MODEL}), "
-                  "and the handoff block it ends with."),
-        "rule": ("write rules/NN-<name>.md after the pack's last rule, and report its token cost",
-                 "Write a rule in this pack: rules/NN-<name>.md, numbered after its last rule, with the "
-                 "frontmatter core's rules carry. Then report what the pack loads in every session "
-                 "against its max_always_tokens budget."),
-        "command": ("write commands/<prefix><name>.md, or with --as-skill a user-invoked skill",
-                    "Write a command in this pack: commands/<prefix><name>.md with its description and "
-                    "$ARGUMENTS. Codex skips commands that use $ARGUMENTS, so when it manages Codex it "
-                    "offers the user-invoked skill form (--as-skill) instead."),
+        "skill": (
+            "write skills/<prefix><name>/SKILL.md; --domain makes it a domain skill with a Domains row",
+            "Write a skill in this pack: skills/<prefix><name>/SKILL.md with its name and description. "
+            "--domain GLOB,... makes it a domain skill, with Validate (offline), Conventions, Review "
+            "checklist and Never without approval sections, and adds a [[extensions.gatework.domains]] "
+            "row for those files to pack.toml.",
+        ),
+        "agent": (
+            "write agents/<prefix><name>.md with least-privilege tools and a handoff section",
+            "Write an agent in this pack: agents/<prefix><name>.md with its name, description, tools "
+            f"(default: {newitem.AGENT_TOOLS}, read only) and model (default {newitem.AGENT_MODEL}), "
+            "and the handoff block it ends with.",
+        ),
+        "rule": (
+            "write rules/NN-<name>.md after the pack's last rule, and report its token cost",
+            "Write a rule in this pack: rules/NN-<name>.md, numbered after its last rule, with the "
+            "frontmatter core's rules carry. Then report what the pack loads in every session "
+            "against its max_always_tokens budget.",
+        ),
+        "command": (
+            "write commands/<prefix><name>.md, or with --as-skill a user-invoked skill",
+            "Write a command in this pack: commands/<prefix><name>.md with its description and "
+            "$ARGUMENTS. Codex skips commands that use $ARGUMENTS, so when it manages Codex it "
+            "offers the user-invoked skill form (--as-skill) instead.",
+        ),
     }
     for kind, (short, long) in item_help.items():
-        p = kinds.add_parser(kind, help=short, description=long + " Run inside the pack, or name it with "
-                             "--pack; the item is checked as `validate --pack` does.")
-        p.add_argument("name", nargs="?", metavar="NAME", help=f"the {kind}'s name"
-                       + ("" if kind == "rule" else "; the pack's prefix is added when it's missing"))
-        p.add_argument("--pack", metavar="DIR", help="the pack (default: the nearest folder from here up with a pack.toml)")
+        p = kinds.add_parser(
+            kind,
+            help=short,
+            description=long + " Run inside the pack, or name it with "
+            "--pack; the item is checked as `validate --pack` does.",
+        )
+        p.add_argument(
+            "name",
+            nargs="?",
+            metavar="NAME",
+            help=f"the {kind}'s name" + ("" if kind == "rule" else "; the pack's prefix is added when it's missing"),
+        )
+        p.add_argument(
+            "--pack", metavar="DIR", help="the pack (default: the nearest folder from here up with a pack.toml)"
+        )
         if kind != "rule":
             p.add_argument("--description", default="", help="what it does and when to use it")
         if kind == "skill":
-            p.add_argument("--domain", type=import_globs, metavar="GLOB,...",
-                           help="the files it is for, e.g. '*.proto,buf.yaml': a domain skill with a Domains row")
+            p.add_argument(
+                "--domain",
+                type=import_globs,
+                metavar="GLOB,...",
+                help="the files it is for, e.g. '*.proto,buf.yaml': a domain skill with a Domains row",
+            )
         if kind == "agent":
             p.add_argument("--tools", help=f"its tools, comma-separated (default: {newitem.AGENT_TOOLS})")
-            p.add_argument("--model", help=f"haiku, sonnet, opus, inherit or a full ID (default: {newitem.AGENT_MODEL})")
+            p.add_argument(
+                "--model", help=f"haiku, sonnet, opus, inherit or a full ID (default: {newitem.AGENT_MODEL})"
+            )
         if kind == "command":
             form = p.add_mutually_exclusive_group()
-            form.add_argument("--as-skill", dest="as_skill", action="store_const", const=True,
-                              help="write a user-invoked skill (disable-model-invocation: true), which Codex runs too")
-            form.add_argument("--as-command", dest="as_skill", action="store_const", const=False,
-                              help="write commands/<prefix><name>.md without asking")
+            form.add_argument(
+                "--as-skill",
+                dest="as_skill",
+                action="store_const",
+                const=True,
+                help="write a user-invoked skill (disable-model-invocation: true), which Codex runs too",
+            )
+            form.add_argument(
+                "--as-command",
+                dest="as_skill",
+                action="store_const",
+                const=False,
+                help="write commands/<prefix><name>.md without asking",
+            )
             p.add_argument("--argument-hint", default="", help="what to type after the command, shown in the picker")
         p.add_argument("--yes", "-y", action="store_true", help="ask nothing: take the defaults")
         if kind != "rule":  # a rule is numbered after the last one, so it never replaces one
             p.add_argument("--force", action="store_true", help=f"replace a {kind} of that name")
         p.add_argument("--dry-run", action="store_true", help="print the files it would write, write nothing")
-    repair_help = ("also relink broken links to where an item used to be: after moving the checkout, "
-                   "or a package upgrade to a new Python")
-    only_help = ("only these harnesses (repeat it, or separate names with commas); the others "
-                 "are left as they are")
-    yes_help = ("accept the hooks, MCP servers, tool grants and network domains the packs add "
-                "(status lists them as PERMS +); without it apply asks, and refuses where it can't ask")
+    repair_help = (
+        "also relink broken links to where an item used to be: after moving the checkout, "
+        "or a package upgrade to a new Python"
+    )
+    only_help = "only these harnesses (repeat it, or separate names with commas); the others are left as they are"
+    yes_help = (
+        "accept the hooks, MCP servers, tool grants and network domains the packs add "
+        "(status lists them as PERMS +); without it apply asks, and refuses where it can't ask"
+    )
     p = add("status", "show what apply would change (the default command; writes nothing)")
     p.add_argument("--only", action="append", type=_harness_list, metavar="HARNESS", help=only_help)
     p.add_argument("--repair", action="store_true", help=repair_help)
-    p = add("apply", "render rules and pack extensions, link items, merge settings and MCP servers",
-            "Render rules and pack extensions to the settings home ($BRAINRC_HOME, default "
-            "~/.config/brainrc), create or refresh the links in each harness, and merge hooks and "
-            "MCP servers (mcp/servers.toml) into its settings files.")
+    p = add(
+        "apply",
+        "render rules and pack extensions, link items, merge settings and MCP servers",
+        "Render rules and pack extensions to the settings home ($BRAINRC_HOME, default "
+        "~/.config/brainrc), create or refresh the links in each harness, and merge hooks and "
+        "MCP servers (mcp/servers.toml) into its settings files.",
+    )
     p.add_argument("--only", action="append", type=_harness_list, metavar="HARNESS", help=only_help)
     p.add_argument("--repair", action="store_true", help=repair_help)
     p.add_argument("--yes", "-y", action="store_true", help=yes_help)
-    p = add("update", "move git packs to what their `ref` points at now, show what changes, then apply",
-            "Refetch git packs (every one, or the ones named) at their `ref`, print the commits and "
-            "installed files that change between the commit brainrc.lock pins and the new one, then "
-            "apply and relock. apply and install keep each git pack at its locked commit, so this is "
-            "the one way a pin moves, apart from editing `git` or `ref`. In a repo with brainrc.toml "
-            "the project's packs of that name move too.")
+    p = add(
+        "update",
+        "move git packs to what their `ref` points at now, show what changes, then apply",
+        "Refetch git packs (every one, or the ones named) at their `ref`, print the commits and "
+        "installed files that change between the commit brainrc.lock pins and the new one, then "
+        "apply and relock. apply and install keep each git pack at its locked commit, so this is "
+        "the one way a pin moves, apart from editing `git` or `ref`. In a repo with brainrc.toml "
+        "the project's packs of that name move too.",
+    )
     p.add_argument("packs", nargs="*", metavar="PACK", help="the packs to move (default: every git pack)")
     p.add_argument("--yes", "-y", action="store_true", help=yes_help)
-    index_help = (f"the index: a git URL, a folder or a packs.json file (default: ${pack_index.ENV}, "
-                  f"else {pack_index.DEFAULT_INDEX})")
-    p = add("search", "list the packs in the pack index, or the ones matching words",
-            "Read packs.json from the pack index and list each pack's name, tag and description, "
-            "and why one can't be added (the pack API it needs). Words match name, id and "
-            "description, all of them, ignoring case.")
+    index_help = (
+        f"the index: a git URL, a folder or a packs.json file (default: ${pack_index.ENV}, "
+        f"else {pack_index.DEFAULT_INDEX})"
+    )
+    p = add(
+        "search",
+        "list the packs in the pack index, or the ones matching words",
+        "Read packs.json from the pack index and list each pack's name, tag and description, "
+        "and why one can't be added (the pack API it needs). Words match name, id and "
+        "description, all of them, ignoring case.",
+    )
     p.add_argument("words", nargs="*", metavar="WORD", help="words every listed pack matches")
     p.add_argument("--index", metavar="WHERE", help=index_help)
-    p = add("add", "add a pack from the pack index at its tag, validated before it is linked",
-            "Fetch the pack's tag from the pack index into a staging clone, check the commit the "
-            "index records and the pack API the pack needs, check an official or verified pack's "
-            "Sigstore signature with cosign (a community pack gets a warning), validate it as "
-            "`validate --pack` does (its tests don't run), and show the commits and files that change "
-            "when the pack is already installed. Then write [<name>] git, ref (the tag) and subdir "
-            "to packs.local.toml and apply, which links it and records its commit in brainrc.lock. "
-            "An apply that stops before writing puts both back.")
+    p = add(
+        "add",
+        "add a pack from the pack index at its tag, validated before it is linked",
+        "Fetch the pack's tag from the pack index into a staging clone, check the commit the "
+        "index records and the pack API the pack needs, check an official or verified pack's "
+        "Sigstore signature with cosign (a community pack gets a warning), validate it as "
+        "`validate --pack` does (its tests don't run), and show the commits and files that change "
+        "when the pack is already installed. Then write [<name>] git, ref (the tag) and subdir "
+        "to packs.local.toml and apply, which links it and records its commit in brainrc.lock. "
+        "An apply that stops before writing puts both back.",
+    )
     p.add_argument("pack", metavar="PACK", help="the pack's name or id in the index")
     p.add_argument("--index", metavar="WHERE", help=index_help)
-    p.add_argument("--yes", "-y", action="store_true",
-                   help="move an installed pack without asking, and accept the permissions it adds")
-    p.add_argument("--no-verify", action="store_true",
-                   help="add an official or verified pack whose signature can't be checked (no cosign, "
-                        "or no bundle in the index), with a warning; a failed check still stops it")
-    p = add("pin-mcp", "approve the tools of the MCP servers brainrc installs; Claude Code warns when "
-            "one changes", "Start each stdio MCP server that apply installs for Claude Code (or the ones "
-            "named), list its tools, print what changed since they were pinned, and on your yes record "
-            "a hash of each tool definition in $BRAINRC_HOME/mcp-pins.json. A SessionStart hook in "
-            "Claude Code then warns, in the session and to the model, when a pinned tool changes. "
-            "HTTP servers aren't pinned. It runs the servers' own commands, which may download them.")
+    p.add_argument(
+        "--yes",
+        "-y",
+        action="store_true",
+        help="move an installed pack without asking, and accept the permissions it adds",
+    )
+    p.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="add an official or verified pack whose signature can't be checked (no cosign, "
+        "or no bundle in the index), with a warning; a failed check still stops it",
+    )
+    p = add(
+        "pin-mcp",
+        "approve the tools of the MCP servers brainrc installs; Claude Code warns when one changes",
+        "Start each stdio MCP server that apply installs for Claude Code (or the ones "
+        "named), list its tools, print what changed since they were pinned, and on your yes record "
+        "a hash of each tool definition in $BRAINRC_HOME/mcp-pins.json. A SessionStart hook in "
+        "Claude Code then warns, in the session and to the model, when a pinned tool changes. "
+        "HTTP servers aren't pinned. It runs the servers' own commands, which may download them.",
+    )
     p.add_argument("servers", nargs="*", metavar="SERVER", help="the servers to pin (default: every one)")
-    p.add_argument("--yes", "-y", action="store_true",
-                   help="approve the new and changed tool definitions without asking")
-    p = add("install", "apply; with --frozen, install exactly what brainrc.lock records",
-            "Without --frozen, the same as apply. With --frozen, install exactly what brainrc.lock "
-            "records: each git pack at its locked commit (never its ref), every file checked against "
-            "its hash. Any difference between the config, the lock and the packs fails, names the "
-            "item and writes nothing. In a repo with brainrc.toml it installs the project's lock; "
-            "elsewhere the user scope's ($BRAINRC_HOME/brainrc.lock).")
+    p.add_argument(
+        "--yes", "-y", action="store_true", help="approve the new and changed tool definitions without asking"
+    )
+    p = add(
+        "install",
+        "apply; with --frozen, install exactly what brainrc.lock records",
+        "Without --frozen, the same as apply. With --frozen, install exactly what brainrc.lock "
+        "records: each git pack at its locked commit (never its ref), every file checked against "
+        "its hash. Any difference between the config, the lock and the packs fails, names the "
+        "item and writes nothing. In a repo with brainrc.toml it installs the project's lock; "
+        "elsewhere the user scope's ($BRAINRC_HOME/brainrc.lock).",
+    )
     p.add_argument("--frozen", action="store_true", help="install exactly what brainrc.lock records, or fail")
     p.add_argument("--yes", "-y", action="store_true", help=yes_help + " (not with --frozen: the lock is the approval)")
-    p.add_argument("--scope", choices=("user", "project"),
-                   help="which lock --frozen installs (default: the project's when there is one)")
-    p.add_argument("--force", action="store_true",
-                   help="with --frozen in a project: overwrite files at the lock's paths that brainrc "
-                   "didn't write (by default they fail the install)")
-    p = add("check", "exit 1 when the repo's agent files or the packs drifted from brainrc.lock (no "
-            "network, writes nothing)",
-            "Compare brainrc.toml with brainrc.lock, every pack this machine has with the hashes the lock "
-            "records, and every file brainrc owns in the repo (and its block in AGENTS.md) with the lock. "
-            "Each difference is named; any one exits 1. A git pack not fetched here is checked through "
-            "the repo's files, and a moved tag is reported as MOVED without failing. In a repo with "
-            "brainrc.toml it checks the project; elsewhere the user scope.")
-    p.add_argument("--scope", choices=("user", "project"),
-                   help="which lock to check against (default: the project's when there is one)")
-    p = add("audit", "list every skill, agent, rule, hook and MCP server each tool loads, with its "
-            "source, commit and hash (no network, writes nothing)",
-            "List, per harness, every skill, agent, command, rule, hook and MCP server brainrc puts "
-            "there: the pack it came from, that pack's commit, the item's sha256, and whether it is "
-            "installed now. Then each pack's permissions from brainrc.lock and each MCP server's tool "
-            "pins. Paths under ~ are written with ~, and no URL keeps a user name or password.")
+    p.add_argument(
+        "--scope",
+        choices=("user", "project"),
+        help="which lock --frozen installs (default: the project's when there is one)",
+    )
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="with --frozen in a project: overwrite files at the lock's paths that brainrc "
+        "didn't write (by default they fail the install)",
+    )
+    p = add(
+        "check",
+        "exit 1 when the repo's agent files or the packs drifted from brainrc.lock (no network, writes nothing)",
+        "Compare brainrc.toml with brainrc.lock, every pack this machine has with the hashes the lock "
+        "records, and every file brainrc owns in the repo (and its block in AGENTS.md) with the lock. "
+        "Each difference is named; any one exits 1. A git pack not fetched here is checked through "
+        "the repo's files, and a moved tag is reported as MOVED without failing. In a repo with "
+        "brainrc.toml it checks the project; elsewhere the user scope.",
+    )
+    p.add_argument(
+        "--scope",
+        choices=("user", "project"),
+        help="which lock to check against (default: the project's when there is one)",
+    )
+    p = add(
+        "audit",
+        "list every skill, agent, rule, hook and MCP server each tool loads, with its "
+        "source, commit and hash (no network, writes nothing)",
+        "List, per harness, every skill, agent, command, rule, hook and MCP server brainrc puts "
+        "there: the pack it came from, that pack's commit, the item's sha256, and whether it is "
+        "installed now. Then each pack's permissions from brainrc.lock and each MCP server's tool "
+        "pins. Paths under ~ are written with ~, and no URL keeps a user name or password.",
+    )
     p.add_argument("--json", action="store_true", help="print it as JSON")
-    p = add("audit-facts", "check the claims in packs' facts with their read-only check commands, on demand",
-            "Find each claim a pack's [[claims]] extractors match in its facts (a pattern plus a "
-            "read-only check command, in pack.toml), run each check once, from the pack's root and "
-            "never through a shell, and sort the claims into TRUE (exit 0), FALSE (an exit in "
-            "false_exit, default 1) and UNVERIFIED (anything else). A check the guard would ask about, "
-            "a pack guard rule matches, or one that writes is refused. Exits 1 when a claim is FALSE. "
-            "Checks only enabled packs you trust (a default pack, --pack, or run_validator = true).")
+    p = add(
+        "audit-facts",
+        "check the claims in packs' facts with their read-only check commands, on demand",
+        "Find each claim a pack's [[claims]] extractors match in its facts (a pattern plus a "
+        "read-only check command, in pack.toml), run each check once, from the pack's root and "
+        "never through a shell, and sort the claims into TRUE (exit 0), FALSE (an exit in "
+        "false_exit, default 1) and UNVERIFIED (anything else). A check the guard would ask about, "
+        "a pack guard rule matches, or one that writes is refused. Exits 1 when a claim is FALSE. "
+        "Checks only enabled packs you trust (a default pack, --pack, or run_validator = true).",
+    )
     p.add_argument("--pack", metavar="PATH", help="audit this pack instead of the enabled ones")
     p.add_argument("--list", action="store_true", help="list the claims and their commands without running any")
     p.add_argument("--json", action="store_true", help="print it as JSON")
-    p = add("uninstall", "remove everything apply put into the harnesses",
-            "Remove the links brainrc made (broken ones too), its hooks in each settings file and "
-            "the MCP servers it added, then the files and directories that leaves empty. Your own "
-            "settings, hooks and servers stay, and an instructions file `init` moved aside is put "
-            "back. It works after the checkout is moved or deleted.")
+    p = add(
+        "uninstall",
+        "remove everything apply put into the harnesses",
+        "Remove the links brainrc made (broken ones too), its hooks in each settings file and "
+        "the MCP servers it added, then the files and directories that leaves empty. Your own "
+        "settings, hooks and servers stay, and an instructions file `init` moved aside is put "
+        "back. It works after the checkout is moved or deleted.",
+    )
     p.add_argument("--dry-run", action="store_true", help="print what uninstall would remove, write nothing")
-    p.add_argument("--purge", action="store_true",
-                   help="also delete the settings home ($BRAINRC_HOME): local config, rendered files and "
-                   "fetched git packs")
-    p = add("scope", "show which packs apply in a directory, by their [scope] (writes nothing)",
-            "List each enabled pack with APPLIES or SKIPPED for the directory you're in (or --cwd), and "
-            "why: the git remote, directory, kube context, AWS profile or ticket ref that matched its "
-            "[scope], or what it needs. A pack without [scope] applies everywhere.")
+    p.add_argument(
+        "--purge",
+        action="store_true",
+        help="also delete the settings home ($BRAINRC_HOME): local config, rendered files and fetched git packs",
+    )
+    p = add(
+        "scope",
+        "show which packs apply in a directory, by their [scope] (writes nothing)",
+        "List each enabled pack with APPLIES or SKIPPED for the directory you're in (or --cwd), and "
+        "why: the git remote, directory, kube context, AWS profile or ticket ref that matched its "
+        "[scope], or what it needs. A pack without [scope] applies everywhere.",
+    )
     p.add_argument("--cwd", metavar="DIR", help="check this directory instead of the current one")
-    p.add_argument("--ticket", action="append", metavar="REF",
-                   help="a ticket ref the run is for (repeat it); the branch name's refs count too")
-    p.add_argument("--extensions", action="store_true",
-                   help="print extensions.md with only the packs that apply here")
+    p.add_argument(
+        "--ticket",
+        action="append",
+        metavar="REF",
+        help="a ticket ref the run is for (repeat it); the branch name's refs count too",
+    )
+    p.add_argument("--extensions", action="store_true", help="print extensions.md with only the packs that apply here")
     p.add_argument("--json", action="store_true", help="print it as JSON")
     p = add("validate", "check frontmatter, cross-references, packs and tripwires (CI runs it)")
     p.add_argument("--pack", metavar="DIR", help="check core plus this pack only")
-    p.add_argument("--fetch-defaults", action="store_true",
-                   help="with --pack: check it against core's default packs at the versions core pins, "
-                   "fetched into clones of their own (never the ones apply links)")
-    p.add_argument("--local-tripwires", metavar="FILE",
-                   help="read local tripwire terms from FILE instead of tripwires.local.toml; it must "
-                   "exist and list a term (CI writes it from a secret)")
-    add("doctor", "diagnose this machine's install (read-only); exits 1 on any problem, each "
-        "with its fix")
-    p = add("migrate", "move an old settings home (AICFG_HOME or ~/.config/ai-config) to "
-            "BRAINRC_HOME, then apply; refuses a non-empty target")
+    p.add_argument(
+        "--fetch-defaults",
+        action="store_true",
+        help="with --pack: check it against core's default packs at the versions core pins, "
+        "fetched into clones of their own (never the ones apply links)",
+    )
+    p.add_argument(
+        "--local-tripwires",
+        metavar="FILE",
+        help="read local tripwire terms from FILE instead of tripwires.local.toml; it must "
+        "exist and list a term (CI writes it from a secret)",
+    )
+    add("doctor", "diagnose this machine's install (read-only); exits 1 on any problem, each with its fix")
+    p = add(
+        "migrate",
+        "move an old settings home (AICFG_HOME or ~/.config/ai-config) to "
+        "BRAINRC_HOME, then apply; refuses a non-empty target",
+    )
     p.add_argument("--dry-run", action="store_true", help="only print the move")
-    p = add("guard", "see what the guard hooks decided", "The guard hooks log each decision they make "
-            "to guard-log.jsonl in the settings home: the rule, the decision, the tool and the words the "
-            "rule matched, never the whole command. Run `guard <action> --help` for its options.")
+    p = add(
+        "guard",
+        "see what the guard hooks decided",
+        "The guard hooks log each decision they make "
+        "to guard-log.jsonl in the settings home: the rule, the decision, the tool and the words the "
+        "rule matched, never the whole command. Run `guard <action> --help` for its options.",
+    )
     actions = p.add_subparsers(dest="action", metavar="<action>", title="actions", required=True)
-    p = actions.add_parser("stats", help="count the guards' decisions by rule and tool",
-                           description="Count the guards' decisions (deny, ask, allow) in guard-log.jsonl "
-                           "by rule and by the tool that made the call, newest days first. Reads only.")
+    p = actions.add_parser(
+        "stats",
+        help="count the guards' decisions by rule and tool",
+        description="Count the guards' decisions (deny, ask, allow) in guard-log.jsonl "
+        "by rule and by the tool that made the call, newest days first. Reads only.",
+    )
     p.add_argument("--days", type=int, default=7, help="how many days back to count (default 7)")
     p.add_argument("--json", action="store_true", help="print the counts as JSON")
-    p = actions.add_parser("mode", help="show or switch the guard's mode (strict, balanced, trusted)",
-                           description="With no argument, print the guard's mode. With one, write it to "
-                           "guard.local.toml and guard-rules.json; the hooks use it from their next call, "
-                           "with no apply or reinstall. strict: every outward step asks. balanced (the "
-                           "default): tier 1 steps and your allows run with no prompt. trusted: balanced, plus "
-                           "tier 2 steps inside a Gatework run with a live gate approval. No mode loosens a "
-                           "deny or a hard stop, and the guard asks before a tool call switches it.")
+    p = actions.add_parser(
+        "mode",
+        help="show or switch the guard's mode (strict, balanced, trusted)",
+        description="With no argument, print the guard's mode. With one, write it to "
+        "guard.local.toml and guard-rules.json; the hooks use it from their next call, "
+        "with no apply or reinstall. strict: every outward step asks. balanced (the "
+        "default): tier 1 steps and your allows run with no prompt. trusted: balanced, plus "
+        "tier 2 steps inside a Gatework run with a live gate approval. No mode loosens a "
+        "deny or a hard stop, and the guard asks before a tool call switches it.",
+    )
     p.add_argument("mode", nargs="?", choices=("strict", "balanced", "trusted"), help="the mode to switch to")
-    p = add("gate", "approve the outward steps of a Gatework run once", "Record the steps a person "
-            "approved at a Gatework gate in the active run's state.json, signed with a key in the settings "
-            "home. The guard hooks then let each step through once, exactly as written, for 24 hours. The "
-            "guard always asks before this command runs.")
+    p = add(
+        "gate",
+        "approve the outward steps of a Gatework run once",
+        "Record the steps a person "
+        "approved at a Gatework gate in the active run's state.json, signed with a key in the settings "
+        "home. The guard hooks then let each step through once, exactly as written, for 24 hours. The "
+        "guard always asks before this command runs.",
+    )
     actions = p.add_subparsers(dest="action", metavar="<action>", title="actions", required=True)
-    p = actions.add_parser("approve", help="approve each step once",
-                           description="Approve each step once: one command per argument, quoted, exactly "
-                           "as the run will execute it. Replaces the run's last approval.")
+    p = actions.add_parser(
+        "approve",
+        help="approve each step once",
+        description="Approve each step once: one command per argument, quoted, exactly "
+        "as the run will execute it. Replaces the run's last approval.",
+    )
     p.add_argument("steps", nargs="+", metavar="step", help="a command, quoted, e.g. 'git push -u origin feat'")
-    p = add("risk", "grade a diff low, medium or high, and say why", "Read the diff from the merge "
-            "base of --base to --head (the working tree and untracked files without --head) and grade "
-            "it from one table of path classes: hooks, guard rules, install, CI and release, secrets "
-            "and the pack schema are high; dependencies, code and any test code are medium; docs, "
-            "examples and test data are low. A diff gets its highest class. Changing a pack's [guard] "
-            "rules or adding a credential file makes it high; a large diff or one that removes or skips "
-            "tests is at least medium. CODEOWNERS, the risk workflow and Gatework read the same table. "
-            "Reads only.")
-    p.add_argument("paths", nargs="*", metavar="PATH",
-                   help="grade these paths instead of a diff, as a planned change would touch them")
+    p = add(
+        "risk",
+        "grade a diff low, medium or high, and say why",
+        "Read the diff from the merge "
+        "base of --base to --head (the working tree and untracked files without --head) and grade "
+        "it from one table of path classes: hooks, guard rules, install, CI and release, secrets "
+        "and the pack schema are high; dependencies, code and any test code are medium; docs, "
+        "examples and test data are low. A diff gets its highest class. Changing a pack's [guard] "
+        "rules or adding a credential file makes it high; a large diff or one that removes or skips "
+        "tests is at least medium. CODEOWNERS, the risk workflow and Gatework read the same table. "
+        "Reads only.",
+    )
+    p.add_argument(
+        "paths",
+        nargs="*",
+        metavar="PATH",
+        help="grade these paths instead of a diff, as a planned change would touch them",
+    )
     p.add_argument("--base", metavar="REF", help="compare with this ref (default: origin/HEAD, else main)")
     p.add_argument("--head", metavar="REF", help="the change's last commit (default: the working tree)")
     p.add_argument("--json", action="store_true", help="print the verdict, or the table, as JSON")
     p.add_argument("--table", action="store_true", help="print the table of path classes instead")
     add("tokens", "estimate the context cost of every skill, agent and command")
-    p = add("eval", "run a pack's task cases with and without it, and compare success, tokens and cost",
-            "Run each case in the pack's evals/tasks.toml on a model command twice: with the context "
-            "core and your enabled packs load, then with the pack added. Prints each side's success, "
-            "tokens and cost, and the deltas. Every case is two model calls per run.")
+    p = add(
+        "eval",
+        "run a pack's task cases with and without it, and compare success, tokens and cost",
+        "Run each case in the pack's evals/tasks.toml on a model command twice: with the context "
+        "core and your enabled packs load, then with the pack added. Prints each side's success, "
+        "tokens and cost, and the deltas. Every case is two model calls per run.",
+    )
     p.add_argument("--pack", required=True, metavar="DIR", help="the pack to measure")
-    p.add_argument("--cmd", dest="model_cmd", metavar="CMD", help=f"the model command; reads the prompt on stdin and runs in an empty temporary folder, so give "
-                   f"a script by absolute path (default: ${EVAL_CMD_ENV})")
+    p.add_argument(
+        "--cmd",
+        dest="model_cmd",
+        metavar="CMD",
+        help=f"the model command; reads the prompt on stdin and runs in an empty temporary folder, so give "
+        f"a script by absolute path (default: ${EVAL_CMD_ENV})",
+    )
     p.add_argument("--runs", type=int, default=1, metavar="N", help="run every case N times (default: 1)")
     p.add_argument("--file", action="append", metavar="TOML", help="task cases to run instead of the pack's")
     p.add_argument("--json", action="store_true", help="print the report as JSON, for the pack registry")
     add("plugin", "write the plugin manifests and plugins/brainrc/", hidden=True)
     p = add("capabilities", "print the capability matrix from harnesses.toml", hidden=True)
     p.add_argument("--write", action="store_true", help=f"rewrite its table in {capabilities.PAGE}")
-    p = add("release", "fold changelog.d/ into CHANGELOG.md, bump VERSION, rewrite the manifests",
-            hidden=True)
+    p = add("release", "fold changelog.d/ into CHANGELOG.md, bump VERSION, rewrite the manifests", hidden=True)
     group = p.add_mutually_exclusive_group()
     group.add_argument("--dry-run", action="store_true", help="print the release, write nothing")
     group.add_argument("--notes", metavar="X.Y.Z", help="print that version's CHANGELOG.md section")
@@ -930,7 +1174,9 @@ def _dispatch(argv: list[str]) -> int:
     cmd = args.cmd or "status"
     if cmd == "migrate":
         return cmd_migrate(dry_run=args.dry_run)
-    if cmd in ("init", "status", "apply", "update", "add", "install", "uninstall", "pin-mcp") and (code := refuse_unmigrated()):
+    if cmd in ("init", "status", "apply", "update", "add", "install", "uninstall", "pin-mcp") and (
+        code := refuse_unmigrated()
+    ):
         return code
     if cmd == "uninstall":
         if args.dry_run:
@@ -941,35 +1187,67 @@ def _dispatch(argv: list[str]) -> int:
         return finish_purge() or code
     if cmd == "init":
         named = [n for names in args.harness or [] for n in names] if args.harness else None
-        return cmd_init(yes=args.yes, harnesses=named, adopt=not args.no_adopt, dry_run=args.dry_run,
-                        profile=args.profile, starter=args.starter, import_files=args.import_files)
+        return cmd_init(
+            yes=args.yes,
+            harnesses=named,
+            adopt=not args.no_adopt,
+            dry_run=args.dry_run,
+            profile=args.profile,
+            starter=args.starter,
+            import_files=args.import_files,
+        )
     if cmd in ("status", "apply"):
         only = [n for names in getattr(args, "only", None) or [] for n in names]
-        return cmd_sync(apply=cmd == "apply", only=only or None, repair=args.repair,
-                        yes=getattr(args, "yes", False))
+        return cmd_sync(apply=cmd == "apply", only=only or None, repair=args.repair, yes=getattr(args, "yes", False))
     if cmd == "import":
-        return cmd_import(args.paths, to=args.to, name=args.name, prefix=args.prefix, fmt=args.fmt,
-                          force=args.force, dry_run=args.dry_run, enable_pack=args.enable)
+        return cmd_import(
+            args.paths,
+            to=args.to,
+            name=args.name,
+            prefix=args.prefix,
+            fmt=args.fmt,
+            force=args.force,
+            dry_run=args.dry_run,
+            enable_pack=args.enable,
+        )
     if cmd == "new" and args.kind != "pack":
-        return newitem.cmd_new_item(args.kind, args.name, pack=args.pack,
-                                    description=getattr(args, "description", ""),
-                                    domain=getattr(args, "domain", None), tools=getattr(args, "tools", None),
-                                    model=getattr(args, "model", None), as_skill=getattr(args, "as_skill", None),
-                                    argument_hint=getattr(args, "argument_hint", ""), yes=args.yes,
-                                    force=getattr(args, "force", False), dry_run=args.dry_run)
+        return newitem.cmd_new_item(
+            args.kind,
+            args.name,
+            pack=args.pack,
+            description=getattr(args, "description", ""),
+            domain=getattr(args, "domain", None),
+            tools=getattr(args, "tools", None),
+            model=getattr(args, "model", None),
+            as_skill=getattr(args, "as_skill", None),
+            argument_hint=getattr(args, "argument_hint", ""),
+            yes=args.yes,
+            force=getattr(args, "force", False),
+            dry_run=args.dry_run,
+        )
     if cmd == "new":
         named = [n for names in args.harness for n in names] if args.harness else None
-        return cmd_new_pack(args.name, to=args.to, prefix=args.prefix, pack_id=args.pack_id,
-                            description=args.description, harnesses=named, ticket=args.ticket,
-                            refs=args.refs, host=args.host, yes=args.yes, force=args.force, dry_run=args.dry_run,
-                            enable_pack=args.enable)
+        return cmd_new_pack(
+            args.name,
+            to=args.to,
+            prefix=args.prefix,
+            pack_id=args.pack_id,
+            description=args.description,
+            harnesses=named,
+            ticket=args.ticket,
+            refs=args.refs,
+            host=args.host,
+            yes=args.yes,
+            force=args.force,
+            dry_run=args.dry_run,
+            enable_pack=args.enable,
+        )
     if cmd == "validate":
         if args.fetch_defaults and not args.pack:
             parser.print_usage(sys.stderr)
             print(f"{parser.prog}: error: --fetch-defaults needs --pack", file=sys.stderr)
             return 2
-        return cmd_validate(args.pack, fetch_defaults=args.fetch_defaults,
-                            local_tripwires=args.local_tripwires)
+        return cmd_validate(args.pack, fetch_defaults=args.fetch_defaults, local_tripwires=args.local_tripwires)
     if cmd == "eval":
         return cmd_eval(args.pack, args.model_cmd, args.runs, args.json, args.file)
     if cmd == "plugin":
@@ -1009,8 +1287,10 @@ def _dispatch(argv: list[str]) -> int:
             print(f"ERROR {'--scope' if args.scope else '--force'} needs --frozen", file=sys.stderr)
             return 2
         if args.yes and args.frozen:
-            print("ERROR --yes is for apply; install --frozen installs only what the lock already records",
-                  file=sys.stderr)
+            print(
+                "ERROR --yes is for apply; install --frozen installs only what the lock already records",
+                file=sys.stderr,
+            )
             return 2
         return cmd_install(args.frozen, args.scope, args.force, args.yes)
     return cmd_tokens()

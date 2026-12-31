@@ -7,6 +7,7 @@ brainrc's guard is its own hook file, hooks/brainrc.json, in the CLI's format: {
 Copilot's preToolUse takes as a deny. So brainrc writes `bash`, and the view shows it as Claude
 Code's `command` for the merge and doctor; an entry the user wrote with `command` stays as it was.
 """
+
 from __future__ import annotations
 
 import copy
@@ -40,8 +41,9 @@ def _put(entry):
 
 
 def _events(hooks, each) -> dict:
-    return {event: [each(e) for e in entries] if isinstance(entries, list) else entries
-            for event, entries in hooks.items()}
+    return {
+        event: [each(e) for e in entries] if isinstance(entries, list) else entries for event, entries in hooks.items()
+    }
 
 
 class Copilot(Adapter):
@@ -57,6 +59,7 @@ class Copilot(Adapter):
         # the appropriate key based on the user's operating system"
         # (https://docs.github.com/en/copilot/reference/hooks-reference). `command` becomes `bash`.
         from .. import hookcmd
+
         return hook | {"powershell": hookcmd.line(exe, args, source, "powershell")}
 
     def hooks_view(self, current: dict) -> dict:

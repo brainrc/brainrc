@@ -3,6 +3,7 @@
 
 The code is the `brainrc` package at the repo root; this script runs it without installing.
 """
+
 import sys
 from pathlib import Path
 

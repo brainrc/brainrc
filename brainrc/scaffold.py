@@ -7,6 +7,7 @@ brainrc/newpack.py) and `brainrc new skill|agent|rule|command` (E8, brainrc/newi
 `render_pack` returns the files, so a caller can show what it would write (file count, tokens)
 before `write_pack` touches the disk; `add_files` writes new items into a pack that exists.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -23,16 +24,16 @@ from .naming import name_errors
 
 @dataclass
 class Rule:
-    slug: str        # the file name after NN- (`git`, `testing`)
-    text: str        # the rule's markdown, as the source had it
+    slug: str  # the file name after NN- (`git`, `testing`)
+    text: str  # the rule's markdown, as the source had it
     provenance: str = ""  # where it came from, kept as a comment on the first line
 
 
 @dataclass
 class Skill:
-    slug: str        # the skill's name after the pack prefix
+    slug: str  # the skill's name after the pack prefix
     description: str
-    text: str        # SKILL.md's body
+    text: str  # SKILL.md's body
     provenance: str = ""
     extra: list[str] = field(default_factory=list)  # other frontmatter lines, as written
     files: dict[str, str | Copied] = field(default_factory=dict)  # its other files, by path in its folder
@@ -41,15 +42,16 @@ class Skill:
 @dataclass(frozen=True)
 class Copied:
     """A file copied as it was: its bytes, and whether it was executable where it came from."""
+
     data: bytes
     executable: bool = False
 
 
 @dataclass
 class Agent:
-    slug: str        # the agent's name after the pack prefix
+    slug: str  # the agent's name after the pack prefix
     description: str
-    text: str        # the system prompt
+    text: str  # the system prompt
     provenance: str = ""
     tools: str = ""  # `Read, Grep, Glob`; empty inherits every tool
     model: str = ""
@@ -58,9 +60,9 @@ class Agent:
 
 @dataclass
 class Command:
-    slug: str        # the command's name after the pack prefix
+    slug: str  # the command's name after the pack prefix
     description: str
-    text: str        # the prompt; $ARGUMENTS is what follows the command
+    text: str  # the prompt; $ARGUMENTS is what follows the command
     provenance: str = ""
     extra: list[str] = field(default_factory=list)
 
@@ -68,18 +70,18 @@ class Command:
 @dataclass
 class PackSpec:
     name: str
-    prefix: str = ""          # default: "<name>-"
+    prefix: str = ""  # default: "<name>-"
     description: str = ""
-    requires_api: str = ""    # default: this pack API's major, e.g. "^1"
+    requires_api: str = ""  # default: this pack API's major, e.g. "^1"
     rules: list[Rule] = field(default_factory=list)
     skills: list[Skill] = field(default_factory=list)
     agents: list[Agent] = field(default_factory=list)
     commands: list[Command] = field(default_factory=list)
     servers: dict[str, dict] = field(default_factory=dict)  # mcp/servers.toml, by name after the prefix
     domains: list[dict] = field(default_factory=list)  # [[extensions.gatework.domains]] rows
-    id: str = ""              # <owner>/<pack>, when it is published under one
+    id: str = ""  # <owner>/<pack>, when it is published under one
     max_always_tokens: int = 0
-    test: str = ""            # the pack's own tests, which validate --pack runs
+    test: str = ""  # the pack's own tests, which validate --pack runs
     ticket: dict = field(default_factory=dict)  # [extensions.gatework.ticket]: strings and lists of strings
     files: dict[str, str | Copied] = field(default_factory=dict)  # any other file, path -> content, written last
     notes: dict[str, str] = field(default_factory=dict)  # pack.toml key -> a comment at the end of its line
@@ -104,6 +106,7 @@ def check_name(name: str, prefix: str, pack_id: str = "") -> None:
     anything is written."""
     errors = name_errors(name, prefix, pack_id or None, "pack")
     from .sources import default_packs  # late: sources reads config at call time
+
     taken = ["core", *default_packs()]
     if name in taken:
         errors.append(f"pack: `name` `{name}` is taken by brainrc ({', '.join(taken)})")
@@ -117,6 +120,7 @@ def _toml_string(value: str) -> str:
 
 def _api_pin() -> str:
     from .packapi import PACK_API
+
     return f"^{PACK_API.split('.')[0]}"
 
 
@@ -149,15 +153,21 @@ def skill_text(name: str, s: Skill) -> str:
 
 def agent_text(name: str, a: Agent) -> str:
     """agents/<name>.md in Claude Code's subagent format (docs/formats.md#agents-agentsnamemd)."""
-    fields = [("name", name), ("description", _frontmatter_value(a.description)), ("tools", a.tools),
-              ("model", a.model)]
+    fields = [
+        ("name", name),
+        ("description", _frontmatter_value(a.description)),
+        ("tools", a.tools),
+        ("model", a.model),
+    ]
     return f"{_frontmatter(fields, a.extra)}{_comment(a.provenance)}{a.text.strip()}\n"
 
 
 def command_text(c: Command) -> str:
     """commands/<name>.md: a description and a prompt (docs/formats.md#commands-commandsnamemd)."""
-    return f"{_frontmatter([('description', _frontmatter_value(c.description))], c.extra)}" \
-           f"{_comment(c.provenance)}{c.text.strip()}\n"
+    return (
+        f"{_frontmatter([('description', _frontmatter_value(c.description))], c.extra)}"
+        f"{_comment(c.provenance)}{c.text.strip()}\n"
+    )
 
 
 def render_rule(r: Rule, frontmatter: bool = False) -> str:
@@ -169,8 +179,10 @@ def render_rule(r: Rule, frontmatter: bool = False) -> str:
 
 def servers_text(servers: dict[str, dict]) -> str:
     """mcp/servers.toml for these servers (docs/formats.md#mcp-servers-mcpserverstoml)."""
+
     def value(v) -> str:
         return "[" + ", ".join(map(_toml_string, v)) + "]" if isinstance(v, list) else _toml_string(v)
+
     tables = []
     for name, table in servers.items():
         key = name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else _toml_string(name)
@@ -190,8 +202,10 @@ def _unique(prefix: str, slug: str, seen: set[str]) -> str:
 
 def domains_row(files: str, skills: list[str]) -> str:
     """One [[extensions.gatework.domains]] row: the files (`glob`, ...) and the skills they load."""
-    return (f"[[extensions.gatework.domains]]\nfiles = {_toml_string(files)}\n"
-            f"skills = [{', '.join(map(_toml_string, skills))}]\n")
+    return (
+        f"[[extensions.gatework.domains]]\nfiles = {_toml_string(files)}\n"
+        f"skills = [{', '.join(map(_toml_string, skills))}]\n"
+    )
 
 
 def render_pack(spec: PackSpec) -> dict[str, str | Copied]:
@@ -217,8 +231,10 @@ def render_pack(spec: PackSpec) -> dict[str, str | Copied]:
         lines += ["", *domains_row(row["files"], row["skills"]).splitlines()]
     if spec.ticket:
         lines += ["", "[extensions.gatework.ticket]"]
-        lines += [f"{k} = " + ("[" + ", ".join(map(_toml_string, v)) + "]" if isinstance(v, list) else _toml_string(v))
-                  for k, v in spec.ticket.items()]
+        lines += [
+            f"{k} = " + ("[" + ", ".join(map(_toml_string, v)) + "]" if isinstance(v, list) else _toml_string(v))
+            for k, v in spec.ticket.items()
+        ]
     files["pack.toml"] = "\n".join(lines) + "\n"
     files.update(rule_files(spec.rules))
     seen: set[str] = set()
@@ -250,8 +266,9 @@ def check_dest(dest: Path, files: dict[str, str | Copied], force: bool = False, 
         raise ConfigError(f"{tilde(dest)} is a link or a file, not a folder")
     full = dest.is_dir() and any(p.name != ".git" for p in dest.iterdir())  # a fresh clone is empty
     if full and not force:
-        raise ConfigError(f"{tilde(dest)} already has files; pick another folder, or pass --force "
-                          "to replace the pack in it")
+        raise ConfigError(
+            f"{tilde(dest)} already has files; pick another folder, or pass --force to replace the pack in it"
+        )
     if full and not (dest / "pack.toml").is_file():
         raise ConfigError(f"{tilde(dest)} has files but no pack.toml; --force replaces only an earlier pack")
     held = [s for s in sources if s.resolve().is_relative_to(dest.resolve())]
@@ -278,7 +295,9 @@ def _write(path: Path, data: str | Copied) -> None:
         path.chmod(path.stat().st_mode | 0o111)
 
 
-def write_pack(dest: Path, files: dict[str, str | Copied], force: bool = False, sources: Sequence[Path] = ()) -> list[Path]:
+def write_pack(
+    dest: Path, files: dict[str, str | Copied], force: bool = False, sources: Sequence[Path] = ()
+) -> list[Path]:
     """Write files under dest: into a temporary folder beside it, then moved into place. dest must
     not exist, or be empty but for `.git`. With force it may also be an earlier pack (it has a
     pack.toml), which is replaced, but never a folder that holds one of the sources or is a link.

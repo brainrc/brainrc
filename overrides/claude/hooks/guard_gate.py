@@ -8,6 +8,7 @@ the run, for 24 hours, and notes each use in gate-used.json beside the key. A mi
 unreadable record covers nothing. Hard stops are never covered. guard_secrets.py refuses any tool
 call that reads or writes the key or the used list.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -54,8 +55,9 @@ class Approval:
         """The index of an unused approved step that is exactly seg, run inside the worktree."""
         if where is None or not _inside(where, self.worktree):
             return None
-        return next((i for i, step in enumerate(self.steps)
-                     if step == seg and i not in self.used and i not in taken), None)
+        return next(
+            (i for i, step in enumerate(self.steps) if step == seg and i not in self.used and i not in taken), None
+        )
 
     def holds(self, where: Path | None) -> bool:
         """The command runs inside the run's checkout, where trusted mode lets tier 2 steps through."""
@@ -66,6 +68,7 @@ class Approval:
         used = sorted(self.used | set(indexes))
         try:
             import tempfile  # only when a step is used: importing it costs ms on every call (#430)
+
             fd, tmp = tempfile.mkstemp(dir=self.home, prefix=".gate-used.")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump({"sig": self.sig, "used": used}, f)
@@ -97,8 +100,14 @@ def load(now: datetime | None = None) -> Approval | None:
     if len(key) < 32 or not run.is_absolute() or not isinstance(rec, dict):
         return None
     steps, at, sig = rec.get("steps"), rec.get("at"), rec.get("sig")
-    if not (isinstance(steps, list) and steps and all(isinstance(s, str) for s in steps)
-            and isinstance(at, str) and isinstance(sig, str) and rec.get("run") == str(run)):
+    if not (
+        isinstance(steps, list)
+        and steps
+        and all(isinstance(s, str) for s in steps)
+        and isinstance(at, str)
+        and isinstance(sig, str)
+        and rec.get("run") == str(run)
+    ):
         return None
     if not hmac.compare_digest(sign(key, str(run), steps, at), sig):
         return None

@@ -5,6 +5,7 @@ same places, each git pack's locked commit is fetched (never its ref) into a tem
 every installed file hashes as the lock says. Only then do the clones move into place and the
 files get written. The lock itself is never rewritten here.
 """
+
 from __future__ import annotations
 
 import os
@@ -14,7 +15,17 @@ from . import lock
 from .config import ConfigError, _layered, rmtree, tilde
 from .packs import _git, _record, head
 from .project import (
-    MANIFEST, Project, _linked, _read, _unit, foreign, load, outputs, planned, project_pack_files, remember,
+    MANIFEST,
+    Project,
+    _linked,
+    _read,
+    _unit,
+    foreign,
+    load,
+    outputs,
+    planned,
+    project_pack_files,
+    remember,
     with_block,
 )
 from .sources import _pack_root, check_subdir, clone_root, core_version, in_clone, load_pack, subdir
@@ -37,12 +48,17 @@ def compare_config(cfgs: dict[str, dict], locked: dict[str, dict], where: str) -
             kinds = ("git" if "git" in cfg else "path", "git" if "git" in entry else "path")
             errors.append(f"pack {key}: {where} names it by `{kinds[0]}`, {lock.NAME} by `{kinds[1]}`")
             continue
-        wanted = {"git": lock.clean_url(str(cfg["git"])), "ref": str(cfg.get("ref", "HEAD")),
-                  "subdir": subdir(cfg)} if "git" in cfg else {"path": lock.shown_path(str(cfg["path"]))}
+        wanted = (
+            {"git": lock.clean_url(str(cfg["git"])), "ref": str(cfg.get("ref", "HEAD")), "subdir": subdir(cfg)}
+            if "git" in cfg
+            else {"path": lock.shown_path(str(cfg["path"]))}
+        )
         for k, v in wanted.items():
             if entry.get(k, "") != v:
-                errors.append(f"pack {key}: `{k}` is {v!r} in {where} but {entry.get(k, '')!r} in {lock.NAME} "
-                              "(run apply to relock)")
+                errors.append(
+                    f"pack {key}: `{k}` is {v!r} in {where} but {entry.get(k, '')!r} in {lock.NAME} "
+                    "(run apply to relock)"
+                )
     return errors
 
 
@@ -82,7 +98,9 @@ class Stage:
             _git("fetch", "-q", "--depth", "1", url, commit, cwd=tmp)
             _git("checkout", "-q", "--detach", "FETCH_HEAD", cwd=tmp)
         except ConfigError as e:
-            raise ConfigError(f"pack {key}: locked commit {commit[:12]} can't be fetched from {entry['git']} ({e})") from None
+            raise ConfigError(
+                f"pack {key}: locked commit {commit[:12]} can't be fetched from {entry['git']} ({e})"
+            ) from None
         if head(tmp) != commit:
             raise ConfigError(f"pack {key}: fetched {head(tmp)} for locked commit {commit}")
         check_subdir(key, cfg, tmp)
@@ -111,8 +129,9 @@ def _fail(errors: list[str], stage: Stage, what: str) -> int:
     return 1
 
 
-def check_packs(cfgs: dict[str, dict], roots: dict[str, Path], locked: dict, where: str, files_of,
-                stage: Stage) -> tuple[list[str], dict]:
+def check_packs(
+    cfgs: dict[str, dict], roots: dict[str, Path], locked: dict, where: str, files_of, stage: Stage
+) -> tuple[list[str], dict]:
     """(errors, sources by key) for the frozen packs; files_of(src) gives a pack's installed files."""
     errors = compare_config(cfgs, locked.get("packs", {}), where)
     srcs = {}
@@ -121,8 +140,9 @@ def check_packs(cfgs: dict[str, dict], roots: dict[str, Path], locked: dict, whe
     for key, cfg in cfgs.items():
         entry = locked["packs"][key]
         try:
-            root = in_clone(cfg, stage.clone(key, cfg, entry, clone_root(cfg, roots[key]))) if "git" in cfg \
-                else roots[key]
+            root = (
+                in_clone(cfg, stage.clone(key, cfg, entry, clone_root(cfg, roots[key]))) if "git" in cfg else roots[key]
+            )
             if not root.is_dir():
                 raise ConfigError(f"pack {key}: no directory at {tilde(root)}")
             srcs[key] = load_pack(root, key)
@@ -178,12 +198,21 @@ def project(root: Path, force: bool = False) -> int:
         errors += planned(proj, locked)  # brainrc.toml's `harnesses` moved files the lock put elsewhere
     if not errors:
         files, blocks = outputs(proj, [srcs[p.key] for p in packs])
-        errors += diff_outputs(locked, {r: lock.digest(d) for r, d in files.items()},
-                               {r: lock.digest(b.encode("utf-8")) for r, b in blocks.items()})
-        errors += [f"{rel}: a directory on its way is a link; brainrc won't write through it"
-                   for rel in sorted({*files, *blocks}) if _linked(proj.root, rel)]
-        errors += [f"{rel}: is a link; brainrc won't write through it" for rel in sorted(blocks)
-                   if (proj.root / rel).is_symlink()]
+        errors += diff_outputs(
+            locked,
+            {r: lock.digest(d) for r, d in files.items()},
+            {r: lock.digest(b.encode("utf-8")) for r, b in blocks.items()},
+        )
+        errors += [
+            f"{rel}: a directory on its way is a link; brainrc won't write through it"
+            for rel in sorted({*files, *blocks})
+            if _linked(proj.root, rel)
+        ]
+        errors += [
+            f"{rel}: is a link; brainrc won't write through it"
+            for rel in sorted(blocks)
+            if (proj.root / rel).is_symlink()
+        ]
     if errors:
         return _fail(errors, stage, f"Run `apply` to install the current packs and relock, or restore {lock.NAME}.")
     if not force:
@@ -202,8 +231,10 @@ def diff_outputs(locked: dict, files: dict[str, str], blocks: dict[str, str]) ->
         want = locked.get(table, {})
         for rel in sorted(set(want) | set(got)):
             if want.get(rel) != got.get(rel):
-                errors.append(f"{rel}: the packs at their locked state don't produce what {lock.NAME} records "
-                              f"({'missing from the lock' if rel not in want else 'not produced' if rel not in got else 'differs'})")
+                errors.append(
+                    f"{rel}: the packs at their locked state don't produce what {lock.NAME} records "
+                    f"({'missing from the lock' if rel not in want else 'not produced' if rel not in got else 'differs'})"
+                )
     return errors
 
 
@@ -235,4 +266,3 @@ def _write_frozen(proj: Project, files: dict[str, bytes], blocks: dict[str, str]
     for unit, state in sorted(states.items()):
         print(f"{state.upper():9} {'project':9} {unit}")
     print(f"Project installed from {lock.NAME}." if states else "Project in sync with its lock.")
-

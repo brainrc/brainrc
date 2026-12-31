@@ -4,11 +4,14 @@ SharedGuardRuleCases and defines verdict(command, cwd): "deny" for a refusal, "a
 for a call blocked only because the harness can't ask, None for no objection. A harness whose guard
 sees MCP calls also defines mcp_verdict(tool, tool_input, cwd), with the tool named as Claude Code
 names it (mcp__<server>__<tool>)."""
+
 import json
 import os
 import sys
 import tempfile
+import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from guard_samples import BUILTIN, MCP, SECRETS
 from support import rmtree
@@ -18,25 +21,36 @@ ACME = REPO / "examples" / "pack-acme"
 
 # Run where the acme pack applies, each must be refused however the program is wrapped.
 DENIED = [
-    "acme-deploy prod", "acme-deploy --verbose prod --wait", "/opt/acme/bin/acme-deploy prod",
-    "cd svc && acme-deploy prod", "bash -c 'acme-deploy prod'", "sh -lc \"echo hi; acme-deploy prod\"",
-    "echo $(acme-deploy prod)", "sudo -E env REGION=eu acme-deploy prod",
-    "bash -c \"bash -c 'acme-deploy prod'\"", "sudo -u deploy acme-deploy prod",
-    "sudo -Eu deploy acme-deploy prod", "sudo --user deploy acme-deploy prod",
-    "timeout 60 acme-deploy prod", "timeout -s KILL 60 acme-deploy prod",
-    "nice -n 5 acme-deploy prod", "env -C /tmp acme-deploy prod",
-    "env -S 'acme-deploy prod'", "exec -a x acme-deploy prod", "command acme-deploy prod",
+    "acme-deploy prod",
+    "acme-deploy --verbose prod --wait",
+    "/opt/acme/bin/acme-deploy prod",
+    "cd svc && acme-deploy prod",
+    "bash -c 'acme-deploy prod'",
+    'sh -lc "echo hi; acme-deploy prod"',
+    "echo $(acme-deploy prod)",
+    "sudo -E env REGION=eu acme-deploy prod",
+    "bash -c \"bash -c 'acme-deploy prod'\"",
+    "sudo -u deploy acme-deploy prod",
+    "sudo -Eu deploy acme-deploy prod",
+    "sudo --user deploy acme-deploy prod",
+    "timeout 60 acme-deploy prod",
+    "timeout -s KILL 60 acme-deploy prod",
+    "nice -n 5 acme-deploy prod",
+    "env -C /tmp acme-deploy prod",
+    "env -S 'acme-deploy prod'",
+    "exec -a x acme-deploy prod",
+    "command acme-deploy prod",
 ]
 # (command, where): the near misses that must pass. where is "acme", "personal" or "outside".
 PASSED = [
-    ("acme-deploy prod", "personal"),           # outside acme repos
+    ("acme-deploy prod", "personal"),  # outside acme repos
     ("bash -c 'acme-deploy prod'", "personal"),
-    ("acme-deploy prod", "outside"),            # not in a repo at all
-    ("acme-deploy staging", "acme"),            # not prod
-    ("echo acme-deploy prod", "acme"),          # prod isn't what runs
-    ("acme-deploy-docs prod", "acme"),          # another program
-    ("sudo -u acme-deploy prod", "acme"),       # the user's name, not the program
-    ("timeout acme-deploy prod", "acme"),       # prod is the program here
+    ("acme-deploy prod", "outside"),  # not in a repo at all
+    ("acme-deploy staging", "acme"),  # not prod
+    ("echo acme-deploy prod", "acme"),  # prod isn't what runs
+    ("acme-deploy-docs prod", "acme"),  # another program
+    ("sudo -u acme-deploy prod", "acme"),  # the user's name, not the program
+    ("timeout acme-deploy prod", "acme"),  # prod is the program here
 ]
 
 
@@ -49,7 +63,13 @@ def _repo(root: Path, name: str, remote: str) -> Path:
     return repo
 
 
-class SharedGuardRuleCases:
+if TYPE_CHECKING:  # the type checker reads the mixin as the TestCase it is mixed into
+    _Base = unittest.TestCase
+else:
+    _Base = object
+
+
+class SharedGuardRuleCases(_Base):
     """Mix into a unittest.TestCase; sets $BRAINRC_HOME to a home holding the acme pack's rules."""
 
     @classmethod
@@ -58,15 +78,18 @@ class SharedGuardRuleCases:
         sys.path.insert(0, str(REPO))
         from brainrc import guard
         from brainrc.sources import load_pack
+
         cls.tmp = Path(tempfile.mkdtemp()).resolve()
         cls.home = cls.tmp / "brainrc-home"
         cls.home.mkdir()
         cls.old_home = os.environ.get("BRAINRC_HOME")
         os.environ["BRAINRC_HOME"] = str(cls.home)  # before the render, which reads guard.local.toml
-        (cls.home / "guard-rules.json").write_text(guard.render([load_pack(ACME, "acme")]))
-        cls.places = {"acme": _repo(cls.tmp, "app", "git@github.com:acme/app.git"),
-                      "personal": _repo(cls.tmp, "dotfiles", "git@github.com:me/dotfiles.git"),
-                      "outside": cls.tmp}
+        (cls.home / "guard-rules.json").write_text(guard.render([load_pack(ACME, "acme")]))  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
+        cls.places = {
+            "acme": _repo(cls.tmp, "app", "git@github.com:acme/app.git"),
+            "personal": _repo(cls.tmp, "dotfiles", "git@github.com:me/dotfiles.git"),
+            "outside": cls.tmp,
+        }
         cls.acme_repo, cls.personal_repo = cls.places["acme"], cls.places["personal"]
 
     @classmethod
@@ -136,6 +159,7 @@ class SharedGuardRuleCases:
     def test_shared_the_acme_rules_decide_their_samples(self):
         # #425: a pack rule's samples, from pack.toml, decided as validate reads them
         from brainrc.sources import load_pack
+
         for action in ("deny", "ask"):
             for rule in load_pack(ACME, "acme").meta["guard"].get(action, []):
                 if "match" not in rule:

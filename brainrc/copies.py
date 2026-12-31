@@ -13,6 +13,7 @@ a Windows machine that allows symlinks and where git makes them (core.symlinks),
 other; "symlink" or "copy" sets it.
 BRAINRC_LINK_MODE overrides the file for one run (CI, tests).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -57,8 +58,10 @@ def configured() -> str:
     data = config._read_toml(path)
     mode = data.get("link_mode", "auto")
     if mode not in MODES:
-        raise ConfigError(f"{tilde(path)}:{config.line_of(path.read_text(), 'link_mode')}: `link_mode` must be "
-                          f"one of {', '.join(MODES)}")
+        raise ConfigError(
+            f"{tilde(path)}:{config.line_of(path.read_text(), 'link_mode')}: `link_mode` must be "
+            f"one of {', '.join(MODES)}"
+        )
     _cache["mode"] = (path, stamp, mode)
     return mode
 
@@ -88,8 +91,9 @@ def git_makes_links() -> bool:
         return True
     if "git" not in _probed:
         try:
-            r = subprocess.run(["git", "config", "--type=bool", "--get", "core.symlinks"], capture_output=True,
-                               text=True, timeout=30)
+            r = subprocess.run(
+                ["git", "config", "--type=bool", "--get", "core.symlinks"], capture_output=True, text=True, timeout=30
+            )
             _probed["git"] = r.stdout.strip() == "true"
         except (OSError, subprocess.SubprocessError):
             _probed["git"] = False
@@ -97,7 +101,7 @@ def git_makes_links() -> bool:
 
 
 def mode() -> str:
-    """"symlink" or "copy": how apply installs items on this machine now."""
+    """ "symlink" or "copy": how apply installs items on this machine now."""
     asked = configured()
     if asked == "auto":
         return "symlink" if can_symlink() and git_makes_links() else "copy"
@@ -137,8 +141,9 @@ def _write(record: dict[str, dict]) -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.brainrc-tmp-{os.getpid()}")
-    tmp.write_text(json.dumps({"version": 1, "copies": dict(sorted(record.items()))}, indent=2) + "\n",
-                   encoding="utf-8")
+    tmp.write_text(
+        json.dumps({"version": 1, "copies": dict(sorted(record.items()))}, indent=2) + "\n", encoding="utf-8"
+    )
     os.replace(tmp, path)
     _cache.pop("record", None)
 
@@ -178,8 +183,9 @@ def edited(dest: Path, entry: dict) -> bool:
 
 def current(dest: Path, source: Path, entry: dict) -> bool:
     """True when the recorded copy at dest is of source as it is now."""
-    return (os.path.normpath(entry.get("source", "")) == os.path.normpath(source)
-            and entry.get("source_digest") == digest(source))
+    return os.path.normpath(entry.get("source", "")) == os.path.normpath(source) and entry.get(
+        "source_digest"
+    ) == digest(source)
 
 
 def _remove_path(path: Path) -> None:
@@ -240,8 +246,12 @@ def place(harness: str, dest: Path, source: Path, render=None) -> None:
             _remove_path(tmp)
         raise
     record = read()
-    record[key(dest)] = {"harness": harness, "source": str(source), "source_digest": digest(source),
-                         "digest": digest(dest)}
+    record[key(dest)] = {
+        "harness": harness,
+        "source": str(source),
+        "source_digest": digest(source),
+        "digest": digest(dest),
+    }
     _write(record)
 
 
@@ -252,8 +262,10 @@ def _copy_stand_ins(real: Path, tmp: Path, _seen: frozenset = frozenset()) -> bo
     for stand_in, target in sorted(found.items()):
         target = gitlinks.resolve(target)  # a stand-in for a stand-in: the end of the chain
         if target in _seen:
-            raise ConfigError(f"{tilde(stand_in)}: git's stand-ins for links point at each other; "
-                              "a copy can't hold that loop (link_mode = \"symlink\" can)")
+            raise ConfigError(
+                f"{tilde(stand_in)}: git's stand-ins for links point at each other; "
+                'a copy can\'t hold that loop (link_mode = "symlink" can)'
+            )
         at = tmp / stand_in.relative_to(real)
         at.unlink()
         if target.is_dir():
@@ -268,12 +280,14 @@ def _skipped(directory: str, names: list[str]) -> set[str]:
     """What a copy leaves out: bytecode, and a link to nothing (a link mode leaves it dangling; a copy
     can't hold it). Not copytree's ignore_dangling_symlinks, which reads a relative link's target
     from the working directory, so it drops a good one like Gatework's roles -> ../../agents."""
-    return {n for n in names if n == "__pycache__" or n.endswith(".pyc")
-            or not os.path.exists(os.path.join(directory, n))}
+    return {
+        n for n in names if n == "__pycache__" or n.endswith(".pyc") or not os.path.exists(os.path.join(directory, n))
+    }
 
 
 def _tree(path: Path):
     from .sources import tree_files
+
     return tree_files(path)
 
 
@@ -293,7 +307,10 @@ def stale(wanted: set[Path], in_scope) -> tuple[list[Path], list[Path]]:
 def tidy(in_scope) -> None:
     """Drop records of copies that are gone (deleted by hand, or replaced by a link of the user's)."""
     record = read()
-    keep = {k: v for k, v in record.items()
-            if not in_scope(v.get("harness", "")) or (os.path.lexists(k) and not Path(k).is_symlink())}
+    keep = {
+        k: v
+        for k, v in record.items()
+        if not in_scope(v.get("harness", "")) or (os.path.lexists(k) and not Path(k).is_symlink())
+    }
     if keep != record:
         _write(keep)

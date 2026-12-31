@@ -2,6 +2,7 @@
 since the last apply (#110), so brainrc's links and hooks may be left at the old place. apply and
 status warn when it happens, doctor while links are still there. uninstall also cleans each
 harness's default dir, so only an old dir that is neither the default nor recorded is lost."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -33,13 +34,17 @@ def move_warnings(managed: dict[str, dict]) -> list[str]:
             continue
         moved = f"{name}'s config dir moved from {tilde(old)} to {tilde(new)} since the last apply"
         if old == _home(defaults.get(name, {})):
-            out.append(f"{moved}. brainrc's links and hooks in {tilde(old)} stay; "
-                       f"`{command('uninstall')}` removes them with the rest")
+            out.append(
+                f"{moved}. brainrc's links and hooks in {tilde(old)} stay; "
+                f"`{command('uninstall')}` removes them with the rest"
+            )
         else:
             var = " and ".join(harness_vars(name)) or "its env var"
-            out.append(f"{moved}. brainrc's links and hooks in {tilde(old)} stay, and once apply records "
-                       f"the new dir only `{command('uninstall')}` run with {var} set as before removes "
-                       f"them (then `{command('apply')}` again)")
+            out.append(
+                f"{moved}. brainrc's links and hooks in {tilde(old)} stay, and once apply records "
+                f"the new dir only `{command('uninstall')}` run with {var} set as before removes "
+                f"them (then `{command('apply')}` again)"
+            )
     return out
 
 
@@ -48,6 +53,7 @@ def left_behind(roots: list[Path]) -> list[tuple[str, Path, Path, int]]:
     whose recorded or default dir isn't the one it reads now and still holds brainrc's links."""
     from .plan import _managed_target, link_target
     from .uninstall import _link_candidates
+
     recorded, defaults, out = checked_manifest()[0]["harnesses"], _defaults(), []
     for name, h in load_harnesses().items():
         now, seen = _home(h), set()
@@ -56,8 +62,11 @@ def left_behind(roots: list[Path]) -> list[tuple[str, Path, Path, int]]:
             if not where or where == now or where in seen:
                 continue
             seen.add(where)
-            links = [p for p in _link_candidates(other) if p.is_symlink()  # pyright: ignore[reportArgumentType] - typed in #486
-                     and _managed_target(link_target(p), roots)]
+            links = [
+                p
+                for p in _link_candidates(other)  # pyright: ignore[reportArgumentType] - typed in #486
+                if p.is_symlink() and _managed_target(link_target(p), roots)
+            ]
             if links:
                 out.append((name, where, now, len(links)))
     return out

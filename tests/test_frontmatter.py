@@ -1,4 +1,5 @@
 """Frontmatter parsing (#171): block scalars, quotes, comments and continued plain scalars."""
+
 import sys
 import tempfile
 import unittest
@@ -21,8 +22,9 @@ class FrontmatterTest(unittest.TestCase):
         self.assertEqual(meta, {"name": "x", "description": "Does a thing", "model": "sonnet"})
 
     def test_folded_scalar(self):
-        meta = parse("---\nname: x\ndescription: >\n  Drive a ticket\n  to a reviewed PR.\n\n  Use it often.\n"
-                     "tools: Read\n---\n")
+        meta = parse(
+            "---\nname: x\ndescription: >\n  Drive a ticket\n  to a reviewed PR.\n\n  Use it often.\ntools: Read\n---\n"
+        )
         self.assertEqual(meta["description"], "Drive a ticket to a reviewed PR.\nUse it often.\n")
         self.assertEqual(meta["tools"], "Read")
 
@@ -57,8 +59,9 @@ class FrontmatterTest(unittest.TestCase):
         self.assertEqual(meta["description"], "Drive a ticket to a reviewed PR.")
 
     def test_flow_values_stay_as_written(self):
-        self.assertEqual(parse("---\nargument-hint: [ticket ref or slug]\n---\n")["argument-hint"],
-                         "[ticket ref or slug]")
+        self.assertEqual(
+            parse("---\nargument-hint: [ticket ref or slug]\n---\n")["argument-hint"], "[ticket ref or slug]"
+        )
 
     def test_no_or_unterminated_frontmatter(self):
         self.assertEqual(parse("# Title\n"), {})

@@ -1,4 +1,5 @@
 """Install-time check (#279): scripts/check_install_time.py and the install-time workflow."""
+
 import contextlib
 import importlib.util
 import io
@@ -17,6 +18,7 @@ from support import rmtree, stub_command  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("check_install_time", REPO / "scripts" / "check_install_time.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 cit = importlib.util.module_from_spec(spec)
 sys.modules["check_install_time"] = cit
 spec.loader.exec_module(cit)
@@ -59,7 +61,7 @@ class RouteTest(unittest.TestCase):
         self.dist = self.stubs / "dist"
         self.dist.mkdir()
         # PATH holds only bash and the stand-ins, so a runner's own uv or pipx can't answer.
-        os.symlink(shutil.which("bash"), self.stubs / "bash")
+        os.symlink(shutil.which("bash"), self.stubs / "bash")  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         patcher = mock.patch.dict(os.environ, {"PATH": str(self.stubs), "STUB_EXIT": "0", "STUB_SLEEP": "0"})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -97,10 +99,14 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(cit.run_route("uvx", self.dist, 60)[0], "FAIL")
 
     def test_pipx_installs_then_runs_the_command_from_local_bin(self):
-        stub_command(str(self.stubs), "pipx", "import os\n"
-                     "d = os.path.join(os.environ['HOME'], '.local', 'bin'); os.makedirs(d)\n"
-                     f"open(os.path.join(d, 'brainrc'), 'w').write('#!{sys.executable}\\n' + {STATUS!r})\n"
-                     "os.chmod(os.path.join(d, 'brainrc'), 0o755)")
+        stub_command(
+            str(self.stubs),
+            "pipx",
+            "import os\n"
+            "d = os.path.join(os.environ['HOME'], '.local', 'bin'); os.makedirs(d)\n"
+            f"open(os.path.join(d, 'brainrc'), 'w').write('#!{sys.executable}\\n' + {STATUS!r})\n"
+            "os.chmod(os.path.join(d, 'brainrc'), 0o755)",
+        )
         (self.dist / f"brainrc-{cit.VERSION}-py3-none-any.whl").write_bytes(b"")
         result, detail = cit.run_route("pipx", self.dist, 60)
         self.assertEqual(result, "PASS", detail)
@@ -110,11 +116,15 @@ class RouteTest(unittest.TestCase):
 
     def test_the_route_runs_offline_on_the_local_build_in_a_fresh_home(self):
         log = self.stubs / "env.json"
-        stub_command(str(self.stubs), "uvx", "import json, os, sys\n"
-                     f"json.dump({{'argv': sys.argv[1:], **{{k: os.environ.get(k) for k in "
-                     "('UV_FIND_LINKS', 'UV_OFFLINE', 'PIP_NO_INDEX', 'HOME', 'UV_CACHE_DIR')}}, "
-                     f"open({str(log)!r}, 'w'))\n"
-                     "print('Dry run. Run `apply` to write.')")
+        stub_command(
+            str(self.stubs),
+            "uvx",
+            "import json, os, sys\n"
+            f"json.dump({{'argv': sys.argv[1:], **{{k: os.environ.get(k) for k in "
+            "('UV_FIND_LINKS', 'UV_OFFLINE', 'PIP_NO_INDEX', 'HOME', 'UV_CACHE_DIR')}}, "
+            f"open({str(log)!r}, 'w'))\n"
+            "print('Dry run. Run `apply` to write.')",
+        )
         os.environ["UV_CACHE_DIR"] = "/somewhere/else"
         result, detail = cit.run_route("uvx", self.dist, 60)
         self.assertEqual(result, "PASS", detail)
@@ -137,12 +147,14 @@ class RouteTest(unittest.TestCase):
         with mock.patch.object(cit, "on_pypi", side_effect=cit.Skip("brainrc is not on PyPI yet")):
             self.assertEqual(cit.run_route("uvx", None, 60), ("SKIP", "brainrc is not on PyPI yet"))
         with mock.patch.object(cit, "public", return_value=False):
-            self.assertEqual(cit.run_route("npx", None, 60),
-                             ("SKIP", "github.com/brainrc/brainrc is not public"))
-        with mock.patch.object(cit, "find_brew", return_value=str(self.stubs / "brew")), \
-                mock.patch.object(cit, "public", return_value=False):
-            self.assertEqual(cit.run_route("brew", None, 60),
-                             ("SKIP", "the brainrc/homebrew-tap tap doesn't exist yet"))
+            self.assertEqual(cit.run_route("npx", None, 60), ("SKIP", "github.com/brainrc/brainrc is not public"))
+        with (
+            mock.patch.object(cit, "find_brew", return_value=str(self.stubs / "brew")),
+            mock.patch.object(cit, "public", return_value=False),
+        ):
+            self.assertEqual(
+                cit.run_route("brew", None, 60), ("SKIP", "the brainrc/homebrew-tap tap doesn't exist yet")
+            )
 
     def test_npx_also_needs_uv_for_the_shim(self):
         stub_command(str(self.stubs), "npx", STATUS)
@@ -151,8 +163,10 @@ class RouteTest(unittest.TestCase):
     def test_published_npx_skips_until_pypi_has_the_repos_version(self):
         for tool in ("uvx", "npx"):
             stub_command(str(self.stubs), tool, STATUS)
-        with mock.patch.object(cit, "public", return_value=True), \
-                mock.patch.object(cit, "on_pypi", side_effect=cit.Skip("not yet")) as pypi:
+        with (
+            mock.patch.object(cit, "public", return_value=True),
+            mock.patch.object(cit, "on_pypi", side_effect=cit.Skip("not yet")) as pypi,
+        ):
             self.assertEqual(cit.run_route("npx", None, 60), ("SKIP", "not yet"))
         pypi.assert_called_once_with(cit.VERSION)
 
@@ -253,7 +267,7 @@ class WorkflowTest(unittest.TestCase):
     def test_prs_time_the_local_build_and_the_schedule_times_what_is_published(self):
         self.assertRegex(self.text, r"(?m)^  pull_request:")
         self.assertIn("schedule:", self.text)
-        self.assertIn("--local \"$RUNNER_TEMP/dist\"", self.text)
+        self.assertIn('--local "$RUNNER_TEMP/dist"', self.text)
         self.assertIn("--published", self.text)
         self.assertIn("github.event_name == 'schedule'", self.text)
 
@@ -269,6 +283,7 @@ class WorkflowTest(unittest.TestCase):
         def run(r, local, limit, ceiling):
             seen.append((r, limit, ceiling))
             return "PASS", ""
+
         with mock.patch.object(cit, "run_route", run), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cit.main(["--path", "uvx", "--path", "brew"]), 0)
             self.assertEqual(cit.main(["--path", "brew", "--limit", "30"]), 0)

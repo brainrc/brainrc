@@ -3,6 +3,7 @@
 Each PR adds one fragment instead of editing VERSION and CHANGELOG.md, so open PRs don't
 conflict. The release workflow runs `release` on every merge to main, then tags the result.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -53,6 +54,7 @@ def check_fragments() -> list[str]:
 def _removal_release_errors(bump: str) -> list[str]:
     """A bump may not reach the release that removes the deprecated names while they still exist."""
     from . import cli  # cli imports this module
+
     removed_in = getattr(cli, "SHIM_REMOVED_IN", None)
     if not removed_in:
         return []
@@ -60,9 +62,11 @@ def _removal_release_errors(bump: str) -> list[str]:
     version = next_version(core_version(), bump)
     if version < target:
         return []
-    return [f"{FRAGMENTS}: a `{bump}` bump releases {'.'.join(map(str, version))}, but the deprecated "
-            f"names are removed in {removed_in} (`SHIM_REMOVED_IN`) and still exist: remove them in "
-            "this change, or bump `patch`"]
+    return [
+        f"{FRAGMENTS}: a `{bump}` bump releases {'.'.join(map(str, version))}, but the deprecated "
+        f"names are removed in {removed_in} (`SHIM_REMOVED_IN`) and still exist: remove them in "
+        "this change, or bump `patch`"
+    ]
 
 
 def next_version(core: tuple[int, ...], bump: str) -> tuple[int, ...]:
@@ -114,7 +118,7 @@ def release_notes(text: str, version: str) -> str | None:
     if not head:
         return None
     end = CHANGELOG_VERSION.search(text, head.end())
-    return text[head.end():end.start() if end else len(text)].strip()
+    return text[head.end() : end.start() if end else len(text)].strip()
 
 
 def cmd_release_notes(version: str) -> int:

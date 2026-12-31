@@ -2,6 +2,7 @@
 holding its target. Copy mode copies what one points to, and validate reads a Markdown link through
 one in copy mode. The checkout here records the link in git's index without making one, so the test
 runs the same on a machine that can't make symlinks."""
+
 import os
 import shutil
 import subprocess
@@ -20,8 +21,9 @@ from brainrc.config import ConfigError  # noqa: E402
 
 
 def git(root: Path, *args: str, stdin: str | None = None) -> str:
-    return subprocess.run(["git", "-C", str(root), *args], input=stdin, capture_output=True, text=True,
-                          check=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(root), *args], input=stdin, capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
 def record_link(root: Path, rel: str, target: str) -> Path:
@@ -151,7 +153,7 @@ class GitLinksTest(unittest.TestCase):
     def references(self, mode: str) -> list[str]:
         src = types.SimpleNamespace(root=self.root, prefix="", rel=lambda p: p.relative_to(self.root).as_posix())
         with mock.patch.dict(os.environ, {copies.ENV: mode}):
-            return validate._check_references(src, self.skill / "SKILL.md", set(), set(), tags=False)
+            return validate._check_references(src, self.skill / "SKILL.md", set(), set(), tags=False)  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
 
     def test_validate_reads_a_link_through_a_stand_in_in_copy_mode(self):
         self.assertEqual(self.references("copy"), [])

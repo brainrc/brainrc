@@ -1,4 +1,5 @@
 """SECURITY.md and GOVERNANCE.md state the guard model, reporting, and decision rules (AC1 to AC3, AC8)."""
+
 import re
 import unittest
 from pathlib import Path

@@ -11,6 +11,7 @@ Types: string, integer, boolean, list (of strings). `required` makes a key manda
 may also set `connector` and `instructions`, a defined field for the free-form guidance a pack
 gives the connector, which the pack's tripwires check like its other text.
 """
+
 from __future__ import annotations
 
 import re
@@ -47,7 +48,7 @@ def metadata(path: Path) -> dict[str, str]:
     end = parse_frontmatter(lines)[1]
     found: dict[str, list[str]] = {}
     inside, indent, key = False, None, None
-    for line in lines[1:max(end - 1, 1)]:
+    for line in lines[1 : max(end - 1, 1)]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if not line[:1].isspace():
@@ -84,11 +85,16 @@ def parse(text: str) -> tuple[dict[str, Field], list[str]]:
             continue
         m = ENTRY.match(entry)
         if not m or m[2] not in TYPES:
-            problems.append(f"`{entry}` must be `key: type` with a type of {', '.join(TYPES)}, "
-                            "then `required` if the key must be set")
+            problems.append(
+                f"`{entry}` must be `key: type` with a type of {', '.join(TYPES)}, "
+                "then `required` if the key must be set"
+            )
         elif m[1] in fields or m[1] in RESERVED:
-            problems.append(f"`{m[1]}` is declared twice" if m[1] in fields
-                            else f"`{m[1]}` is set for every connector; don't declare it")
+            problems.append(
+                f"`{m[1]}` is declared twice"
+                if m[1] in fields
+                else f"`{m[1]}` is set for every connector; don't declare it"
+            )
         else:
             fields[m[1]] = Field(m[2], bool(m[3]))
     return fields, problems
@@ -119,13 +125,12 @@ def tables(meta: dict) -> list[tuple[str, dict]]:
     own tables ([extensions.gatework.ticket]) and the legacy top-level ones ([extensions.ticket])."""
     ext = meta.get("extensions")
     found = []
-    for key, value in (ext.items() if isinstance(ext, dict) else []):
+    for key, value in ext.items() if isinstance(ext, dict) else []:
         if not isinstance(value, dict):
             continue
         if "connector" in value:
             found.append((f"extensions.{key}", value))
-        found += [(f"extensions.{key}.{k}", v) for k, v in value.items()
-                  if isinstance(v, dict) and "connector" in v]
+        found += [(f"extensions.{key}.{k}", v) for k, v in value.items() if isinstance(v, dict) and "connector" in v]
     return found
 
 

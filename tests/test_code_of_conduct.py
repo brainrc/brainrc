@@ -1,4 +1,5 @@
 """CODE_OF_CONDUCT.md is the Contributor Covenant 2.1 with a private report link (AC1, AC4, AC11)."""
+
 import re
 import unittest
 from pathlib import Path

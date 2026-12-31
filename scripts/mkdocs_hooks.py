@@ -3,6 +3,7 @@
 It points at the ref being built ($BRAINRC_DOCS_REF, the release tag in CI; default main), so an
 older version's links match its own files. Links inside docs/ and anything in code are left
 alone, so `--strict` still fails on a broken link. With no `repo_url`, links are left as written."""
+
 import os
 import posixpath
 import re
@@ -35,4 +36,5 @@ def on_page_markdown(markdown, page, config, **kwargs):
         if path.startswith("docs/"):
             return m[0]  # still inside docs/: MkDocs checks it
         return f"]({url}{path}{m['anchor'] or ''}{m['title'] or ''})"
+
     return TOKEN.sub(rewrite, markdown)

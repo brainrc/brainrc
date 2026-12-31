@@ -1,5 +1,6 @@
 """validate covers more (#137): links in a pack's README and docs/**, skills named in prose ("the x
 skill"), references inside rules, and a pack's own OpenCode plugin."""
+
 import os
 import shutil
 import sys
@@ -32,13 +33,16 @@ class ProseReferencesTest(TempRepoCase):
         code, out = self.validate()
         self.assertEqual(code, 1, out)
         errors = sorted(line for line in out.splitlines() if line.startswith("ERROR"))
-        self.assertEqual(errors, [
-            "ERROR prose:README.md: broken link `docs/notes.md`",
-            "ERROR prose:docs/guide.md: broken link `runbook.md`",
-            "ERROR prose:rules/50-prose.md: unknown skill `prose-rollback`",
-            "ERROR prose:skills/prose-deploy/SKILL.md: unknown skill `prose-context` "
-            "(named as \"the prose-context skill\")",
-        ])
+        self.assertEqual(
+            errors,
+            [
+                "ERROR prose:README.md: broken link `docs/notes.md`",
+                "ERROR prose:docs/guide.md: broken link `runbook.md`",
+                "ERROR prose:rules/50-prose.md: unknown skill `prose-rollback`",
+                "ERROR prose:skills/prose-deploy/SKILL.md: unknown skill `prose-context` "
+                '(named as "the prose-context skill")',
+            ],
+        )
 
     def test_it_passes_once_the_references_resolve(self):
         for name in ("prose-context", "prose-rollback"):
@@ -61,6 +65,7 @@ class ProseReferencesTest(TempRepoCase):
     def test_apply_still_installs_the_pack(self):
         from brainrc.sources import sources
         from brainrc.validate import pack_errors
+
         self.assertEqual(pack_errors([*sources(), load_pack(self.pack)]), [])
 
     def test_root_relative_and_escaped_links_resolve(self):
@@ -89,7 +94,8 @@ class ProseReferencesTest(TempRepoCase):
 
     def test_a_core_rule_reference_is_checked(self):
         (self.repo / "rules/90-test.md").write_text(
-            "---\ntrigger: always_on\nalwaysApply: true\n---\n# Test\n\nUse the `brainrc-ghost` skill.\n")
+            "---\ntrigger: always_on\nalwaysApply: true\n---\n# Test\n\nUse the `brainrc-ghost` skill.\n"
+        )
         code, out = quiet(brainrc.cmd_validate)
         self.assertEqual(code, 1, out)
         self.assertIn("ERROR rules/90-test.md: unknown skill `brainrc-ghost`", out)
@@ -118,15 +124,17 @@ class PackPluginTest(TempRepoCase):
         super().tearDown()
 
     def enable(self, enabled: bool = True) -> None:
-        (self.repo / "packs.local.toml").write_text(
-            f"[acme]\npath = '{self.pack}'\nenabled = {str(enabled).lower()}\n")
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\nenabled = {str(enabled).lower()}\n")
 
     def test_apply_links_it_beside_cores_and_removes_it_with_the_pack(self):
         code, out = quiet(brainrc.cmd_sync, True, None, False, True)
         self.assertEqual(code, 0, out)
-        self.assertEqual(brainrc.link_target(self.plugins / "brainrc-guard.js"), self.repo / "overrides/opencode/plugin.js")
-        self.assertEqual(brainrc.link_target(self.plugins / "brainrc-guard-acme.js"),
-                         self.pack / "overrides/opencode/plugin.js")
+        self.assertEqual(
+            brainrc.link_target(self.plugins / "brainrc-guard.js"), self.repo / "overrides/opencode/plugin.js"
+        )
+        self.assertEqual(
+            brainrc.link_target(self.plugins / "brainrc-guard-acme.js"), self.pack / "overrides/opencode/plugin.js"
+        )
         self.enable(False)
         code, out = quiet(brainrc.cmd_sync, True, None, False, True)
         self.assertEqual(code, 0, out)
@@ -156,8 +164,10 @@ class PackPluginTest(TempRepoCase):
         self.assertTrue((self.plugins / "brainrc-guard.js").is_symlink())
 
     def test_the_plugin_path(self):
-        self.assertEqual(config.pack_plugin_path("~/.config/opencode/plugins/brainrc-guard.js", "acme"),
-                         "~/.config/opencode/plugins/brainrc-guard-acme.js")
+        self.assertEqual(
+            config.pack_plugin_path("~/.config/opencode/plugins/brainrc-guard.js", "acme"),
+            "~/.config/opencode/plugins/brainrc-guard-acme.js",
+        )
         self.assertEqual(config.pack_plugin_path("~/p.d/guard", "acme"), "~/p.d/guard-acme")
         self.assertEqual(config.pack_plugin_path("~/plugins/.guard", "acme"), "~/plugins/.guard-acme")
 

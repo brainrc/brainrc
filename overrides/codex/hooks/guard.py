@@ -10,6 +10,7 @@ guard's allow (a tier 1 step such as a push of your own branch, or an allow rule
 no opinion prints nothing, which leaves Codex's own approval policy in charge. Anything this hook
 can't handle is allowed, as a broken hook is.
 """
+
 from __future__ import annotations
 
 import json
@@ -30,7 +31,7 @@ def patch_files(patch: str) -> list[tuple[str, str]]:
     for line in patch.splitlines():
         header = next((h for h in FILE_HEADERS if line.startswith(h)), None)
         if header:
-            files.append((line[len(header):].strip(), files[-1][1] if header == FILE_HEADERS[2] and files else []))
+            files.append((line[len(header) :].strip(), files[-1][1] if header == FILE_HEADERS[2] and files else []))
         elif line.startswith("*** "):
             continue
         elif line.startswith("+") and files:
@@ -58,8 +59,10 @@ def claude_calls(payload: dict) -> list[tuple[str, str, dict]]:
     if tool.startswith("mcp__"):
         return [(guard_bridge.OUTWARD, tool, tool_input)]
     if tool == "apply_patch":
-        return [(guard_bridge.SECRETS, "Write", {"file_path": path, "content": added})
-                for path, added in patch_files(command_text(tool_input.get("command"), patch=True))]
+        return [
+            (guard_bridge.SECRETS, "Write", {"file_path": path, "content": added})
+            for path, added in patch_files(command_text(tool_input.get("command"), patch=True))
+        ]
     return []
 
 
@@ -73,12 +76,18 @@ def main() -> int:
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
     found = guard_bridge.verdict(claude_calls(payload), cwd)
     if found:
-        json.dump({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": found[0] if found[0] == "allow" else "deny",
-            "permissionDecisionReason": (found[1] if found[0] == "allow" else
-                                         guard_bridge.blocked(*found, "Codex")).rstrip("."),  # Codex adds ". Command: …"
-        }}, sys.stdout)
+        json.dump(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": found[0] if found[0] == "allow" else "deny",
+                    "permissionDecisionReason": (
+                        found[1] if found[0] == "allow" else guard_bridge.blocked(*found, "Codex")
+                    ).rstrip("."),  # Codex adds ". Command: …"
+                }
+            },
+            sys.stdout,
+        )
     return 0
 
 

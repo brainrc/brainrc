@@ -1,4 +1,5 @@
 """npx shim (#278): the generated package.json and bin/brainrc.js, run with node where it exists."""
+
 import json
 import os
 import shutil
@@ -86,10 +87,19 @@ class ShimTest(unittest.TestCase):
         self.log = self.root / "args.json"
 
     def run_shim(self, *args, path=None, exit_code="0"):
-        env = {**os.environ, "STUB_LOG": str(self.log), "STUB_EXIT": exit_code,
-               "PATH": path if path is not None else os.pathsep.join([str(self.bin_dir), os.environ["PATH"]])}
-        return subprocess.run([NODE, str(self.root / "bin" / "brainrc.js"), *args], env=env,
-                              capture_output=True, text=True, timeout=60)
+        env = {
+            **os.environ,
+            "STUB_LOG": str(self.log),
+            "STUB_EXIT": exit_code,
+            "PATH": path if path is not None else os.pathsep.join([str(self.bin_dir), os.environ["PATH"]]),
+        }
+        return subprocess.run(  # pyright: ignore[reportCallIssue] - test code: a wrong type fails the test
+            [NODE, str(self.root / "bin" / "brainrc.js"), *args],  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
 
     def test_runs_uvx_pinned_to_version_and_passes_arguments_and_exit_code(self):
         stub_command(str(self.bin_dir), "uvx", RECORDER)
@@ -106,7 +116,11 @@ class ShimTest(unittest.TestCase):
         self.assertIn("https://docs.astral.sh/uv/", r.stderr)
 
     def test_a_signal_that_node_ignores_still_exits_128_plus_its_number(self):
-        stub_command(str(self.bin_dir), "uvx", "import os, signal\nsignal.signal(signal.SIGPIPE, signal.SIG_DFL)\nos.kill(os.getpid(), signal.SIGPIPE)")
+        stub_command(
+            str(self.bin_dir),
+            "uvx",
+            "import os, signal\nsignal.signal(signal.SIGPIPE, signal.SIG_DFL)\nos.kill(os.getpid(), signal.SIGPIPE)",
+        )
         r = self.run_shim("status")
         self.assertEqual(r.returncode, 128 + 13, r.stderr)
 

@@ -6,6 +6,7 @@ it for those files. A rule with only a `description` (Cursor applies it when the
 becomes a skill with that description; one with neither (applied only when named) becomes a skill
 too, and a warning says so. Files are read in path order, which is Cursor's order.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -37,9 +38,16 @@ def _rule_file(path: Path, slug: str, label: str, out: Imported) -> None:
     if meta.get("alwaysApply", "").lower() == "true":
         out.rules.append(Rule(slug, body, provenance))
         return
-    out.add_skill(slug, description, scoped, body, provenance, label,
-                  f"Cursor's manual rule `{path.stem}`; use when asked to apply it.",
-                  "description, globs or alwaysApply")
+    out.add_skill(
+        slug,
+        description,
+        scoped,
+        body,
+        provenance,
+        label,
+        f"Cursor's manual rule `{path.stem}`; use when asked to apply it.",
+        "description, globs or alwaysApply",
+    )
 
 
 def _slug(path: Path, root: Path) -> str:

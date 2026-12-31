@@ -1,5 +1,6 @@
 """The brainrc.toml and brainrc.lock contract (#281): the JSON Schemas in docs/schemas/ accept
 every valid fixture and reject every invalid one with the error each fixture names."""
+
 import json
 import re
 import sys
@@ -49,9 +50,29 @@ class SchemaFilesTest(unittest.TestCase):
             self.assertIn(f"schemas/{name}.schema.json", doc)
 
     def test_the_validator_knows_every_keyword_the_schemas_use(self):
-        known = {"$schema", "$id", "title", "description", "$defs", "type", "const", "enum", "minimum",
-                 "minItems", "pattern", "minLength", "items", "properties", "required",
-                 "additionalProperties", "propertyNames", "$ref", "not", "oneOf", "anyOf"}
+        known = {
+            "$schema",
+            "$id",
+            "title",
+            "description",
+            "$defs",
+            "type",
+            "const",
+            "enum",
+            "minimum",
+            "minItems",
+            "pattern",
+            "minLength",
+            "items",
+            "properties",
+            "required",
+            "additionalProperties",
+            "propertyNames",
+            "$ref",
+            "not",
+            "oneOf",
+            "anyOf",
+        }
 
         def keywords(node, under_props=False):
             if isinstance(node, dict):
@@ -79,10 +100,16 @@ class SchemaFilesTest(unittest.TestCase):
 
 class ValidatorTest(unittest.TestCase):
     def test_errors_name_where_and_what(self):
-        s = {"type": "object", "additionalProperties": False, "required": ["a"],
-             "properties": {"a": {"type": "integer"}, "b": {"enum": ["x"]}}}
-        self.assertEqual(schema.errors({"a": True, "b": "y", "c": 1}, s),
-                         ["a: must be an integer", "b: must be one of \"x\"", "the file: unknown key `c`"])
+        s = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["a"],
+            "properties": {"a": {"type": "integer"}, "b": {"enum": ["x"]}},
+        }
+        self.assertEqual(
+            schema.errors({"a": True, "b": "y", "c": 1}, s),
+            ["a: must be an integer", 'b: must be one of "x"', "the file: unknown key `c`"],
+        )
 
     def test_bool_is_not_an_integer_and_ref_resolves(self):
         s = {"$defs": {"n": {"type": "integer"}}, "type": "array", "items": {"$ref": "#/$defs/n"}}

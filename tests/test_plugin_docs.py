@@ -1,11 +1,19 @@
 """The install docs use the brainrc plugin names (AC4 to AC6). Gatework checks its own role names."""
+
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ["README.md", "docs/install.md", "docs/plugins.md", "docs/upgrade.md",
-        "docs/troubleshooting.md", "docs/gatework.md", "docs/harness-packages.md"]
+DOCS = [
+    "README.md",
+    "docs/install.md",
+    "docs/plugins.md",
+    "docs/upgrade.md",
+    "docs/troubleshooting.md",
+    "docs/gatework.md",
+    "docs/harness-packages.md",
+]
 OLD = re.compile(r"ai-config@ai-config|ai-config:<|/ai-config:work|plugins/local/ai-config|\"name\": \"ai-config\"")
 
 
@@ -21,9 +29,14 @@ def without_move_note(rel):
 class PluginDocsTest(unittest.TestCase):
     def test_install_commands_use_new_names(self):
         install = text("docs/plugins.md")
-        for want in ("/plugin install brainrc@brainrc", "codex plugin add brainrc@brainrc",
-                     "~/.cursor/plugins/local/brainrc", "/gatework:brainrc-work", "gatework@gatework",
-                     "agy plugin install https://github.com/brainrc/gatework"):
+        for want in (
+            "/plugin install brainrc@brainrc",
+            "codex plugin add brainrc@brainrc",
+            "~/.cursor/plugins/local/brainrc",
+            "/gatework:brainrc-work",
+            "gatework@gatework",
+            "agy plugin install https://github.com/brainrc/gatework",
+        ):
             self.assertIn(want, install)
         self.assertIn("/plugin install brainrc@brainrc", text("README.md"))
 
@@ -37,8 +50,13 @@ class PluginDocsTest(unittest.TestCase):
     def test_move_note(self):
         note = re.search(r"(?ms)^### Moving from ai-config\n(.*?)(?=^#{1,3} |\Z)", text("docs/upgrade.md"))
         self.assertIsNotNone(note)
-        for want in ("/plugin uninstall ai-config@ai-config", "/plugin marketplace remove ai-config",
-                     "brainrc@brainrc", "brainrc:<name>", "doctor"):
+        for want in (
+            "/plugin uninstall ai-config@ai-config",
+            "/plugin marketplace remove ai-config",
+            "brainrc@brainrc",
+            "brainrc:<name>",
+            "doctor",
+        ):
             self.assertIn(want, note.group(1))
 
     def test_troubleshooting_points_at_doctor_warn(self):

@@ -1,4 +1,5 @@
 """`brainrc check` (#285): drift between the repo, the packs and brainrc.lock fails, offline."""
+
 import os
 import re
 import sys
@@ -13,6 +14,7 @@ from test_lock import rev  # noqa: E402
 from test_project_scope import make_team_pack  # noqa: E402
 
 import brainrc  # noqa: E402
+import brainrc.packs  # noqa: E402
 
 
 class CheckCase(FrozenCase):
@@ -41,8 +43,11 @@ class ProjectCheckTest(CheckCase):
         skill = self.proj / ".agents/skills/team-deploy/SKILL.md"
         skill.write_text(skill.read_text() + "Edited.\n")
         out = self.check(code=1)
-        self.assertIn("DRIFT .agents/skills/team-deploy/SKILL.md: differs from brainrc.lock and isn't "
-                      "brainrc's output (`install --frozen` refuses it without --force)", out)
+        self.assertIn(
+            "DRIFT .agents/skills/team-deploy/SKILL.md: differs from brainrc.lock and isn't "
+            "brainrc's output (`install --frozen` refuses it without --force)",
+            out,
+        )
         self.assertIn("1 difference from brainrc.lock.", out)
 
     def test_brainrc_s_own_output_for_another_lock_is_named_as_such(self):
@@ -51,7 +56,9 @@ class ProjectCheckTest(CheckCase):
         self.apply()
         (self.proj / "brainrc.lock").write_text(self.lock_text)  # e.g. the committed lock, pulled back
         out = self.check(code=1)
-        self.assertIn(".agents/skills/team-deploy/SKILL.md: differs from brainrc.lock (brainrc wrote it for another lock", out)
+        self.assertIn(
+            ".agents/skills/team-deploy/SKILL.md: differs from brainrc.lock (brainrc wrote it for another lock", out
+        )
 
     def test_a_missing_or_added_file_is_named(self):
         (self.proj / ".agents/skills/team-deploy/SKILL.md").unlink()
@@ -103,7 +110,9 @@ class ProjectCheckTest(CheckCase):
         rmtree(self.settings_home / "project-packs")  # CI: nothing fetched
         self.manifest('harnesses = []\n\n[packs.team]\npath = "tools/team-pack"\n')
         out = self.check(code=1)
-        self.assertIn("DRIFT .claude/skills/brainrc-work/: in brainrc.lock, but brainrc.toml no longer asks for it", out)
+        self.assertIn(
+            "DRIFT .claude/skills/brainrc-work/: in brainrc.lock, but brainrc.toml no longer asks for it", out
+        )
         self.assertIn("DRIFT CLAUDE.md: brainrc's block is in brainrc.lock, but brainrc.toml no longer asks", out)
         self.assertNotIn(".agents/skills/brainrc-work/", out)
 
@@ -119,8 +128,9 @@ class ProjectCheckTest(CheckCase):
 
     def test_a_tampered_lock_output_is_caught_when_every_pack_is_here(self):
         lock_file = self.proj / "brainrc.lock"
-        text = re.sub(r'(".agents/skills/team-deploy/SKILL.md" = "sha256:)[0-9a-f]{64}', r"\g<1>" + "3" * 64,
-                      self.lock_text)
+        text = re.sub(
+            r'(".agents/skills/team-deploy/SKILL.md" = "sha256:)[0-9a-f]{64}', r"\g<1>" + "3" * 64, self.lock_text
+        )
         lock_file.write_text(text)
         out = self.check(code=1)
         self.assertIn(".agents/skills/team-deploy/SKILL.md: the packs at their locked state don't produce", out)

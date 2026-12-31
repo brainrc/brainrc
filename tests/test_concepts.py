@@ -1,4 +1,5 @@
 """The README opens with one sentence on what brainrc is, and docs/concepts.md defines its words (#296)."""
+
 import re
 import unittest
 from pathlib import Path

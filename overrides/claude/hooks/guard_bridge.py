@@ -7,6 +7,7 @@ same pack [[guard.deny]] and [[guard.ask]] rules from $BRAINRC_HOME/guard-rules.
 unwrapping of `bash -c` and `$(...)`. A guard that can't run, or replies with something it can't
 read, counts as no objection, as a broken Claude Code hook does.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -70,8 +71,10 @@ def blocked(decision: str, reason: str, harness: str) -> str:
     """What the model and the user read when a harness that can't ask blocks the call instead."""
     if decision == "deny":
         return reason
-    return (f"{reason} {harness} can't reliably ask for approval here, so this is blocked; "
-            "ask the user to run it themselves.")
+    return (
+        f"{reason} {harness} can't reliably ask for approval here, so this is blocked; "
+        "ask the user to run it themselves."
+    )
 
 
 def shell_calls(command: str) -> list[tuple[str, str, dict]]:
@@ -115,7 +118,7 @@ def split_mcp(rest: str, servers: set[str]) -> tuple[str, str]:
     fits = [s for s in servers if rest.startswith(s + "_") and len(rest) > len(s) + 1]
     if fits:
         server = max(fits, key=len)
-        return server, rest[len(server) + 1:]
+        return server, rest[len(server) + 1 :]
     server, _, tool = rest.partition("_")
     return server, tool
 

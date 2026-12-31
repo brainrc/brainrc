@@ -1,4 +1,5 @@
 """docs/roadmap.md is the epic list (#203), grouped by release gate (#300): one line per epic."""
+
 import re
 import unittest
 from pathlib import Path
@@ -8,7 +9,9 @@ ROADMAP = Path(__file__).resolve().parent.parent / "docs/roadmap.md"
 GATES = ("Gate A: public launch", "Gate B: v1.0", "Gate C: team adoption")
 WAITING = "Open, with every sub-issue closed"
 GROUPS = (*GATES, WAITING)
-EPIC = re.compile(r"^- \*\*(?P<id>[A-Z]\d+)\*\* \[[^\]]+\]\(https://github\.com/brainrc/brainrc/issues/(?P<n>\d+)\)(?::\s+\S.*)?$")
+EPIC = re.compile(
+    r"^- \*\*(?P<id>[A-Z]\d+)\*\* \[[^\]]+\]\(https://github\.com/brainrc/brainrc/issues/(?P<n>\d+)\)(?::\s+\S.*)?$"
+)
 
 
 class RoadmapTest(unittest.TestCase):
@@ -18,7 +21,9 @@ class RoadmapTest(unittest.TestCase):
 
     def test_every_item_is_an_epic_with_its_issue_link(self):
         bad = [line for line in self.items if not EPIC.match(line)]
-        self.assertEqual(bad, [], "each roadmap item: - **<ID>** [title](https://github.com/brainrc/brainrc/issues/N): goal")
+        self.assertEqual(
+            bad, [], "each roadmap item: - **<ID>** [title](https://github.com/brainrc/brainrc/issues/N): goal"
+        )
 
     def test_ids_and_issues_are_unique(self):
         found = [EPIC.match(line) for line in self.items]

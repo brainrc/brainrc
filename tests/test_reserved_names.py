@@ -1,5 +1,5 @@
 """validate rejects core skills that take a reserved built-in name (149.2, AC1-AC3)."""
-import shutil
+
 import sys
 import tempfile
 import unittest
@@ -32,6 +32,7 @@ class ReservedNamesTest(TempRepoCase):
                 finally:
                     (self.repo / "packs/gatework/skills" / name / "SKILL.md").unlink()
                     (self.repo / "packs/gatework/skills" / name).rmdir()
+
 
 class ReservedNamesPackTest(TempRepoCase):
     def setUp(self):

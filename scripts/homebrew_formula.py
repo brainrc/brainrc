@@ -11,6 +11,7 @@ network calls. brainrc needs nothing outside the standard library, so the formul
 Exits 1 on a bad input or a PyPI listing without the sdist yet, which a later try may fix, and 3
 when PyPI's sdist has another sha256 than SDIST, which no retry fixes.
 """
+
 import argparse
 import hashlib
 import json
@@ -22,7 +23,7 @@ NAME = re.compile(r"^brainrc-(\d+\.\d+\.\d+)\.tar\.gz$")
 SOURCE_URL = "https://files.pythonhosted.org/packages/source/b/brainrc/brainrc-{version}.tar.gz"
 PYTHON = "python@3.13"
 
-FORMULA = '''# Written by brainrc's release workflow (scripts/homebrew_formula.py in brainrc/brainrc).
+FORMULA = """# Written by brainrc's release workflow (scripts/homebrew_formula.py in brainrc/brainrc).
 # Edits here are overwritten on the next release.
 class Brainrc < Formula
   include Language::Python::Virtualenv
@@ -50,7 +51,7 @@ class Brainrc < Formula
     assert_equal "brainrc #{{version}}", shell_output("#{{bin}}/brainrc --version").strip
   end
 end
-'''
+"""
 
 
 class FormulaError(Exception):
@@ -107,8 +108,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("sdist", type=Path)
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--url", help="where the formula downloads the sdist")
-    src.add_argument("--pypi-json", type=Path, help="PyPI's JSON for the version: use its sdist URL, "
-                     "after checking its sha256")
+    src.add_argument(
+        "--pypi-json", type=Path, help="PyPI's JSON for the version: use its sdist URL, after checking its sha256"
+    )
     ap.add_argument("--out", type=Path, help="write the formula here instead of printing it")
     args = ap.parse_args(argv)
     try:

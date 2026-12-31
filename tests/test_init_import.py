@@ -1,5 +1,5 @@
 """`brainrc init` offers import and a starter profile, and shows counts before writing (#297)."""
-import argparse
+
 import contextlib
 import io
 import os
@@ -37,7 +37,9 @@ class StarterTextTest(unittest.TestCase):
 
     def test_a_starter_clears_the_old_app_starters_gatework_excludes(self):
         # Gatework 0.9 dropped the infra skills the app starter used to exclude (#318).
-        text = 'profile = "recommended"\nexclude = ["skills/mine", ' + ", ".join(f'"{p}"' for p in OLD_APP_EXCLUDE) + "]\n"
+        text = (
+            'profile = "recommended"\nexclude = ["skills/mine", ' + ", ".join(f'"{p}"' for p in OLD_APP_EXCLUDE) + "]\n"
+        )
         self.assertEqual(starter_text(text, "app"), 'profile = "recommended"\nexclude = ["skills/mine"]\n')
 
     def test_set_exclude_replaces_a_multi_line_array_and_removes_an_empty_one(self):
@@ -187,8 +189,10 @@ class InitImportTest(TempRepoCase):
         self.assertEqual(code, 0, out)
         self.assertIn("isn't a folder, so init leaves it", out)
         self.assertEqual(self.pack.read_text(), "not a folder\n")
-        self.assertNotIn("imported", (self.repo / "packs.local.toml").read_text()
-                         if (self.repo / "packs.local.toml").exists() else "")
+        self.assertNotIn(
+            "imported",
+            (self.repo / "packs.local.toml").read_text() if (self.repo / "packs.local.toml").exists() else "",
+        )
 
     def test_a_link_to_what_brainrc_renders_is_not_offered(self):
         roots = [brainrc.config.REPO]

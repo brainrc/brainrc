@@ -1,5 +1,6 @@
 """The pack API version (#174): packs pin `requires_api`, which core content releases never break,
 and the frozen contract fails the tests when it changes without PACK_API moving."""
+
 import json
 import sys
 import tempfile
@@ -27,12 +28,23 @@ class FrozenContractTest(unittest.TestCase):
 
     def test_the_contract_covers_what_packs_rely_on(self):
         entries = packapi.contract()
-        for expected in ('pack.toml requires_api: type "string"', 'pack.toml guard.deny[]: requires reason',
-                         "kind skills", "layout mcp/servers.toml", "validator render_extensions",
-                         'mcp/servers.toml servers.*.command: type "string"'):
+        for expected in (
+            'pack.toml requires_api: type "string"',
+            "pack.toml guard.deny[]: requires reason",
+            "kind skills",
+            "layout mcp/servers.toml",
+            "validator render_extensions",
+            'mcp/servers.toml servers.*.command: type "string"',
+        ):
             self.assertIn(expected, entries)
-        self.assertFalse([e for e in entries if "description" in e and "frontmatter" not in e
-                          and e != 'pack.toml description: type "string"'], "descriptions are prose, not contract")
+        self.assertFalse(
+            [
+                e
+                for e in entries
+                if "description" in e and "frontmatter" not in e and e != 'pack.toml description: type "string"'
+            ],
+            "descriptions are prose, not contract",
+        )
 
     def test_validator_calls_and_schema_combinators_are_in_it(self):
         entries = packapi.contract()
@@ -69,8 +81,13 @@ class FrozenContractTest(unittest.TestCase):
         with mock.patch.dict(packapi.FROZEN, {"1.0": "0" * 64}):
             problems = packapi.check()
         self.assertEqual(len(problems), 1, problems)
-        self.assertTrue(problems[0].startswith("docs/schemas/pack-api/1.0.json changed, but a released "
-                                               "pack API never changes: restore it, then bump PACK_API"), problems)
+        self.assertTrue(
+            problems[0].startswith(
+                "docs/schemas/pack-api/1.0.json changed, but a released "
+                "pack API never changes: restore it, then bump PACK_API"
+            ),
+            problems,
+        )
 
 
 class VersionHistoryTest(unittest.TestCase):
@@ -88,8 +105,11 @@ class VersionHistoryTest(unittest.TestCase):
             text = packapi.render(version, entries)
             (self.dir / f"{version}.json").write_text(text)
             frozen[version] = packapi.digest(text)
-        with mock.patch.object(packapi, "frozen_path", lambda v: self.dir / f"{v}.json"), \
-             mock.patch.object(packapi, "FROZEN", frozen), mock.patch.object(packapi, "PACK_API", current):
+        with (
+            mock.patch.object(packapi, "frozen_path", lambda v: self.dir / f"{v}.json"),
+            mock.patch.object(packapi, "FROZEN", frozen),
+            mock.patch.object(packapi, "PACK_API", current),
+        ):
             return packapi.check()
 
     def test_a_minor_bump_that_adds_passes(self):
@@ -98,8 +118,9 @@ class VersionHistoryTest(unittest.TestCase):
     def test_a_minor_bump_that_drops_fails(self):
         live = packapi.contract()
         problems = self.check({"1.0": live + ["layout gone.toml"], "1.1": live}, "1.1")
-        self.assertEqual(problems, ["pack API 1.1 drops what 1.0 promised, so it needs a MAJOR bump: "
-                                    "['layout gone.toml']"])
+        self.assertEqual(
+            problems, ["pack API 1.1 drops what 1.0 promised, so it needs a MAJOR bump: ['layout gone.toml']"]
+        )
 
     def test_a_major_bump_may_drop(self):
         live = packapi.contract()

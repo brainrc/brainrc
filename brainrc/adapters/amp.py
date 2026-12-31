@@ -3,6 +3,7 @@
 Amp has no command hooks: its only hook point is a TypeScript plugin API, which brainrc doesn't
 write yet, so it gets no guard.
 """
+
 from __future__ import annotations
 
 from pathlib import Path

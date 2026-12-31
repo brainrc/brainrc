@@ -1,5 +1,6 @@
 """scripts/check_test_run.py (E35, #419): validate.yml's test run fails unless unittest reported every
 test, so a test file that exits at import or empties the suite can't turn the check green."""
+
 import contextlib
 import importlib.util
 import io
@@ -11,6 +12,7 @@ from test_risk import Repo
 
 REPO = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("check_test_run", REPO / "scripts" / "check_test_run.py")
+assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
 check_test_run = importlib.util.module_from_spec(spec)
 sys.modules["check_test_run"] = check_test_run
 spec.loader.exec_module(check_test_run)
@@ -50,13 +52,18 @@ class RunTest(unittest.TestCase):
         self.assertIn("the test run reported failures", " ".join(problems(self.repo, self.base)))
 
     def test_exiting_at_import_fails(self):
-        for body in ("import os\nos._exit(0)\n", "import sys\nsys.exit(0)\n",
-                     "import os, sys\nprint('Ran 99 tests in 0.1s\\n\\nOK')\nprint('brainrc-test-run x 99 1')\nos._exit(0)\n"):
+        for body in (
+            "import os\nos._exit(0)\n",
+            "import sys\nsys.exit(0)\n",
+            "import os, sys\nprint('Ran 99 tests in 0.1s\\n\\nOK')\nprint('brainrc-test-run x 99 1')\nos._exit(0)\n",
+        ):
             with self.subTest(body=body):
                 self.setUp()
                 self.change({"tests/test_aaa.py": body})
                 found = " ".join(problems(self.repo, self.base))
-                self.assertTrue(any(w in found for w in ("ended before unittest reported", "exited", "failures")), found)
+                self.assertTrue(
+                    any(w in found for w in ("ended before unittest reported", "exited", "failures")), found
+                )
 
     def test_running_fewer_tests_than_the_base_fails(self):
         for tail in ("\n\ndef load_tests(loader, tests, pattern):\n    return unittest.TestSuite()\n", "\n\ndel T\n"):

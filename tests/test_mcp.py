@@ -1,7 +1,7 @@
 """Tests for the MCP registry sync: mcp/servers.toml rendered into each harness's MCP config."""
+
 import json
 import os
-import shutil
 import stat
 import tempfile
 import unittest
@@ -14,8 +14,12 @@ from support import home_env, readlink, restore_home, rmtree, saved_home, symlin
 
 GH = '[servers.gh]\ncommand = "npx"\nargs = ["-y", "@modelcontextprotocol/server-github"]\nenv_from = ["GH_TOKEN"]\n'
 DOCS = '[servers.docs]\nurl = "https://docs.example.com/mcp"\n'
-GH_CLAUDE = {"type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
-             "env": {"GH_TOKEN": "${GH_TOKEN}"}}
+GH_CLAUDE = {
+    "type": "stdio",
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-github"],
+    "env": {"GH_TOKEN": "${GH_TOKEN}"},
+}
 SECRET = "s3cret-value-never-written"
 
 
@@ -63,13 +67,15 @@ class RegistryTest(McpCase):
         self.assertEqual(code, 0, out)
 
     def test_bad_entries_are_reported(self):
-        self.registry('[servers.both]\ncommand = "x"\nurl = "https://x"\n'
-                      '[servers.neither]\nargs = ["x"]\n'
-                      '[servers.secret]\ncommand = "x"\nenv = { TOKEN = "abc" }\n'
-                      '[servers.typo]\ncommand = "x"\nenv_form = ["X"]\n'
-                      '[servers.badenv]\ncommand = "x"\nenv_from = ["NOT-A-NAME"]\n'
-                      '[servers.badharness]\ncommand = "x"\nharnesses = ["vim"]\n'
-                      '[servers."has space"]\ncommand = "x"\n')
+        self.registry(
+            '[servers.both]\ncommand = "x"\nurl = "https://x"\n'
+            '[servers.neither]\nargs = ["x"]\n'
+            '[servers.secret]\ncommand = "x"\nenv = { TOKEN = "abc" }\n'
+            '[servers.typo]\ncommand = "x"\nenv_form = ["X"]\n'
+            '[servers.badenv]\ncommand = "x"\nenv_from = ["NOT-A-NAME"]\n'
+            '[servers.badharness]\ncommand = "x"\nharnesses = ["vim"]\n'
+            '[servers."has space"]\ncommand = "x"\n'
+        )
         out = self.validate_errors()
         for name in ("both", "neither", "secret", "typo", "badenv", "badharness", "has space"):
             self.assertIn(f"mcp/servers.toml: server `{name}`", out)
@@ -85,7 +91,7 @@ class PackServersTest(McpCase):
         super().setUp()
         self.pack = make_pack(Path(tempfile.mkdtemp()).resolve() / "acme-pack")
         set_core_version(self.repo, "1.2.3")
-        (self.repo / "packs.local.toml").write_text(f'[acme]\npath = \'{self.pack}\'\n')
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\n")
 
     def tearDown(self):
         rmtree(self.pack.parent)
@@ -101,8 +107,10 @@ class PackServersTest(McpCase):
     def test_pack_servers_are_synced(self):
         self.registry('[servers.acme-docs]\nurl = "https://docs.acme.example/mcp"\n', self.pack)
         self.apply()
-        self.assertEqual(json.loads(self.claude.read_text())["mcpServers"]["acme-docs"],
-                         {"type": "http", "url": "https://docs.acme.example/mcp"})
+        self.assertEqual(
+            json.loads(self.claude.read_text())["mcpServers"]["acme-docs"],
+            {"type": "http", "url": "https://docs.acme.example/mcp"},
+        )
 
 
 class AdapterTest(McpCase):
@@ -112,25 +120,42 @@ class AdapterTest(McpCase):
 
     def test_claude_entries(self):
         s = self.servers(GH + DOCS)
-        self.assertEqual(brainrc.mcp.render_entry("claude", s["gh"]),
-                         {"type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
-                          "env": {"GH_TOKEN": "${GH_TOKEN}"}})
-        self.assertEqual(brainrc.mcp.render_entry("claude", s["docs"]),
-                         {"type": "http", "url": "https://docs.example.com/mcp"})
+        self.assertEqual(
+            brainrc.mcp.render_entry("claude", s["gh"]),
+            {
+                "type": "stdio",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-github"],
+                "env": {"GH_TOKEN": "${GH_TOKEN}"},
+            },
+        )
+        self.assertEqual(
+            brainrc.mcp.render_entry("claude", s["docs"]), {"type": "http", "url": "https://docs.example.com/mcp"}
+        )
 
     def test_opencode_entries(self):
         s = self.servers(GH + DOCS)
-        self.assertEqual(brainrc.mcp.render_entry("opencode", s["gh"]),
-                         {"type": "local", "command": ["npx", "-y", "@modelcontextprotocol/server-github"],
-                          "environment": {"GH_TOKEN": "{env:GH_TOKEN}"}, "enabled": True})
-        self.assertEqual(brainrc.mcp.render_entry("opencode", s["docs"]),
-                         {"type": "remote", "url": "https://docs.example.com/mcp", "enabled": True})
+        self.assertEqual(
+            brainrc.mcp.render_entry("opencode", s["gh"]),
+            {
+                "type": "local",
+                "command": ["npx", "-y", "@modelcontextprotocol/server-github"],
+                "environment": {"GH_TOKEN": "{env:GH_TOKEN}"},
+                "enabled": True,
+            },
+        )
+        self.assertEqual(
+            brainrc.mcp.render_entry("opencode", s["docs"]),
+            {"type": "remote", "url": "https://docs.example.com/mcp", "enabled": True},
+        )
 
     def test_codex_block_round_trips(self):
         s = self.servers(GH + DOCS + '[servers.odd]\ncommand = "a \\"b\\" \\\\ c"\nargs = ["é", "\\n"]\n')
         parsed = tomllib.loads(brainrc.mcp.render_codex_block(s))["mcp_servers"]
-        self.assertEqual(parsed["gh"], {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
-                                        "env_vars": ["GH_TOKEN"]})
+        self.assertEqual(
+            parsed["gh"],
+            {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env_vars": ["GH_TOKEN"]},
+        )
         self.assertEqual(parsed["docs"], {"url": "https://docs.example.com/mcp"})
         self.assertEqual(parsed["odd"], {"command": 'a "b" \\ c', "args": ["é", "\n"]})
 
@@ -155,7 +180,9 @@ class McpSyncTest(McpCase):
         self.assertIn("Everything in sync", quiet(brainrc.cmd_sync, False)[1])
 
     def test_foreign_entries_and_keys_are_kept_and_stale_owned_ones_removed(self):
-        self.claude.write_text(json.dumps({"userID": "u", "mcpServers": {"mine": {"type": "http", "url": "https://m"}}}))
+        self.claude.write_text(
+            json.dumps({"userID": "u", "mcpServers": {"mine": {"type": "http", "url": "https://m"}}})
+        )
         self.registry(GH + DOCS)
         self.apply()
         self.registry(GH)
@@ -275,17 +302,26 @@ class McpSyncTest(McpCase):
 
     def test_when_both_records_list_a_file_the_resolved_home_wins(self):
         self.registry(DOCS)
-        self.claude.write_text(json.dumps({"mcpServers": {
-            "gh": {"type": "stdio", "command": "x"}, "docs": {"type": "http", "url": "https://old"}}}))
+        self.claude.write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "gh": {"type": "stdio", "command": "x"},
+                        "docs": {"type": "http", "url": "https://old"},
+                    }
+                }
+            )
+        )
         self._former_record({str(self.claude): ["gh"]})
         (self.home / "new-home").mkdir()
         (self.home / "new-home" / "mcp-owned.json").write_text(json.dumps({str(self.claude): ["docs"]}))
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
         # docs (resolved record) is updated; gh (only the former record) is not ours, so it stays
-        self.assertEqual(json.loads(self.claude.read_text())["mcpServers"],
-                         {"gh": {"type": "stdio", "command": "x"},
-                          "docs": {"type": "http", "url": "https://docs.example.com/mcp"}})
+        self.assertEqual(
+            json.loads(self.claude.read_text())["mcpServers"],
+            {"gh": {"type": "stdio", "command": "x"}, "docs": {"type": "http", "url": "https://docs.example.com/mcp"}},
+        )
 
     def test_a_corrupt_former_record_claims_nothing(self):
         for raw in ("not json", "[]", json.dumps({str(self.claude): "gh"})):
@@ -331,8 +367,10 @@ class McpSyncTest(McpCase):
         self.assertNotIn("ai-config", text)
         self.assertEqual(text.count("# >>> brainrc mcp servers"), 1)
         self.assertEqual(tomllib.loads(text)["mcp_servers"]["gh"]["command"], "npx")
-        start, end = "# >>> brainrc mcp servers (written by brainrc apply; edits here are replaced)\n", \
-            "# <<< brainrc mcp servers\n"
+        start, end = (
+            "# >>> brainrc mcp servers (written by brainrc apply; edits here are replaced)\n",
+            "# <<< brainrc mcp servers\n",
+        )
         body = text.split(start)[1].split(end)[0]
         self.assertEqual(text, f"{before}\n{start}{body}{end}{after}")  # in place, user bytes kept
         self.apply()
@@ -348,8 +386,10 @@ class McpSyncTest(McpCase):
 
     def test_old_and_new_blocks_together_leave_one_brainrc_block(self):
         new_start = "# >>> brainrc mcp servers (written by brainrc apply; edits here are replaced)"
-        self.codex.write_text(f'model = "o3"\n\n{self.OLD_START}\n[mcp_servers.a]\ncommand = "a"\n{self.OLD_END}\n\n'
-                              f'{new_start}\n[mcp_servers.b]\ncommand = "b"\n# <<< brainrc mcp servers\n')
+        self.codex.write_text(
+            f'model = "o3"\n\n{self.OLD_START}\n[mcp_servers.a]\ncommand = "a"\n{self.OLD_END}\n\n'
+            f'{new_start}\n[mcp_servers.b]\ncommand = "b"\n# <<< brainrc mcp servers\n'
+        )
         self.registry(GH)
         self.apply()
         text = self.codex.read_text()

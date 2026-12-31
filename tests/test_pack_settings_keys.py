@@ -1,5 +1,6 @@
 """Packs own the permission entries their settings fragment adds (#142): tracked per settings file,
 and removed, exactly those, when the pack is disabled or brainrc is uninstalled."""
+
 import json
 import unittest
 
@@ -8,6 +9,7 @@ from brainrc.settings import merge_settings, owned_permissions
 
 from support import home_env, restore_home, saved_home
 from test_brainrc import TempRepoCase, install_harnesses, quiet
+import brainrc.permissions
 
 ACME_PERMS = {"allow": ["Bash(acme-status:*)", "Bash(ls:*)"], "deny": ["Bash(acme-deploy prod:*)"]}
 
@@ -30,7 +32,9 @@ class MergePermissionsTest(unittest.TestCase):
         owned = owned_permissions({}, frag, {})
         self.assertEqual(owned_permissions(once, frag, owned), owned)
         self.assertEqual(merge_settings(once, {}, owned=owned), {})
-        self.assertEqual(merge_settings({"permissions": {"allow": []}}, {}, owned=owned), {"permissions": {"allow": []}})
+        self.assertEqual(
+            merge_settings({"permissions": {"allow": []}}, {}, owned=owned), {"permissions": {"allow": []}}
+        )
 
     def test_a_value_that_is_not_an_object_or_list_is_left_alone(self):
         frag = {"permissions": {"allow": ["Bash(x)"]}}
@@ -42,6 +46,7 @@ class MergePermissionsTest(unittest.TestCase):
 class WantedPermissionsTest(TempRepoCase):
     def test_a_string_where_a_list_belongs_is_skipped_not_split(self):
         from brainrc.plan import SettingsMerge
+
         frags = []
         for name, perms in (("a", {"allow": "Bash(x)"}), ("b", {"allow": ["Read"]})):
             f = self.repo / f"{name}.json"
@@ -59,7 +64,7 @@ class DisablePackTest(TempRepoCase):
         self.old_home = saved_home()
         self.home = self.settings_home.parent / "home"
         self.home.mkdir()
-        restore_home(home_env(self.home))
+        restore_home(home_env(self.home))  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         install_harnesses(self.home)
         brainrc.permissions.ASSUME_YES = True
         for name, perms in (("acme", ACME_PERMS), ("ops", {"allow": ["Bash(acme-status:*)"]})):
@@ -78,7 +83,8 @@ class DisablePackTest(TempRepoCase):
     def enable(self, acme: bool = True, ops: bool = False) -> None:
         (self.repo / "packs.local.toml").write_text(
             f'[acme]\npath = "packs/acme"\nenabled = {str(acme).lower()}\n'
-            f'[ops]\npath = "packs/ops"\nenabled = {str(ops).lower()}\n')
+            f'[ops]\npath = "packs/ops"\nenabled = {str(ops).lower()}\n'
+        )
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
 
@@ -87,8 +93,9 @@ class DisablePackTest(TempRepoCase):
 
     def test_disabling_removes_exactly_what_it_added(self):
         self.enable()
-        self.assertEqual(self.perms(), {"allow": ["Read", "Bash(ls:*)", "Bash(acme-status:*)"],
-                                        "deny": ["Bash(acme-deploy prod:*)"]})
+        self.assertEqual(
+            self.perms(), {"allow": ["Read", "Bash(ls:*)", "Bash(acme-status:*)"], "deny": ["Bash(acme-deploy prod:*)"]}
+        )
         code, out = quiet(brainrc.cmd_sync, False)
         self.assertIn("Everything in sync", out)
         self.enable(acme=False)
@@ -119,7 +126,7 @@ class SandboxTest(TempRepoCase):
         self.old_home = saved_home()
         self.home = self.settings_home.parent / "home"
         self.home.mkdir()
-        restore_home(home_env(self.home))
+        restore_home(home_env(self.home))  # pyright: ignore[reportArgumentType] - test code: a wrong type fails the test
         install_harnesses(self.home)
         brainrc.permissions.ASSUME_YES = True
         pack = self.repo / "packs/acme"
@@ -127,7 +134,8 @@ class SandboxTest(TempRepoCase):
         (pack / "pack.toml").write_text(
             'name = "acme"\nrequires_core = ">=0"\n'
             '[[guard.deny]]\npath = "~/.acme/credentials"\nreason = "acme keys"\n'
-            '[[guard.deny]]\nhost = "*.acme.example"\nreason = "acme internal"\n')
+            '[[guard.deny]]\nhost = "*.acme.example"\nreason = "acme internal"\n'
+        )
         self.settings = self.home / ".claude/settings.json"
         self.settings.write_text(json.dumps({"sandbox": {"enabled": True, "filesystem": {"denyRead": ["~/.ssh"]}}}))
 
@@ -146,10 +154,14 @@ class SandboxTest(TempRepoCase):
 
     def test_apply_adds_them_keeps_the_users_and_disabling_takes_them_out(self):
         self.enable(True)
-        self.assertEqual(self.box(), {"enabled": True,
-                                      "filesystem": {"denyRead": ["~/.ssh", "~/.acme/credentials"],
-                                                     "denyWrite": ["~/.acme/credentials"]},
-                                      "network": {"deniedDomains": ["*.acme.example"]}})
+        self.assertEqual(
+            self.box(),
+            {
+                "enabled": True,
+                "filesystem": {"denyRead": ["~/.ssh", "~/.acme/credentials"], "denyWrite": ["~/.acme/credentials"]},
+                "network": {"deniedDomains": ["*.acme.example"]},
+            },
+        )
         code, out = quiet(brainrc.cmd_sync, False)
         self.assertIn("Everything in sync", out)
         self.enable(False)
@@ -175,15 +187,25 @@ class SandboxTest(TempRepoCase):
 
     def test_every_fragments_sandbox_lists_are_joined(self):
         from brainrc.plan import SettingsMerge
+
         frags = []
-        for name, box in (("a", {"enabled": True}), ("b", {"filesystem": {"denyRead": ["~/.b"]}}),
-                          ("c", {"enabled": False, "filesystem": {"denyRead": ["~/.c", "~/.b"]}})):
+        for name, box in (
+            ("a", {"enabled": True}),
+            ("b", {"filesystem": {"denyRead": ["~/.b"]}}),
+            ("c", {"enabled": False, "filesystem": {"denyRead": ["~/.c", "~/.b"]}}),
+        ):
             f = self.repo / f"{name}.json"
             f.write_text(json.dumps({"sandbox": box}))
             frags.append((f, None))
         merge = SettingsMerge("claude", self.settings, frags, sandbox={"network": {"deniedDomains": ["x.example"]}})
-        self.assertEqual(merge.wanted()["sandbox"], {"enabled": True, "filesystem": {"denyRead": ["~/.b", "~/.c"]},
-                                                     "network": {"deniedDomains": ["x.example"]}})
+        self.assertEqual(
+            merge.wanted()["sandbox"],
+            {
+                "enabled": True,
+                "filesystem": {"denyRead": ["~/.b", "~/.c"]},
+                "network": {"deniedDomains": ["x.example"]},
+            },
+        )
 
     def test_merge_leaves_a_sandbox_that_is_not_an_object_alone(self):
         frag = {"sandbox": {"network": {"deniedDomains": ["acme.example"]}}}

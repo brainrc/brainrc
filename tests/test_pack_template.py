@@ -12,12 +12,14 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_brainrc import REPO, TempRepoCase, brainrc, quiet  # noqa: E402
+import brainrc.facts  # noqa: E402
 
 TEMPLATE = REPO / "examples" / "pack-template"
 
 
 def load():
     spec = importlib.util.spec_from_file_location("pack_template", REPO / "scripts" / "pack_template.py")
+    assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -35,8 +37,9 @@ class SyncTest(unittest.TestCase):
             (copy / "rules/10-mypack.md").write_text("# changed\n", encoding="utf-8")
             (copy / "notes.md").write_text("mine\n", encoding="utf-8")
             (copy / "AGENTS.md").unlink()
-            self.assertEqual(sorted(mod.differences(copy)),
-                             ["differs rules/10-mypack.md", "extra notes.md", "missing AGENTS.md"])
+            self.assertEqual(
+                sorted(mod.differences(copy)), ["differs rules/10-mypack.md", "extra notes.md", "missing AGENTS.md"]
+            )
 
     def test_pins_a_release_tag_everywhere(self):
         mod = load()

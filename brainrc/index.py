@@ -8,6 +8,7 @@ the tag into a staging clone, checks the commit and the pack API, validates the 
 installed, and only then hands it to apply, which links it and records its commit in brainrc.lock.
 Packs already in packs.toml / packs.local.toml by `git` + `ref` are untouched by any of this.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -105,8 +106,10 @@ def load(where: str | None = None) -> list[Entry]:
     except (OSError, ValueError) as e:
         raise ConfigError(f"index {where}: {INDEX_FILE} isn't readable JSON: {e}") from None
     if isinstance(data, dict) and isinstance(data.get("version"), int) and data["version"] > INDEX_VERSION:
-        raise ConfigError(f"index {where}: {INDEX_FILE} version {data['version']} is newer than this "
-                          f"brainrc reads ({INDEX_VERSION}); upgrade brainrc")
+        raise ConfigError(
+            f"index {where}: {INDEX_FILE} version {data['version']} is newer than this "
+            f"brainrc reads ({INDEX_VERSION}); upgrade brainrc"
+        )
     problems = schema.errors(data, schema.load("packs.json"))
     if problems:
         raise ConfigError(f"index {where}: {INDEX_FILE}: " + "; ".join(printable(p) for p in problems[:5]))
@@ -191,6 +194,7 @@ def cmd_search(words: list[str], where: str | None = None) -> int:
 
 # ---------- add ----------
 
+
 def staging_root(entry: Entry) -> Path:
     """The pack's root in its staging clone, beside the clones apply links."""
     return in_clone(entry.cfg(), config.settings_home() / "index" / "staging" / entry.name)
@@ -202,21 +206,22 @@ def current(entry: Entry) -> dict | None:
     cfg = _layered("packs").get(entry.name)
     if cfg is None:
         return None
-    same = "git" in cfg and lock.clean_url(str(cfg["git"])) == lock.clean_url(entry.git) \
-        and subdir(cfg) == entry.subdir
+    same = "git" in cfg and lock.clean_url(str(cfg["git"])) == lock.clean_url(entry.git) and subdir(cfg) == entry.subdir
     if not same:
         origin = f"path {cfg['path']}" if "path" in cfg else f"{cfg.get('git')} {subdir(cfg)}".strip()
-        raise ConfigError(f"a pack named `{entry.name}` is already set up from {printable(origin)}; "
-                          "remove its table from packs.local.toml first")
+        raise ConfigError(
+            f"a pack named `{entry.name}` is already set up from {printable(origin)}; "
+            "remove its table from packs.local.toml first"
+        )
     return cfg
 
 
 def stage(entry: Entry) -> Path:
     """Fetch the entry's tag into the staging clone and check it: the index's commit, if given, and
     the pack's name. Returns the staged pack root."""
-    if (problem := entry.api_problem()):
+    if problem := entry.api_problem():
         raise ConfigError(f"pack {entry.name}: can't add it: {problem}")
-    if (problem := entry.tier_problem()):
+    if problem := entry.tier_problem():
         raise ConfigError(f"pack {entry.name}: can't add it: the index entry {problem}")
     root = staging_root(entry)
     clone = clone_root(entry.cfg(), root)
@@ -224,22 +229,29 @@ def stage(entry: Entry) -> Path:
     try:  # refs/tags/: a branch of the same name isn't a release
         fetch_pack(entry.name, {**entry.cfg(), "ref": f"refs/tags/{entry.tag}"}, root, depth=UPDATE_DEPTH)
     except ConfigError as e:
-        raise ConfigError(f"pack {entry.name}: no tag {printable(entry.tag)} fetched from "
-                          f"{printable(entry.git)}: {e}") from None
+        raise ConfigError(
+            f"pack {entry.name}: no tag {printable(entry.tag)} fetched from {printable(entry.git)}: {e}"
+        ) from None
     _record(clone, entry.cfg())  # what packs.local.toml will say, so apply takes the clone as fetched
     got = head(clone) or "?"
     if entry.commit and got != entry.commit:
-        raise ConfigError(f"pack {entry.name}: tag {printable(entry.tag)} is at {got[:12]}, but the index "
-                          f"pins {entry.commit[:12]}; the tag moved since it was indexed")
+        raise ConfigError(
+            f"pack {entry.name}: tag {printable(entry.tag)} is at {got[:12]}, but the index "
+            f"pins {entry.commit[:12]}; the tag moved since it was indexed"
+        )
     src = load_pack(root, entry.name)
     if src.name != entry.name:
         raise ConfigError(f"pack {entry.name}: its pack.toml says name `{printable(src.name)}`")
     if src.meta.get("id") in signing.OFFICIAL_PACK_IDS and entry.tier != "official":
-        raise ConfigError(f"pack {entry.name}: its pack.toml says it is the official pack "
-                          f"{src.meta['id']}, but the index lists it as {entry.tier}")
+        raise ConfigError(
+            f"pack {entry.name}: its pack.toml says it is the official pack "
+            f"{src.meta['id']}, but the index lists it as {entry.tier}"
+        )
     if entry.id and src.meta.get("id") != entry.id:
-        raise ConfigError(f"pack {entry.name}: the index says id {entry.id}, its pack.toml says "
-                          f"`{printable(str(src.meta.get('id', 'none')))}`")
+        raise ConfigError(
+            f"pack {entry.name}: the index says id {entry.id}, its pack.toml says "
+            f"`{printable(str(src.meta.get('id', 'none')))}`"
+        )
     return root
 
 
@@ -293,8 +305,10 @@ def install(entry: Entry, staged: Path) -> tuple[Path, Path | None, str | None]:
         raise config.toml_error(path, before or "", e) from None
     aside = target.with_name(f".{target.name}.before-add")
     if aside.exists():
-        raise ConfigError(f"an earlier add left the pack's old clone at {tilde(aside)}; move it back to "
-                          f"{tilde(target)} or delete it, then re-run")
+        raise ConfigError(
+            f"an earlier add left the pack's old clone at {tilde(aside)}; move it back to "
+            f"{tilde(target)} or delete it, then re-run"
+        )
     if target.exists():
         if (target / ".git").exists() and _git("status", "--porcelain", cwd=target).strip():
             raise ConfigError(f"pack {entry.name}: {target} has local changes; commit or discard them, then re-run")
@@ -357,4 +371,3 @@ def describe(entry: Entry) -> str:
     folder = f", folder {entry.subdir}" if entry.subdir else ""
     commit = f", commit {entry.commit[:12]}" if entry.commit else ""
     return f"{'ADD':9} {entry.name:9} {printable(entry.git)} ({printable(entry.tag)}{folder}{commit}, {entry.tier})"
-

@@ -1,8 +1,8 @@
 """Tests for scripts/retro_metrics.py: load one spec-agent run folder into a RunRecord (or Skipped)
 with per-run metrics. Unknown is None, never 0; invalid timestamps warn and are never clamped."""
+
 import copy
 import json
-import shutil
 import sys
 import tempfile
 import unittest
@@ -64,7 +64,7 @@ class RetroMetricsTest(unittest.TestCase):
     def load(self, state) -> RunRecord:
         rec = load_run(self.write(state))
         self.assertIsInstance(rec, RunRecord, rec)
-        return rec
+        return rec  # pyright: ignore[reportReturnType] - test code: a wrong type fails the test
 
     # AC4
     def test_complete_run_durations(self):
@@ -77,8 +77,7 @@ class RetroMetricsTest(unittest.TestCase):
     # AC18
     def test_wait_exceeding_total_flags_negative_agent_time(self):
         st = copy.deepcopy(COMPLETE)
-        st["metrics"]["gates"]["spec"] = {"presented_at": "2026-10-01T10:00:00Z",
-                                          "approved_at": "2026-10-01T12:40:00Z"}
+        st["metrics"]["gates"]["spec"] = {"presented_at": "2026-10-01T10:00:00Z", "approved_at": "2026-10-01T12:40:00Z"}
         rec = self.load(st)
         self.assertEqual(rec.total_minutes, 170)
         self.assertIsNone(rec.agent_minutes)
@@ -87,8 +86,7 @@ class RetroMetricsTest(unittest.TestCase):
 
     def test_wait_exceeding_stage_span_flags_negative_stage_minutes(self):
         st = copy.deepcopy(COMPLETE)
-        st["metrics"]["gates"]["spec"] = {"presented_at": "2026-10-01T10:00:00Z",
-                                          "approved_at": "2026-10-01T10:40:00Z"}
+        st["metrics"]["gates"]["spec"] = {"presented_at": "2026-10-01T10:00:00Z", "approved_at": "2026-10-01T10:40:00Z"}
         rec = self.load(st)
         self.assertIsNone(rec.stage_minutes["spec"])
         self.assertTrue(all(v is None or v >= 0 for v in rec.stage_minutes.values()))
@@ -98,8 +96,15 @@ class RetroMetricsTest(unittest.TestCase):
         rec = self.load(COMPLETE)
         self.assertEqual(
             rec.stage_minutes,
-            {"intake": 10, "spec": 30 - 10, "plan": 20 - 10, "implement": 60,
-             "verify": 10, "document": 10, "deliver": 0},
+            {
+                "intake": 10,
+                "spec": 30 - 10,
+                "plan": 20 - 10,
+                "implement": 60,
+                "verify": 10,
+                "document": 10,
+                "deliver": 0,
+            },
         )
 
     # AC5
@@ -131,10 +136,14 @@ class RetroMetricsTest(unittest.TestCase):
 
     # AC6
     def test_old_format_unknowns_are_none(self):
-        old = {"slug": "002-old", "stage": "done",
-               "metrics": {"started_at": "2026-10-01T10:00:00Z",
-                           "stage_started_at": {"intake": "2026-10-01T10:00:00Z",
-                                                "done": "2026-10-01T11:00:00Z"}}}
+        old = {
+            "slug": "002-old",
+            "stage": "done",
+            "metrics": {
+                "started_at": "2026-10-01T10:00:00Z",
+                "stage_started_at": {"intake": "2026-10-01T10:00:00Z", "done": "2026-10-01T11:00:00Z"},
+            },
+        }
         rec = self.load(old)
         self.assertEqual(rec.total_minutes, 60)
         self.assertIsNone(rec.wait_minutes)
@@ -192,14 +201,14 @@ class RetroMetricsTest(unittest.TestCase):
             with self.subTest(name):
                 res = load_run(self.write(None, slug="bad-" + name.replace(" ", "-"), raw=raw))
                 self.assertIsInstance(res, Skipped)
-                self.assertTrue(res.reason)
+                self.assertTrue(res.reason)  # pyright: ignore[reportAttributeAccessIssue] - test code: a wrong type fails the test
 
     def test_unreadable_missing_and_non_utf8(self):
         missing = self.root / "specs" / "nope"
         missing.mkdir(parents=True)
         res = load_run(missing)
         self.assertIsInstance(res, Skipped)
-        self.assertTrue(res.reason)
+        self.assertTrue(res.reason)  # pyright: ignore[reportAttributeAccessIssue] - test code: a wrong type fails the test
         run = self.root / "specs" / "bin"
         run.mkdir()
         (run / "state.json").write_bytes(b"\xff\xfe\x00")
@@ -309,20 +318,24 @@ class RetroMetricsTest(unittest.TestCase):
                 (run / name).write_text(text, encoding="utf-8")
         rec = load_run(run)
         self.assertIsInstance(rec, RunRecord, rec)
-        return rec
+        return rec  # pyright: ignore[reportReturnType] - test code: a wrong type fails the test
 
-    VERIFY = ("# Verify: x\n\n## Checks\n| Check | Command | Result |\n|---|---|---|\n"
-              "| Tests | `t` | pass |\n\n## Acceptance criteria\n"
-              "| Criterion | Evidence | Result |\n|---|---|---|\n"
-              "| AC1 | e | pass |\n| AC2 | e | fail |\n| AC3 | e | pass |\n\n## Notes\n")
+    VERIFY = (
+        "# Verify: x\n\n## Checks\n| Check | Command | Result |\n|---|---|---|\n"
+        "| Tests | `t` | pass |\n\n## Acceptance criteria\n"
+        "| Criterion | Evidence | Result |\n|---|---|---|\n"
+        "| AC1 | e | pass |\n| AC2 | e | fail |\n| AC3 | e | pass |\n\n## Notes\n"
+    )
     RETRO = "## Metrics\n| Metric | Value |\n|---|---|\n| Criteria passed | 5/6 |\n"
 
     def test_criteria_from_verify_table(self):
         self.assertEqual(self.run_with(verify=self.VERIFY).criteria_passed, "2/3")
 
     def test_criteria_result_column_found_by_header(self):
-        v = ("## Acceptance criteria\n| Criterion | Result | Evidence |\n|---|---|---|\n"
-             "| AC1 | pass | fail mentioned here |\n| AC2 | fail | pass in evidence |\n")
+        v = (
+            "## Acceptance criteria\n| Criterion | Result | Evidence |\n|---|---|---|\n"
+            "| AC1 | pass | fail mentioned here |\n| AC2 | fail | pass in evidence |\n"
+        )
         self.assertEqual(self.run_with(verify=v).criteria_passed, "1/2")
 
     def test_criteria_verify_wins_over_retro(self):
@@ -343,11 +356,13 @@ class RetroMetricsTest(unittest.TestCase):
         self.assertIsNone(self.run_with(retro=placeholder).criteria_passed)
 
     # AC9
-    LOG = ("## implementer \u00b7 T1 \u00b7 done\n2026-10-01T10:00:00Z\n\n**Open issues:** none\n\n"
-           "## implementer \u00b7 T2 \u00b7 blocked\n2026-10-01T10:05:00Z\n\n"
-           "**Did:** x\n\n**Open issues:** needs creds\n\n**Next:** ask\n\n"
-           "## reviewer \u00b7 T2 \u00b7 blocked\n2026-10-01T10:09:00Z\n\n**Did:** y\n\n"
-           "## reviewer \u00b7 T3 \u00b7 changes-requested\n2026-10-01T10:10:00Z\n")
+    LOG = (
+        "## implementer \u00b7 T1 \u00b7 done\n2026-10-01T10:00:00Z\n\n**Open issues:** none\n\n"
+        "## implementer \u00b7 T2 \u00b7 blocked\n2026-10-01T10:05:00Z\n\n"
+        "**Did:** x\n\n**Open issues:** needs creds\n\n**Next:** ask\n\n"
+        "## reviewer \u00b7 T2 \u00b7 blocked\n2026-10-01T10:09:00Z\n\n**Did:** y\n\n"
+        "## reviewer \u00b7 T3 \u00b7 changes-requested\n2026-10-01T10:10:00Z\n"
+    )
 
     def test_blocked_stops_from_log(self):
         rec = self.run_with(log=self.LOG)
@@ -380,16 +395,20 @@ class RetroMetricsTest(unittest.TestCase):
     def test_earlier_block_then_done_then_blocked_last_counts_twice(self):
         st = copy.deepcopy(COMPLETE)
         st["blocked"] = {"reason": "cur"}
-        log = ("## implementer \u00b7 T1 \u00b7 blocked\n\n**Open issues:** old\n\n"
-               "## implementer \u00b7 T1 \u00b7 done\n\n**Open issues:** none\n\n"
-               "## implementer \u00b7 T2 \u00b7 blocked\n\n**Open issues:** now\n")
+        log = (
+            "## implementer \u00b7 T1 \u00b7 blocked\n\n**Open issues:** old\n\n"
+            "## implementer \u00b7 T1 \u00b7 done\n\n**Open issues:** none\n\n"
+            "## implementer \u00b7 T2 \u00b7 blocked\n\n**Open issues:** now\n"
+        )
         self.assertEqual(self.run_with(log=log, state=st).blocked_stops, ["cur", "old"])
 
     def test_blocked_state_but_last_handoff_done_keeps_all_log_blocks(self):
         st = copy.deepcopy(COMPLETE)
         st["blocked"] = {"reason": "engine stop"}
-        log = ("## implementer \u00b7 T1 \u00b7 blocked\n\n**Open issues:** old\n\n"
-               "## implementer \u00b7 T1 \u00b7 done\n\n**Open issues:** none\n")
+        log = (
+            "## implementer \u00b7 T1 \u00b7 blocked\n\n**Open issues:** old\n\n"
+            "## implementer \u00b7 T1 \u00b7 done\n\n**Open issues:** none\n"
+        )
         self.assertEqual(self.run_with(log=log, state=st).blocked_stops, ["engine stop", "old"])
 
     def test_blocked_stops_no_log_only_current(self):
@@ -400,7 +419,6 @@ class RetroMetricsTest(unittest.TestCase):
     def test_blocked_word_outside_header_not_counted(self):
         log = "## implementer \u00b7 T1 \u00b7 done\n\n**Did:** was blocked \u00b7 but fixed\n"
         self.assertEqual(self.run_with(log=log).blocked_stops, [])
-
 
     # AC6, AC8
     def watch_rec(self, watch=None, ttm=None):
@@ -415,8 +433,15 @@ class RetroMetricsTest(unittest.TestCase):
         return (rec.outcome, rec.post_merge, rec.time_to_merge, rec.review_rounds, rec.ci_failures)
 
     def test_watch_fields_loaded(self):
-        rec = self.watch_rec({"outcome": "merged", "post_merge": "regression", "review_rounds": 2,
-                              "ci_failures": [{"kind": "own"}, {"kind": "external"}]}, ttm=95.5)
+        rec = self.watch_rec(
+            {
+                "outcome": "merged",
+                "post_merge": "regression",
+                "review_rounds": 2,
+                "ci_failures": [{"kind": "own"}, {"kind": "external"}],
+            },
+            ttm=95.5,
+        )
         self.assertEqual(self.watch_values(rec), ("merged", "regression", 95.5, 2, 2))
 
     def test_watch_fields_missing_are_none(self):
@@ -427,8 +452,9 @@ class RetroMetricsTest(unittest.TestCase):
         self.assertEqual((rec.time_to_merge, rec.review_rounds, rec.ci_failures), (0, 0, 0))
 
     def test_watch_invalid_values_are_none(self):
-        rec = self.watch_rec({"outcome": "closed", "post_merge": "maybe", "review_rounds": "2",
-                              "ci_failures": 3}, ttm=-1)
+        rec = self.watch_rec(
+            {"outcome": "closed", "post_merge": "maybe", "review_rounds": "2", "ci_failures": 3}, ttm=-1
+        )
         self.assertEqual(self.watch_values(rec), (None,) * 5)
 
     def test_abandoned_and_unverified(self):

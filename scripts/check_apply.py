@@ -10,6 +10,7 @@ Windows it also checks each hook command is in the native form (brainrc/hookcmd.
 shell line. CI runs it with --copy in every validate cell (#179).
 Prints one PASS/FAIL line per check; exits 1 on any FAIL.
 """
+
 import argparse
 import json
 import os
@@ -22,11 +23,31 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 # Each tool's home as tests/test_brainrc.py lays them out; apply manages a tool whose home exists.
-HOMES = (".claude", ".codex", ".config/opencode", ".gemini/config", ".cursor", ".copilot", ".config/devin",
-         ".kiro", ".config/amp", ".junie")
+HOMES = (
+    ".claude",
+    ".codex",
+    ".config/opencode",
+    ".gemini/config",
+    ".cursor",
+    ".copilot",
+    ".config/devin",
+    ".kiro",
+    ".config/amp",
+    ".junie",
+)
 # Variables that would point apply at a real config instead of the temporary HOME's.
-CLEARED = ("XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "KIRO_HOME", "BRAINRC_HOME",
-           "BRAINRC_LINK_MODE", "GIT_CONFIG_GLOBAL", "GIT_DIR", "GIT_WORK_TREE")
+CLEARED = (
+    "XDG_CONFIG_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "COPILOT_HOME",
+    "KIRO_HOME",
+    "BRAINRC_HOME",
+    "BRAINRC_LINK_MODE",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+)
 failed = False
 
 
@@ -43,8 +64,13 @@ def report(name: str, ok: bool, detail: str = "") -> None:
 
 
 def brainrc(env: dict, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(REPO / "scripts" / "brainrc.py"), *args], env=env,
-                          capture_output=True, text=True, timeout=600)
+    return subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "brainrc.py"), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
 
 
 def files(home: Path) -> list[Path]:
@@ -84,28 +110,39 @@ def main() -> int:
         report("apply", result.returncode == 0, result.stdout + result.stderr)
         if copy:
             # The settings home holds the packs' own git checkouts, whose links are git's to make.
-            links = [str(p.relative_to(home)) for p in files(home)
-                     if p.is_symlink() and home / ".config" / "brainrc" not in p.parents]
+            links = [
+                str(p.relative_to(home))
+                for p in files(home)
+                if p.is_symlink() and home / ".config" / "brainrc" not in p.parents
+            ]
             report("apply made no symlink", not links, "\n".join(links))
             roles = home / ".claude" / "skills" / "brainrc-gatework" / "roles"
-            report("Gatework's roles/ is copied as a folder of role files",
-                   roles.is_dir() and not roles.is_symlink() and any(roles.glob("*.md")),
-                   f"{roles}: {'a file' if roles.is_file() else 'missing'}")
+            report(
+                "Gatework's roles/ is copied as a folder of role files",
+                roles.is_dir() and not roles.is_symlink() and any(roles.glob("*.md")),
+                f"{roles}: {'a file' if roles.is_file() else 'missing'}",
+            )
         hooks = hook_lines(home)
         report("apply wrote Codex's hooks", bool(hooks))
         if os.name == "nt":
             posix = [h for h in hooks if "commandWindows" not in h]
             report("each hook has its Windows command", not posix, "\n".join(posix))
         result = brainrc(env, "status")
-        report("status is in sync", result.returncode == 0 and "Everything in sync." in result.stdout,
-               result.stdout + result.stderr)
+        report(
+            "status is in sync",
+            result.returncode == 0 and "Everything in sync." in result.stdout,
+            result.stdout + result.stderr,
+        )
         result = brainrc(env, "doctor")
         report("doctor finds no problem", result.returncode == 0, result.stdout + result.stderr)
         result = brainrc(env, "uninstall", "--purge")
         # uninstall keeps the backups brainrc made of each settings file (*.bak-brainrc-*), by design.
         left = [str(p.relative_to(home)) for p in files(home) if ".bak-brainrc-" not in p.name]
-        report("uninstall leaves nothing", result.returncode == 0 and not left,
-               (result.stderr if result.returncode else "") + "\n".join(left))
+        report(
+            "uninstall leaves nothing",
+            result.returncode == 0 and not left,
+            (result.stderr if result.returncode else "") + "\n".join(left),
+        )
     finally:
         shutil.rmtree(tmp, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _writable_retry})  # pyright: ignore[reportArgumentType] - typed in #486
     return 1 if failed else 0

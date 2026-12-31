@@ -14,6 +14,7 @@ Optional: BRAINRC_EVAL_MAX_OUTPUT_TOKENS (default 256), which `evals.py ci` sets
 Stdlib only. It lives under .github/ because it is CI-only: nothing brainrc ships opens a network
 connection (tests/test_project_files.py).
 """
+
 from __future__ import annotations
 
 import json
@@ -41,22 +42,31 @@ def prices(text: str) -> tuple[float, float]:
 
 
 def cost(usage: dict, price: tuple[float, float]) -> float:
-    tokens_in = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens",
-                                                "cache_read_input_tokens"))
+    tokens_in = sum(
+        usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    )
     return (tokens_in * price[0] + (usage.get("output_tokens") or 0) * price[1]) / 1_000_000
 
 
 def request(prompt: str, model: str, key: str, max_tokens: int) -> urllib.request.Request:
-    body = json.dumps({"model": model, "max_tokens": max_tokens,
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    return urllib.request.Request(API, data=body, method="POST", headers={
-        "x-api-key": key, "anthropic-version": VERSION, "content-type": "application/json"})
+    body = json.dumps(
+        {"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
+    ).encode()
+    return urllib.request.Request(
+        API,
+        data=body,
+        method="POST",
+        headers={"x-api-key": key, "anthropic-version": VERSION, "content-type": "application/json"},
+    )
 
 
 def main() -> int:
     env = os.environ
-    missing = [k for k in ("ANTHROPIC_API_KEY", "BRAINRC_EVAL_MODEL", "BRAINRC_EVAL_USD_PER_MTOK")
-               if not env.get(k, "").strip()]
+    missing = [
+        k
+        for k in ("ANTHROPIC_API_KEY", "BRAINRC_EVAL_MODEL", "BRAINRC_EVAL_USD_PER_MTOK")
+        if not env.get(k, "").strip()
+    ]
     if missing:
         print(f"eval_model: set {', '.join(missing)}", file=sys.stderr)
         return 2

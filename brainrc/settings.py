@@ -7,6 +7,7 @@ brainrc added are recorded per file in
 $BRAINRC_HOME/settings-owned.json: a later apply removes exactly those it no longer wants, and an
 entry the user had first is never brainrc's to remove.
 """
+
 from __future__ import annotations
 
 from collections.abc import Set
@@ -33,16 +34,25 @@ def _owned(group: dict, markers: Set[str] = frozenset()) -> bool:
     # Claude groups hold their commands under "hooks"; Cursor's entries are flat {command}s.
     for h in [group, *group.get("hooks", [])]:
         # Claude Code's Windows form (#178) names the guard in `args`, Codex's in `commandWindows`.
-        parts = [h.get("command", ""), h.get("commandWindows", ""), h.get("powershell", ""),
-                 *(got if isinstance(got := h.get("args"), list) else [])] if isinstance(h, dict) else []
+        parts = (
+            [
+                h.get("command", ""),
+                h.get("commandWindows", ""),
+                h.get("powershell", ""),
+                *(got if isinstance(got := h.get("args"), list) else []),
+            ]
+            if isinstance(h, dict)
+            else []
+        )
         command = " ".join(str(p) for p in parts)
         if OWNED_HOOK.search(command) or any(m in command for m in markers):
             return True
     return False
 
 
-def merge_settings(current: dict, fragment: dict, markers: Set[str] = frozenset(),
-                   owned: dict[str, list[str]] | None = None) -> dict:
+def merge_settings(
+    current: dict, fragment: dict, markers: Set[str] = frozenset(), owned: dict[str, list[str]] | None = None
+) -> dict:
     """Return current with brainrc's hook groups replaced by the fragment's.
 
     Hook groups owned by other tools/plugins are kept in place and order. The fragment's
@@ -168,14 +178,20 @@ def owned_permissions(current: dict, fragment: dict, owned: dict[str, list[str]]
     result = {}
     for kind in PERMISSION_LISTS:
         had = set(_entries(perms, kind))
-        mine = [e for e in dict.fromkeys(_entries(fragment.get("permissions"), kind))
-                if e in owned.get(kind, []) or e not in had]
+        mine = [
+            e
+            for e in dict.fromkeys(_entries(fragment.get("permissions"), kind))
+            if e in owned.get(kind, []) or e not in had
+        ]
         if mine:
             result[kind] = mine
     for kind in SANDBOX_KINDS:
         had = set(_sandbox_entries(current.get("sandbox"), kind))
-        mine = [e for e in dict.fromkeys(_sandbox_entries(fragment.get("sandbox"), kind))
-                if e in owned.get(kind, []) or e not in had]
+        mine = [
+            e
+            for e in dict.fromkeys(_sandbox_entries(fragment.get("sandbox"), kind))
+            if e in owned.get(kind, []) or e not in had
+        ]
         if mine:
             result[kind] = mine
     return result
@@ -312,8 +328,11 @@ def replace_file(dest: Path, text: str, before: str | None) -> None:
         # Only real files named exactly like a backup count: a user's look-alike is never pruned.
         backup = re.compile(rf"{re.escape(target.name)}\.bak-(?:brainrc|aicfg)-\d{{8}}T\d{{6}}Z")
         backups = sorted(
-            (p for p in target.parent.glob(f"{target.name}.bak-*")
-             if backup.fullmatch(p.name) and not p.is_symlink() and p.is_file()),
+            (
+                p
+                for p in target.parent.glob(f"{target.name}.bak-*")
+                if backup.fullmatch(p.name) and not p.is_symlink() and p.is_file()
+            ),
             key=lambda p: (p.name.rsplit("-", 1)[-1], p.name),
         )
         for old in backups[:-BACKUPS_KEPT]:

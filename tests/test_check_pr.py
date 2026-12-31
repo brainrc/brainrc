@@ -225,6 +225,13 @@ class WorkflowTest(unittest.TestCase):
             'if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi', text
         )
 
+    def test_the_lint_job_runs_both_workflow_tools_and_no_zizmor_config(self):
+        # A zizmor.yml anywhere zizmor looks could turn an audit off without a reason on any line (#509).
+        text = (REPO / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        lint = text.split("\n  lint:\n", 1)[1].split("\n  pr-files:\n", 1)[0]
+        self.assertIn("actionlint -shellcheck= -pyflakes=", lint)
+        self.assertIn("zizmor --offline --no-config .github", lint)
+
     def test_the_gate_step_fails_unless_every_job_passed(self):
         # Run the gate's own script the way GitHub runs a step (bash -e). A test inside an && list
         # doesn't stop bash -e, so each must stand alone (review of #456).

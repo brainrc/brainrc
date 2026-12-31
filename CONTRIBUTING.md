@@ -47,7 +47,7 @@ While the secret isn't set, the check skips with a notice instead of failing.
    python3 -m unittest discover -s tests
    python3 scripts/check_tutorial.py
    ruff check && ruff format --check && pyright && pyright -p tests   # dev only: python3 -m pip install ruff==0.16.9 pyright==1.1.414
-   actionlint -shellcheck= -pyflakes= && zizmor --offline .github     # if you changed .github/: python3 -m pip install actionlint-py==1.7.12.25 zizmor==1.34.0
+   actionlint -shellcheck= -pyflakes= && zizmor --offline --no-config .github   # if you changed .github/: python3 -m pip install actionlint-py==1.7.12.25 zizmor==1.34.0
    ```
 
    Ruff and Pyright read their settings from `pyproject.toml` and check `brainrc/`, `scripts/`,

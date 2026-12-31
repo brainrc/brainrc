@@ -171,7 +171,7 @@ jobs:
       - name: workflows
         run: |
           actionlint -shellcheck= -pyflakes=
-          zizmor --offline .github
+          zizmor --offline --no-config .github  # no config file can turn an audit off
       # The guard hooks run on the python3 first on PATH (3.9 on macOS, 3.10 on Ubuntu 22.04), not
       # brainrc's 3.11+. setup-python has no 3.9 for this runner's Ubuntu, so uv fetches both.
       - name: The guard hooks decide the same on Python 3.9 and 3.10

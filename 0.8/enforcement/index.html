@@ -1914,7 +1914,7 @@ is <code>scripts/check_pr.py</code>, run on every pull request by <code>.github/
 </tr>
 <tr>
 <td>20: Never weaken, skip, or delete tests, or suppress lint/type errors <!-- 7754f079 --></td>
-<td>PR files: a reason on every added skip, <code>noqa</code>, <code>type: ignore</code>, <code>pragma: no cover</code></td>
+<td>PR files: a reason on every added skip, <code>noqa</code>, <code>type: ignore</code>, <code>pragma: no cover</code> and <code>zizmor: ignore</code></td>
 <td>A reason can still be a bad one; review reads it.</td>
 </tr>
 <tr>
@@ -2038,6 +2038,11 @@ is <code>scripts/check_pr.py</code>, run on every pull request by <code>.github/
 <td>After changes, run <code>python3 scripts/brainrc.py validate</code> and the unit tests <!-- 61cdc719 --></td>
 <td>CI runs both on every PR</td>
 <td>Locally it's the agent's habit.</td>
+</tr>
+<tr>
+<td>Workflows pass actionlint, and workflows and actions pass <code>zizmor --offline .github</code> <!-- 8cb8f4fc --></td>
+<td>CI's <code>lint and types</code> job (<code>workflows</code> step, both tools pinned, zizmor with <code>--no-config</code> so no config file can turn an audit off); PR files: a reason on every added <code># zizmor: ignore[...]</code></td>
+<td>actionlint's shellcheck and pyflakes passes are off until they're pinned, so shell inside <code>run:</code> is review's; zizmor's default persona leaves its pedantic audits off.</td>
 </tr>
 <tr>
 <td>Every PR adds one fragment, <code>changelog.d/&lt;branch&gt;.md</code> <!-- 268b535a --></td>

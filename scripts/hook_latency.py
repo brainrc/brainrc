@@ -162,7 +162,7 @@ def cases(home: Path) -> list[tuple[str, str, int, object]]:
     out.append(("Claude Code", "session start, no MCP pins", len(start), parallel(start, "{}", env)))  # pyright: ignore[reportArgumentType] - typed in #486
     pinned = home.parent / "pinned"
     pinned.mkdir()
-    (pinned / "server.py").write_text(SERVER)
+    (pinned / "server.py").write_text(SERVER, encoding="utf-8")
     spec = importlib.util.spec_from_file_location("check_mcp_pins", CLAUDE / "hooks" / "check_mcp_pins.py")
     assert spec is not None and spec.loader is not None  # a .py path always gets a source loader
     pins = importlib.util.module_from_spec(spec)
@@ -179,11 +179,12 @@ def cases(home: Path) -> list[tuple[str, str, int, object]]:
                     }
                 }
             }
-        )
+        ),
+        encoding="utf-8",
     )
     penv = {**env, "BRAINRC_HOME": str(pinned)}
     fn = parallel(start, "{}", penv)
-    outcome = json.loads((pinned / pins.LAST).read_text())["servers"].get("bench")
+    outcome = json.loads((pinned / pins.LAST).read_text(encoding="utf-8"))["servers"].get("bench")
     if outcome != "same":  # the hook fails open, so check it really reached the server
         raise SystemExit(f"the pinned server wasn't checked: {outcome}")
     out.append(("Claude Code", "session start, 1 pinned server", len(start), fn))  # pyright: ignore[reportArgumentType] - typed in #486

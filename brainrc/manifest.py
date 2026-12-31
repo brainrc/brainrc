@@ -22,7 +22,7 @@ def manifest_file() -> Path:
 def read_manifest() -> dict:
     """The manifest, or an empty one when it is missing or unreadable."""
     try:
-        data = json.loads(manifest_file().read_text())
+        data = json.loads(manifest_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = None
     if not isinstance(data, dict):
@@ -111,5 +111,5 @@ def write_manifest(data: dict) -> None:
         return
     manifest_file().parent.mkdir(parents=True, exist_ok=True)
     tmp = manifest_file().with_name(".harnesses.json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     tmp.replace(manifest_file())

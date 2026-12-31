@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         version, sha256 = version_of(args.sdist), sha256_of(args.sdist)
         if args.pypi_json:
-            url = pypi_url(json.loads(args.pypi_json.read_text()), version, sha256)
+            url = pypi_url(json.loads(args.pypi_json.read_text(encoding="utf-8")), version, sha256)
         else:
             url = args.url or SOURCE_URL.format(version=version)
         formula = render(version, url, sha256)
@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
         return 3 if isinstance(e, ShaMismatch) else 1
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(formula)
+        args.out.write_text(formula, encoding="utf-8")
     else:
         print(formula, end="")
     return 0

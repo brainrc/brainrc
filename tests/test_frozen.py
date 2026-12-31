@@ -46,7 +46,7 @@ class FrozenCase(GitLockCase):
         self.user_lock = self.settings_home / "brainrc.lock"
 
     def edit_lock(self, path: Path, fn) -> None:
-        path.write_text(fn(path.read_text()))
+        path.write_text(fn(path.read_text(encoding="utf-8")), encoding="utf-8")
 
 
 class UserFrozenTest(FrozenCase):

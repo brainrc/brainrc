@@ -206,7 +206,7 @@ def default_dest(name: str) -> Path:
 def enable(name: str, dest: Path, dry_run: bool = False) -> str:
     """Add the pack to packs.local.toml; the message to print."""
     packs_file = config.local_dir() / "packs.local.toml"
-    before = packs_file.read_text() if packs_file.is_file() else ""
+    before = packs_file.read_text(encoding="utf-8") if packs_file.is_file() else ""
     try:
         tomllib.loads(before)
     except tomllib.TOMLDecodeError as e:

@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         print((__doc__ or "").strip().splitlines()[2])
         return 2
     dist = Path(args[0])
-    version = (REPO / "VERSION").read_text().strip()
+    version = (REPO / "VERSION").read_text(encoding="utf-8").strip()
     failed = False
     for name, ok, detail in check(dist, version):
         print(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f": {detail}"))

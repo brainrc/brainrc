@@ -41,7 +41,7 @@ def _wanted(cfg: dict) -> dict:
 
 def _read_record(path: Path) -> dict | None:
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -67,7 +67,7 @@ def adopt_record(cfg: dict, root: Path) -> None:
 
 def _record(root: Path, cfg: dict) -> None:
     """Write the fetch record, then drop the old-named one."""
-    (root / FETCHED).write_text(json.dumps(_wanted(cfg)) + "\n")
+    (root / FETCHED).write_text(json.dumps(_wanted(cfg)) + "\n", encoding="utf-8")
     (root / OLD_FETCHED).unlink(missing_ok=True)
 
 
@@ -108,7 +108,7 @@ def head(root: Path) -> str | None:
     """The commit a clone has checked out, or None. brainrc's clones are detached, so .git/HEAD
     holds it; anything else asks `git rev-parse HEAD` (local, no network)."""
     try:
-        text = (root / ".git/HEAD").read_text().strip()
+        text = (root / ".git/HEAD").read_text(encoding="utf-8").strip()
     except OSError:
         text = ""
     if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", text):

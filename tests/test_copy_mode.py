@@ -83,12 +83,12 @@ class CopyModeTest(TempRepoCase):
         self.apply()
         dest = self.a_copy("/.claude/agents/code-reviewer.md")
         source = Path(copies.recorded(dest)["source"])
-        source.write_text(source.read_text() + "\nOne more line.\n")
+        source.write_text(source.read_text(encoding="utf-8") + "\nOne more line.\n", encoding="utf-8")
         code, out = self.status()
         self.assertIn("UPDATE", out)
         self.assertIn("code-reviewer.md", out)
         self.apply()
-        self.assertEqual(dest.read_text(), source.read_text())
+        self.assertEqual(dest.read_text(), source.read_text(encoding="utf-8"))
         self.assertEqual(self.status(), (0, "Guard mode: balanced (the default).\nEverything in sync.\n"))
 
     def test_an_edited_copy_is_reported_and_left_alone(self):
@@ -150,7 +150,8 @@ class CopyModeTest(TempRepoCase):
         self.assertNotIn("realpathSync(fileURLToPath(import.meta.url))", text)
         self.assertIn(json.dumps(str(source)), text)
         self.assertEqual(
-            text.replace(json.dumps(str(source)), "realpathSync(fileURLToPath(import.meta.url))"), source.read_text()
+            text.replace(json.dumps(str(source)), "realpathSync(fileURLToPath(import.meta.url))"),
+            source.read_text(encoding="utf-8"),
         )
 
     def test_a_copied_hook_still_finds_the_guards(self):

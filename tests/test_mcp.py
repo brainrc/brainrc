@@ -47,7 +47,7 @@ class McpCase(TempRepoCase):
     def registry(self, text: str, root: Path | None = None) -> None:
         path = (root or self.repo) / "mcp/servers.toml"
         path.parent.mkdir(exist_ok=True)
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
 
     def apply(self) -> str:
         code, out = quiet(brainrc.cmd_sync, True)
@@ -82,7 +82,7 @@ class RegistryTest(McpCase):
         self.assertIn("env_from", out)  # the fix for an `env` table names env_from
 
     def test_mcp_key_needs_an_adapter(self):
-        (self.repo / "harnesses.local.toml").write_text('[cursor]\nmcp = "~/.cursor/mcp.json"\n')
+        (self.repo / "harnesses.local.toml").write_text('[cursor]\nmcp = "~/.cursor/mcp.json"\n', encoding="utf-8")
         self.assertIn("[cursor] sets `mcp`", self.validate_errors())
 
 
@@ -91,7 +91,7 @@ class PackServersTest(McpCase):
         super().setUp()
         self.pack = make_pack(Path(tempfile.mkdtemp()).resolve() / "acme-pack")
         set_core_version(self.repo, "1.2.3")
-        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\n")
+        (self.repo / "packs.local.toml").write_text(f"[acme]\npath = '{self.pack}'\n", encoding="utf-8")
 
     def tearDown(self):
         rmtree(self.pack.parent)
@@ -108,7 +108,7 @@ class PackServersTest(McpCase):
         self.registry('[servers.acme-docs]\nurl = "https://docs.acme.example/mcp"\n', self.pack)
         self.apply()
         self.assertEqual(
-            json.loads(self.claude.read_text())["mcpServers"]["acme-docs"],
+            json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"]["acme-docs"],
             {"type": "http", "url": "https://docs.acme.example/mcp"},
         )
 
@@ -162,7 +162,7 @@ class AdapterTest(McpCase):
 
 class McpSyncTest(McpCase):
     def written(self) -> str:
-        return "".join(p.read_text() for p in (self.claude, self.codex, self.opencode) if p.exists())
+        return "".join(p.read_text(encoding="utf-8") for p in (self.claude, self.codex, self.opencode) if p.exists())
 
     def test_empty_registry_writes_nothing(self):
         self.registry("# nothing yet\n")
@@ -173,59 +173,59 @@ class McpSyncTest(McpCase):
         self.registry(GH + DOCS)
         out = self.apply()
         self.assertIn("(mcp)", out)
-        self.assertEqual(set(json.loads(self.claude.read_text())["mcpServers"]), {"gh", "docs"})
-        self.assertEqual(set(json.loads(self.opencode.read_text())["mcp"]), {"gh", "docs"})
-        self.assertEqual(set(tomllib.loads(self.codex.read_text())["mcp_servers"]), {"gh", "docs"})
+        self.assertEqual(set(json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"]), {"gh", "docs"})
+        self.assertEqual(set(json.loads(self.opencode.read_text(encoding="utf-8"))["mcp"]), {"gh", "docs"})
+        self.assertEqual(set(tomllib.loads(self.codex.read_text(encoding="utf-8"))["mcp_servers"]), {"gh", "docs"})
         self.assertNotIn(SECRET, self.written())
         self.assertIn("Everything in sync", quiet(brainrc.cmd_sync, False)[1])
 
     def test_foreign_entries_and_keys_are_kept_and_stale_owned_ones_removed(self):
         self.claude.write_text(
-            json.dumps({"userID": "u", "mcpServers": {"mine": {"type": "http", "url": "https://m"}}})
+            json.dumps({"userID": "u", "mcpServers": {"mine": {"type": "http", "url": "https://m"}}}), encoding="utf-8"
         )
         self.registry(GH + DOCS)
         self.apply()
         self.registry(GH)
         self.apply()
-        data = json.loads(self.claude.read_text())
+        data = json.loads(self.claude.read_text(encoding="utf-8"))
         self.assertEqual(data["userID"], "u")
         self.assertEqual(set(data["mcpServers"]), {"mine", "gh"})
 
     @unittest.skipIf(os.name == "nt", "POSIX permission bits")
     def test_a_private_claude_json_stays_private(self):
-        self.claude.write_text(json.dumps({"userID": "u"}))
+        self.claude.write_text(json.dumps({"userID": "u"}), encoding="utf-8")
         self.claude.chmod(0o600)
         self.registry(GH)
         self.apply()
-        self.assertIn("gh", json.loads(self.claude.read_text())["mcpServers"])
+        self.assertIn("gh", json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"])
         self.assertEqual(stat.S_IMODE(self.claude.stat().st_mode), 0o600)
 
     def test_a_symlinked_claude_json_stays_linked(self):
         dotfiles = self.home / "dotfiles"
         dotfiles.mkdir()
         target = dotfiles / "claude.json"
-        target.write_text(json.dumps({"userID": "u"}))
+        target.write_text(json.dumps({"userID": "u"}), encoding="utf-8")
         target.chmod(0o600)
         symlink(self.claude, target)
         self.registry(GH)
         self.apply()
         self.assertTrue(self.claude.is_symlink())
         self.assertEqual(Path(readlink(self.claude)), target)
-        data = json.loads(target.read_text())
+        data = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual(data["userID"], "u")
         self.assertIn("gh", data["mcpServers"])
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
     def test_a_claude_json_changed_during_apply_is_left_alone(self):
-        self.claude.write_text(json.dumps({"userID": "u"}))
+        self.claude.write_text(json.dumps({"userID": "u"}), encoding="utf-8")
         self.registry(GH)
         real = brainrc.cli.mcp_change
 
         def claude_writes_meanwhile(s):
             result = real(s)
             if s.dest == self.claude:
-                self.claude.write_text(json.dumps({"userID": "u", "numStartups": 2}))
+                self.claude.write_text(json.dumps({"userID": "u", "numStartups": 2}), encoding="utf-8")
             return result
 
         with mock.patch("brainrc.cli.mcp_change", claude_writes_meanwhile):
@@ -233,17 +233,19 @@ class McpSyncTest(McpCase):
         self.assertEqual(code, 1, out)
         self.assertRegex(out, r"CHANGED +claude +~/.claude.json")
         self.assertIn("close Claude Code", out)
-        self.assertEqual(json.loads(self.claude.read_text()), {"userID": "u", "numStartups": 2})
-        self.assertIn("gh", json.loads(self.opencode.read_text())["mcp"])
+        self.assertEqual(json.loads(self.claude.read_text(encoding="utf-8")), {"userID": "u", "numStartups": 2})
+        self.assertIn("gh", json.loads(self.opencode.read_text(encoding="utf-8"))["mcp"])
 
     def test_a_users_own_server_of_the_same_name_is_never_overwritten(self):
-        self.claude.write_text(json.dumps({"mcpServers": {"gh": {"type": "stdio", "command": "my-gh"}}}))
+        self.claude.write_text(
+            json.dumps({"mcpServers": {"gh": {"type": "stdio", "command": "my-gh"}}}), encoding="utf-8"
+        )
         self.registry(GH + DOCS)
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 1, out)
         self.assertIn("CONFLICT", out)
         self.assertIn("gh", out)
-        servers = json.loads(self.claude.read_text())["mcpServers"]
+        servers = json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"]
         self.assertEqual(servers["gh"], {"type": "stdio", "command": "my-gh"})
         self.assertIn("docs", servers)
         self.assertTrue(any("gh" in f[1] and "mcp" in f[1].lower() for f in brainrc.doctor_findings()))
@@ -260,45 +262,47 @@ class McpSyncTest(McpCase):
         os.environ["BRAINRC_HOME"] = str(self.home / "new-home")
         self.addCleanup(os.environ.pop, "BRAINRC_HOME", None)
         record = old / "mcp-owned.json"
-        record.write_text(json.dumps(owned, indent=2) + "\n")
+        record.write_text(json.dumps(owned, indent=2) + "\n", encoding="utf-8")
         return record
 
     def test_a_former_homes_record_is_honored_read_only(self):
         self.registry(GH + DOCS)
-        self.claude.write_text(json.dumps({"mcpServers": {"gh": {"type": "stdio", "command": "old-gh", "args": []}}}))
+        self.claude.write_text(
+            json.dumps({"mcpServers": {"gh": {"type": "stdio", "command": "old-gh", "args": []}}}), encoding="utf-8"
+        )
         record = self._former_record({str(self.claude): ["gh"]})
-        before = record.read_text()
+        before = record.read_text(encoding="utf-8")
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
         self.assertNotIn("CONFLICT", out)
-        servers = json.loads(self.claude.read_text())["mcpServers"]
+        servers = json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"]
         self.assertEqual(servers["gh"]["args"], ["-y", "@modelcontextprotocol/server-github"])
         self.assertEqual(set(servers), {"gh", "docs"})
-        self.assertEqual(record.read_text(), before)
-        new = json.loads((self.home / "new-home" / "mcp-owned.json").read_text())
+        self.assertEqual(record.read_text(encoding="utf-8"), before)
+        new = json.loads((self.home / "new-home" / "mcp-owned.json").read_text(encoding="utf-8"))
         self.assertEqual(new[str(self.claude)], ["docs", "gh"])
         self.assertIn("Everything in sync", quiet(brainrc.cmd_sync, False)[1])
 
     def test_after_removal_the_resolved_record_keeps_an_empty_list_over_a_former_one(self):
         self.registry(GH)
-        self.claude.write_text(json.dumps({"mcpServers": {"gh": GH_CLAUDE}}))
+        self.claude.write_text(json.dumps({"mcpServers": {"gh": GH_CLAUDE}}), encoding="utf-8")
         record = self._former_record({str(self.claude): ["gh"]})
-        before = record.read_text()
+        before = record.read_text(encoding="utf-8")
         self.apply()
         self.registry("# nothing\n")
         self.apply()
-        self.assertEqual(json.loads(self.claude.read_text()).get("mcpServers", {}), {})
-        new = json.loads((self.home / "new-home" / "mcp-owned.json").read_text())
+        self.assertEqual(json.loads(self.claude.read_text(encoding="utf-8")).get("mcpServers", {}), {})
+        new = json.loads((self.home / "new-home" / "mcp-owned.json").read_text(encoding="utf-8"))
         self.assertEqual(new[str(self.claude)], [])
         # the user adds their own `gh` later: neither record may claim it
         mine = {"type": "stdio", "command": "my-gh"}
-        self.claude.write_text(json.dumps({"mcpServers": {"gh": mine}}))
+        self.claude.write_text(json.dumps({"mcpServers": {"gh": mine}}), encoding="utf-8")
         self.registry(GH)
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 1, out)
         self.assertIn("CONFLICT", out)
-        self.assertEqual(json.loads(self.claude.read_text())["mcpServers"]["gh"], mine)
-        self.assertEqual(record.read_text(), before)
+        self.assertEqual(json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"]["gh"], mine)
+        self.assertEqual(record.read_text(encoding="utf-8"), before)
 
     def test_when_both_records_list_a_file_the_resolved_home_wins(self):
         self.registry(DOCS)
@@ -310,16 +314,19 @@ class McpSyncTest(McpCase):
                         "docs": {"type": "http", "url": "https://old"},
                     }
                 }
-            )
+            ),
+            encoding="utf-8",
         )
         self._former_record({str(self.claude): ["gh"]})
         (self.home / "new-home").mkdir()
-        (self.home / "new-home" / "mcp-owned.json").write_text(json.dumps({str(self.claude): ["docs"]}))
+        (self.home / "new-home" / "mcp-owned.json").write_text(
+            json.dumps({str(self.claude): ["docs"]}), encoding="utf-8"
+        )
         code, out = quiet(brainrc.cmd_sync, True)
         self.assertEqual(code, 0, out)
         # docs (resolved record) is updated; gh (only the former record) is not ours, so it stays
         self.assertEqual(
-            json.loads(self.claude.read_text())["mcpServers"],
+            json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"],
             {"gh": {"type": "stdio", "command": "x"}, "docs": {"type": "http", "url": "https://docs.example.com/mcp"}},
         )
 
@@ -327,26 +334,30 @@ class McpSyncTest(McpCase):
         for raw in ("not json", "[]", json.dumps({str(self.claude): "gh"})):
             with self.subTest(raw=raw):
                 record = self._former_record({})
-                record.write_text(raw)
-                self.claude.write_text(json.dumps({"mcpServers": {"gh": {"type": "stdio", "command": "my-gh"}}}))
+                record.write_text(raw, encoding="utf-8")
+                self.claude.write_text(
+                    json.dumps({"mcpServers": {"gh": {"type": "stdio", "command": "my-gh"}}}), encoding="utf-8"
+                )
                 self.registry(GH)
                 code, out = quiet(brainrc.cmd_sync, True)
                 self.assertEqual(code, 1, out)
                 self.assertIn("CONFLICT", out)
-                self.assertEqual(json.loads(self.claude.read_text())["mcpServers"]["gh"]["command"], "my-gh")
-                self.assertEqual(record.read_text(), raw)
+                self.assertEqual(
+                    json.loads(self.claude.read_text(encoding="utf-8"))["mcpServers"]["gh"]["command"], "my-gh"
+                )
+                self.assertEqual(record.read_text(encoding="utf-8"), raw)
 
     def test_codex_block_keeps_user_content_and_is_removed_cleanly(self):
         original = 'model = "o3"\n\n[mcp_servers.mine]\ncommand = "mine"\n'
-        self.codex.write_text(original)
+        self.codex.write_text(original, encoding="utf-8")
         self.registry(GH)
         self.apply()
-        parsed = tomllib.loads(self.codex.read_text())
+        parsed = tomllib.loads(self.codex.read_text(encoding="utf-8"))
         self.assertEqual(parsed["model"], "o3")
         self.assertEqual(set(parsed["mcp_servers"]), {"mine", "gh"})
         self.registry("")
         self.apply()
-        self.assertEqual(self.codex.read_text(), original)
+        self.assertEqual(self.codex.read_text(encoding="utf-8"), original)
 
     OLD_START = "# >>> ai-config mcp servers (written by aicfg apply; edits here are replaced)"
     OLD_END = "# <<< ai-config mcp servers"
@@ -354,16 +365,18 @@ class McpSyncTest(McpCase):
     def test_codex_block_is_written_with_brainrc_markers(self):
         self.registry(GH)
         self.apply()
-        text = self.codex.read_text()
+        text = self.codex.read_text(encoding="utf-8")
         self.assertIn("# >>> brainrc mcp servers (written by brainrc apply; edits here are replaced)", text)
         self.assertIn("# <<< brainrc mcp servers", text)
 
     def test_an_old_marker_block_is_replaced_once_and_user_content_kept(self):
         before, after = 'model = "o3"\n', '\n[mcp_servers.mine]\ncommand = "mine"\n'
-        self.codex.write_text(f'{before}\n{self.OLD_START}\n[mcp_servers.gh]\ncommand = "old"\n{self.OLD_END}\n{after}')
+        self.codex.write_text(
+            f'{before}\n{self.OLD_START}\n[mcp_servers.gh]\ncommand = "old"\n{self.OLD_END}\n{after}', encoding="utf-8"
+        )
         self.registry(GH)
         self.apply()
-        text = self.codex.read_text()
+        text = self.codex.read_text(encoding="utf-8")
         self.assertNotIn("ai-config", text)
         self.assertEqual(text.count("# >>> brainrc mcp servers"), 1)
         self.assertEqual(tomllib.loads(text)["mcp_servers"]["gh"]["command"], "npx")
@@ -374,43 +387,44 @@ class McpSyncTest(McpCase):
         body = text.split(start)[1].split(end)[0]
         self.assertEqual(text, f"{before}\n{start}{body}{end}{after}")  # in place, user bytes kept
         self.apply()
-        self.assertEqual(self.codex.read_text(), text)
+        self.assertEqual(self.codex.read_text(encoding="utf-8"), text)
 
     def test_an_unterminated_old_block_is_left_alone(self):
-        self.codex.write_text(f'{self.OLD_START}\n[mcp_servers.gh]\ncommand = "old"\n')
-        was = self.codex.read_text()
+        self.codex.write_text(f'{self.OLD_START}\n[mcp_servers.gh]\ncommand = "old"\n', encoding="utf-8")
+        was = self.codex.read_text(encoding="utf-8")
         self.registry(GH)
         code, out = quiet(brainrc.cmd_sync, True)  # no end marker: brainrc can't tell where it stops
         self.assertIn("CONFLICT  codex", out)
-        self.assertEqual(self.codex.read_text(), was)
+        self.assertEqual(self.codex.read_text(encoding="utf-8"), was)
 
     def test_old_and_new_blocks_together_leave_one_brainrc_block(self):
         new_start = "# >>> brainrc mcp servers (written by brainrc apply; edits here are replaced)"
         self.codex.write_text(
             f'model = "o3"\n\n{self.OLD_START}\n[mcp_servers.a]\ncommand = "a"\n{self.OLD_END}\n\n'
-            f'{new_start}\n[mcp_servers.b]\ncommand = "b"\n# <<< brainrc mcp servers\n'
+            f'{new_start}\n[mcp_servers.b]\ncommand = "b"\n# <<< brainrc mcp servers\n',
+            encoding="utf-8",
         )
         self.registry(GH)
         self.apply()
-        text = self.codex.read_text()
+        text = self.codex.read_text(encoding="utf-8")
         self.assertEqual(text.count("mcp servers (written by"), 1)
         self.assertEqual(set(tomllib.loads(text)["mcp_servers"]), {"gh"})
         self.assertEqual(tomllib.loads(text)["model"], "o3")
         self.apply()
-        self.assertEqual(self.codex.read_text(), text)
+        self.assertEqual(self.codex.read_text(encoding="utf-8"), text)
 
     def test_harnesses_filter(self):
         self.registry(GH + 'harnesses = ["codex"]\n')
         self.apply()
         self.assertFalse(self.claude.exists())
-        self.assertIn("gh", tomllib.loads(self.codex.read_text())["mcp_servers"])
+        self.assertIn("gh", tomllib.loads(self.codex.read_text(encoding="utf-8"))["mcp_servers"])
 
     def test_disabling_a_harness_removes_its_servers(self):
         self.registry(GH)
         self.apply()
-        (self.repo / "harnesses.local.toml").write_text("[opencode]\nenabled = false\n")
+        (self.repo / "harnesses.local.toml").write_text("[opencode]\nenabled = false\n", encoding="utf-8")
         self.apply()
-        self.assertEqual(json.loads(self.opencode.read_text()).get("mcp", {}), {})
+        self.assertEqual(json.loads(self.opencode.read_text(encoding="utf-8")).get("mcp", {}), {})
 
     def test_doctor_reports_drift_until_apply(self):
         self.registry(GH)

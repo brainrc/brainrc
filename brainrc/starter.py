@@ -118,7 +118,7 @@ def starter_text(text: str, starter: str) -> str:
 def _hooks_in(fragment: Path) -> int:
     """Hook commands in a settings fragment: every object with a `command`."""
     try:
-        data = json.loads(fragment.read_text())
+        data = json.loads(fragment.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return 0
 

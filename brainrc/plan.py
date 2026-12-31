@@ -42,7 +42,9 @@ def stale_renders(
         targets.append((guard_rules_file(), lambda: guard_rules))
     targets += [(path, lambda text=text: text) for path, text in agents.items()]
     return [
-        (path, exists) for path, render in targets if not (exists := path.is_file()) or path.read_text() != render()
+        (path, exists)
+        for path, render in targets
+        if not (exists := path.is_file()) or path.read_text(encoding="utf-8") != render()
     ]
 
 
@@ -152,7 +154,7 @@ class FragmentError(ConfigError):
 
 
 def render_fragment(fragment: Path, hooks_dir: str | None) -> dict:
-    text = fragment.read_text()
+    text = fragment.read_text(encoding="utf-8")
     if hooks_dir:
         # The placeholder sits inside a JSON string, so the path goes in JSON-escaped.
         text = text.replace(HOOKS_DIR_PLACEHOLDER, json.dumps(hook_command_dir(hooks_dir))[1:-1])
@@ -171,7 +173,7 @@ def invalid_fragments(srcs: list[Source]) -> list[str]:
     for src in srcs:
         for fragment in sorted((src.root / "overrides").glob("*/settings.fragment.json")):
             try:
-                json.loads(fragment.read_text())
+                json.loads(fragment.read_text(encoding="utf-8"))
             except json.JSONDecodeError as e:
                 errors.append(f"{src.rel(fragment)}: invalid JSON ({e})")
     return errors

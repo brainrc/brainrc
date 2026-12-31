@@ -277,7 +277,7 @@ def main() -> int:
             "misses": misses,
         }
         tmp = home / (LAST + ".tmp")
-        tmp.write_text(json.dumps(record, indent=2) + "\n")
+        tmp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         tmp.replace(home / LAST)
     except OSError:
         pass

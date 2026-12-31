@@ -114,7 +114,7 @@ def _init_backup(path: Path) -> Path | None:
 def _fragment_extras(name: str) -> dict:
     """The keys besides hooks that core's fragment adds to a settings file (Cursor's version)."""
     try:
-        fragment = json.loads((config.REPO / "overrides" / name / "settings.fragment.json").read_text())
+        fragment = json.loads((config.REPO / "overrides" / name / "settings.fragment.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in fragment.items() if k != "hooks"} if isinstance(fragment, dict) else {}

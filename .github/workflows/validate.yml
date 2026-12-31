@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false # no step pushes or fetches with the token
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -48,16 +49,16 @@ jobs:
       # The example packs are checked the way a pack's own CI does it: with the validate-pack
       # action, here from this checkout (a pack's repository pins a core tag instead).
       - name: Validate example pack
-        uses: ./.github/actions/validate-pack
+        uses: ./.github/actions/validate-pack # zizmor: ignore[self-repository] advice only; `./` works everywhere this runs
         with:
           path: examples/pack-acme
       - name: Validate example pack without the default packs
-        uses: ./.github/actions/validate-pack
+        uses: ./.github/actions/validate-pack # zizmor: ignore[self-repository] advice only; `./` works everywhere this runs
         with:
           path: examples/pack-homelab
           default-packs: "false"
       - name: Validate the pack template (the brainrc/pack-template repository's contents)
-        uses: ./.github/actions/validate-pack
+        uses: ./.github/actions/validate-pack # zizmor: ignore[self-repository] advice only; `./` works everywhere this runs
         with:
           path: examples/pack-template
       # Runs `python3 -m unittest discover -s tests -v` and fails unless unittest reported every test:
@@ -148,6 +149,7 @@ jobs:
 
   # Ruff (lint and format) and Pyright on the code and the tests (#427): development tools, pinned here and in
   # .pre-commit-config.yaml, never a dependency of the package. Settings are in pyproject.toml.
+  # actionlint checks the workflows, and zizmor the workflows and actions (#508); every zizmor ignore says why on its line.
   lint:
     name: lint and types
     runs-on: ubuntu-latest
@@ -159,11 +161,17 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
-      - run: python3 -m pip install ruff==0.16.9 pyright==1.1.414 uv==0.11.32
+      - run: python3 -m pip install ruff==0.16.9 pyright==1.1.414 uv==0.11.32 actionlint-py==1.7.12.25 zizmor==1.34.0
       - run: ruff check
       - run: ruff format --check
       - run: pyright
       - run: pyright -p tests
+      # actionlint's shellcheck and pyflakes passes are off: the runner's copies aren't pinned, so
+      # an image update would change what fails. zizmor runs offline, at its default persona.
+      - name: workflows
+        run: |
+          actionlint -shellcheck= -pyflakes=
+          zizmor --offline --no-config .github  # no config file can turn an audit off
       # The guard hooks run on the python3 first on PATH (3.9 on macOS, 3.10 on Ubuntu 22.04), not
       # brainrc's 3.11+. setup-python has no 3.9 for this runner's Ubuntu, so uv fetches both.
       - name: The guard hooks decide the same on Python 3.9 and 3.10

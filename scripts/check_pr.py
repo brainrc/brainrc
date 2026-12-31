@@ -9,8 +9,8 @@ Usage: python3 scripts/check_pr.py --base REF [--head REF] [--no-changelog] [--r
 - Changelog: a PR adds exactly one changelog.d/<branch>.md fragment. `--no-changelog` (the
   `no-changelog` label, for a docs-only fix) allows none, never two.
 - Silenced checks: every added line that skips a test (`unittest.skip*`, `skipTest`, `SkipTest`)
-  or silences a linter (`# noqa`, `# type: ignore`, `# pyright: ignore`, `# pragma: no cover`)
-  says why on that line.
+  or silences a linter (`# noqa`, `# type: ignore`, `# pyright: ignore`, `# pragma: no cover`, and
+  in a YAML file zizmor's `# zizmor: ignore[...]`) says why on that line.
   Only added lines count, so the ones already on main are grandfathered without a baseline file.
   `# noqa: E402` alone needs none: it marks an import after `sys.path.insert`, the repo's idiom.
 - Workflows: risk.yml runs on pull_request, so a PR runs its own copy and could set its own label,
@@ -55,6 +55,9 @@ COMMENT_MARKERS = (
     ("# pragma: no cover", re.compile(r"#\s*pragma:\s*no\s*cover\b")),
     ("# pyright: ignore", re.compile(r"#\s*pyright:\s*ignore\b(?:\[[^\]]*\])?")),
 )
+# zizmor reads its ignore comments in workflow and action YAML.
+YAML_MARKERS = (("# zizmor: ignore", re.compile(r"#\s*zizmor:\s*ignore\b(?:\[[^\]]*\])?")),)
+YAML_SUFFIXES = (".yml", ".yaml")
 # A skip says why in a non-empty string on the same line: skip("why"), skipTest("why"),
 # SkipTest("why"), and skipIf/skipUnless(cond, "why") with the string after the condition.
 SKIP = re.compile(r"(?:\bunittest\.|@)(skip)\b(?!If|Unless)|\.(skipTest)\b|\braise\s+(?:unittest\.)?(SkipTest)\b")
@@ -148,6 +151,32 @@ def split_lines(source: str) -> dict[int, tuple[str, str]]:
     return {n: (comments.get(n, ""), code[n]) for n in code}
 
 
+def yaml_comment(text: str) -> str:
+    """The comment on a YAML line: from a `#` that starts the line or follows a space, outside quotes."""
+    quote = ""
+    for i, ch in enumerate(text):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"" and (i == 0 or text[i - 1] in " \t:[{,-"):
+            quote = ch
+        elif ch == "#" and (i == 0 or text[i - 1] in " \t"):
+            return text[i:]
+    return ""
+
+
+def _marker_problems(where: str, comment: str, markers) -> list[str]:
+    problems = []
+    for name, marker in markers:
+        m = marker.search(comment)
+        if m and markers is COMMENT_MARKERS and set(re.findall(r"[A-Z]+\d+", m.group(0).upper())) == {"E402"}:
+            continue  # an import after `sys.path.insert`: this repo's idiom, not a silenced failure
+        if m and not _has_reason(comment[m.end() :]):
+            problems.append(
+                f"{where}: `{name}` needs a reason on the same line, e.g. `{name}  (<why it can't be fixed>)`"
+            )
+    return problems
+
+
 def _call(source: str, parsed: dict[int, tuple[str, str]], number: int, col: int) -> ast.Call | None:
     """The call whose name ends at (number, col), read over as many lines as its brackets span, so a
     skip a formatter wrapped (`skipIf(\n    cond, "why"\n)`) reads whole. Brackets are counted on
@@ -195,23 +224,22 @@ def _reason(call: ast.Call | None, position: int) -> bool:
 
 
 def silence_problems(lines: list[tuple[str, int, str]], sources: dict[str, str]) -> list[str]:
-    """Problems in the added lines of Python files; sources maps each path to its text at head."""
+    """Problems in the added lines of Python and YAML files; sources maps each Python path to its
+    text at head (a YAML line is read on its own)."""
     problems, parsed = [], {}
     for path, number, text in lines:
-        if not path.endswith(".py") or path.startswith("plugins/"):  # plugins/: copies `plugin` writes
+        if path.startswith("plugins/"):  # copies `plugin` writes
+            continue
+        if path.endswith(YAML_SUFFIXES):
+            problems += _marker_problems(f"{path}:{number}", yaml_comment(text), YAML_MARKERS)
+            continue
+        if not path.endswith(".py"):
             continue
         if path not in parsed:
             parsed[path] = split_lines(sources.get(path, ""))
         comment, code = parsed[path].get(number, (text, text))
         where = f"{path}:{number}"
-        for name, marker in COMMENT_MARKERS:
-            m = marker.search(comment)
-            if m and set(re.findall(r"[A-Z]+\d+", m.group(0).upper())) == {"E402"}:
-                continue  # an import after `sys.path.insert`: this repo's idiom, not a silenced failure
-            if m and not _has_reason(comment[m.end() :]):
-                problems.append(
-                    f"{where}: `{name}` needs a reason on the same line, e.g. `{name}  (<why it can't be fixed>)`"
-                )
+        problems += _marker_problems(where, comment, COMMENT_MARKERS)
         if path in sources:
             source, at, lines_of = sources[path], number, parsed[path]
         else:  # no text at head: read the added line alone

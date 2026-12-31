@@ -23,6 +23,7 @@ on:
       - "scripts/mkdocs_hooks.py"
       - ".github/docs-requirements.txt"
       - ".github/workflows/docs.yml"
+  # zizmor: ignore[dangerous-triggers] publishes after main's release; it checks out no PR code and runs main's copy
   workflow_run:
     workflows: [release]
     types: [completed]

@@ -178,6 +178,43 @@ class SilencedChecksTest(unittest.TestCase):
             silence("x  # noqa", path="overrides/claude/hooks/g.py")[0][:31], "overrides/claude/hooks/g.py:1: "
         )
 
+    def test_a_bare_zizmor_ignore_fails_and_one_with_a_reason_passes(self):
+        flow = ".github/workflows/x.yml"
+        self.assertEqual(
+            silence("  workflow_run: # zizmor: ignore[dangerous-triggers]", path=flow),
+            [
+                f"{flow}:1: `# zizmor: ignore` needs a reason on the same line, "
+                "e.g. `# zizmor: ignore  (<why it can't be fixed>)`"
+            ],
+        )
+        self.assertEqual(len(silence("        # zizmor:ignore[artipacked, template-injection]", path=flow)), 1)
+        self.assertEqual(len(silence("# zizmor: ignore", path=".github/actions/a/action.yaml")), 1)
+        self.assertEqual(
+            len(silence("        # zizmor: ignore[E402]", path=flow)), 1
+        )  # E402 is Ruff's import idiom, not a reason
+        self.assertEqual(
+            silence(
+                "  # zizmor: ignore[dangerous-triggers] publishes after main's release, runs no PR code",
+                "  workflow_run: # zizmor: ignore[dangerous-triggers] - it checks out no PR code",
+                path=flow,
+            ),
+            [],
+        )
+
+    def test_a_zizmor_ignore_inside_a_string_or_word_isnt_one(self):
+        flow = ".github/workflows/x.yml"
+        self.assertEqual(
+            silence(
+                '        run: echo "# zizmor: ignore[artipacked]"',
+                "      name: 'Skip # zizmor: ignore[x]'",
+                "      url: https://example.com/a#zizmor: ignore[x]",
+                path=flow,
+            ),
+            [],
+        )
+        self.assertEqual(silence("# zizmor: ignore[x]", path="plugins/brainrc/x.yml"), [])
+        self.assertEqual(silence("# zizmor: ignore[x]", path="docs/x.md"), [])
+
 
 class WorkflowTest(unittest.TestCase):
     def test_validate_runs_it_on_prs_and_the_gate_needs_it(self):
@@ -187,6 +224,13 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn(
             'if [ "$IS_PR" = true ]; then test "$PR_FILES" = success; else test "$PR_FILES" = skipped; fi', text
         )
+
+    def test_the_lint_job_runs_both_workflow_tools_and_no_zizmor_config(self):
+        # A zizmor.yml anywhere zizmor looks could turn an audit off without a reason on any line (#509).
+        text = (REPO / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        lint = text.split("\n  lint:\n", 1)[1].split("\n  pr-files:\n", 1)[0]
+        self.assertIn("actionlint -shellcheck= -pyflakes=", lint)
+        self.assertIn("zizmor --offline --no-config .github", lint)
 
     def test_the_gate_step_fails_unless_every_job_passed(self):
         # Run the gate's own script the way GitHub runs a step (bash -e). A test inside an && list

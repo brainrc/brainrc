@@ -29,6 +29,7 @@ These rules apply to human contributors too. Setup and PR workflow: [CONTRIBUTIN
   `hatchling` in `pyproject.toml` is build-time only. A new guard rule needs a risky sample and a
   safe near miss in `tests/guard_samples.py` (a pack's rule: `samples` and `near_misses` in
   `pack.toml`; a pack's guard hook: its own tests, see `docs/packs.md#pack-tests`).
+- Open, read and write text files with `encoding="utf-8"`: Windows defaults to cp1252.
 - Keep files short: they are loaded into model context. Rules load every session.
 - Gatework's specs directory in this repo is `dev/specs/`: run folders, `living/` and campaigns
   go there, not in a root `specs/`.

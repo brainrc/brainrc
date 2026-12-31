@@ -69,7 +69,7 @@ class RenderTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ruby"), "ruby not installed")
     def test_formula_is_valid_ruby(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".rb", delete=False) as f:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".rb", delete=False) as f:
             f.write(hf.render("1.2.3", URL, SHA))
         self.addCleanup(Path(f.name).unlink)
         r = subprocess.run(["ruby", "-c", f.name], capture_output=True, text=True)

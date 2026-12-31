@@ -61,7 +61,11 @@ include = ["brainrc/**/*.py", "scripts/**/*.py", "overrides/**/*.py", "tests/**/
 extend-exclude = ["dist", "plugins", ".claude-plugin", ".cursor-plugin", "examples/pack-template", "brainrc/_templates"]  # what `brainrc new pack` writes, kept byte for byte
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "UP"]
+# PLW1514 (open/read_text/write_text without encoding=) is a preview rule: Windows reads cp1252.
+# explicit-preview-rules keeps every other preview rule off.
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "W", "B", "UP", "PLW1514"]
 ignore = ["E501"]  # ruff format wraps what it can; a long string or URL stays on its line
 
 [tool.ruff.lint.per-file-ignores]

@@ -130,7 +130,7 @@ def _lock_all(stack: ExitStack, paths: list[Path]) -> Path | None:
     seen = set()
     for lock in paths:
         lock.parent.mkdir(parents=True, exist_ok=True)
-        f = stack.enter_context(open(lock, "a"))
+        f = stack.enter_context(open(lock, "a", encoding="utf-8"))
         st = os.fstat(f.fileno())
         if (st.st_dev, st.st_ino) in seen:
             continue

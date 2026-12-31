@@ -72,7 +72,8 @@ def stub_command(bin_dir, name: str, body: str) -> None:
     if os.name == "nt":
         with open(os.path.join(bin_dir, f"{name}.py"), "w", encoding="utf-8") as f:
             f.write(body + "\n")
-        with open(os.path.join(bin_dir, f"{name}.cmd"), "w") as f:
+        # cmd.exe doesn't read a .cmd as UTF-8, so the locale's encoding is the closer match
+        with open(os.path.join(bin_dir, f"{name}.cmd"), "w", encoding="locale") as f:
             f.write(f'@"{sys.executable}" "%~dp0{name}.py" %*\n')
         return
     path = os.path.join(bin_dir, name)

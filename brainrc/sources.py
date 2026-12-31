@@ -400,7 +400,7 @@ RULES_REFINE = "They refine the rules above and never override them."
 def rule_text(path: Path) -> str:
     """A rule's text without its frontmatter (`trigger:` is for Antigravity and `alwaysApply:` for
     Cursor's plugin, which skip rules without them); harnesses brainrc writes to get the body."""
-    text = path.read_text().strip()
+    text = path.read_text(encoding="utf-8").strip()
     if text.startswith("---\n") and (end := text.find("\n---", 4)) != -1:
         text = text[end + 4 :].strip()
     return text
@@ -444,7 +444,7 @@ def frontmatter(path: Path) -> dict[str, str]:
     single- and double-quoted scalars, plain scalars continued on indented lines, and `|` and `>`
     block scalars with their chomping (`-`, `+`) and indentation indicators. Flow values such as
     `[a, b]` stay as written."""
-    return parse_frontmatter(path.read_text().splitlines())[0]
+    return parse_frontmatter(path.read_text(encoding="utf-8").splitlines())[0]
 
 
 def parse_frontmatter(lines: list[str]) -> tuple[dict[str, str], int]:

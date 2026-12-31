@@ -41,7 +41,7 @@ def _wanted(cfg: dict) -> dict:
 
 def _read_record(path: Path) -> dict | None:
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 

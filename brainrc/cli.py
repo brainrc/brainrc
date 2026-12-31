@@ -116,7 +116,7 @@ def _locked(run) -> int:
     """run() while holding the settings home's apply.lock, so apply and uninstall never overlap."""
     lock = settings_home() / "apply.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as f:
+    with open(lock, "a", encoding="utf-8") as f:
         if not _try_lock(f):
             print(f"ERROR another brainrc apply is running (lock: {tilde(lock)})")
             print("\nNothing written. Let it finish, then re-run.")

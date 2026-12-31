@@ -152,7 +152,7 @@ def _owned_file() -> Path:
 
 def _read_record(path: Path) -> dict[str, list[str]]:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}

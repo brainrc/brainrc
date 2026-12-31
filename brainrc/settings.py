@@ -302,7 +302,7 @@ class FileChanged(Exception):
 
 def read_current(path: Path) -> str | None:
     """The file's text as apply first saw it (None: absent), for replace_file's `before`."""
-    return path.read_text() if path.is_file() else None
+    return path.read_text(encoding="utf-8") if path.is_file() else None
 
 
 def write_settings(dest: Path, merged: dict, before: str | None) -> None:

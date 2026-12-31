@@ -239,7 +239,7 @@ def did_you_mean(key: str, known) -> str:
 def _read_toml(path: Path) -> dict:
     if not path.is_file():
         return {}
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -249,7 +249,7 @@ def _read_toml(path: Path) -> dict:
 def _check_toml(name: str, path: Path, data: dict, known_tables: set[str] | None = None) -> list[str]:
     """Raise ConfigError, with file and line, for a value that isn't a table or a known key of
     the wrong type. Return warnings for unknown keys, and for tables outside known_tables."""
-    text = path.read_text() if data else ""
+    text = path.read_text(encoding="utf-8") if data else ""
     warnings = []
     for table, values in data.items():
         if not isinstance(values, dict):

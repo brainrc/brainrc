@@ -39,7 +39,7 @@ class OpenCode(Adapter):
         """OpenCode rejects Claude's `tools: Read, Grep` string. Tools the agent lacks become `deny`;
         the rest are left to the user's own OpenCode permissions. `model` is dropped: a subagent
         then uses the model of the agent that called it."""
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         head, _, body = text.partition("\n---\n")
         keep = [line for line in head.splitlines()[1:] if line.startswith(("name:", "description:"))]
         lines = ["---", *keep, "mode: subagent"]

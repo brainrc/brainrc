@@ -152,7 +152,7 @@ class FragmentError(ConfigError):
 
 
 def render_fragment(fragment: Path, hooks_dir: str | None) -> dict:
-    text = fragment.read_text()
+    text = fragment.read_text(encoding="utf-8")
     if hooks_dir:
         # The placeholder sits inside a JSON string, so the path goes in JSON-escaped.
         text = text.replace(HOOKS_DIR_PLACEHOLDER, json.dumps(hook_command_dir(hooks_dir))[1:-1])

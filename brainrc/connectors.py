@@ -44,7 +44,7 @@ def metadata(path: Path) -> dict[str, str]:
     """The one-level `metadata:` map of a file's frontmatter, every value a string. A value may be
     plain, quoted, or a `>`/`|` block scalar, and may wrap onto more-indented lines; keys nested
     deeper than the map's own are part of a value, not keys of it."""
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     end = parse_frontmatter(lines)[1]
     found: dict[str, list[str]] = {}
     inside, indent, key = False, None, None

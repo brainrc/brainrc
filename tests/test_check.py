@@ -14,7 +14,6 @@ from test_lock import rev  # noqa: E402
 from test_project_scope import make_team_pack  # noqa: E402
 
 import brainrc  # noqa: E402
-import brainrc.packs  # noqa: E402
 
 
 class CheckCase(FrozenCase):

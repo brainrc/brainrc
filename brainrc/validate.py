@@ -85,7 +85,7 @@ def _check_references(
     """Broken relative links, unknown `[agent: x]` tags and skills named as "`x` skill" (tags), and,
     with prose, unknown skills named as "the x skill"."""
     rel = src.rel(path)
-    text = FENCE.sub("", path.read_text())
+    text = FENCE.sub("", path.read_text(encoding="utf-8"))
     errors = []
     for target in MD_LINK.findall(text) if links else []:
         if re.match(r"^[a-z]+:", target) or target.startswith("#") or "<" in target:
@@ -384,7 +384,7 @@ def _tripped(line: str, pattern: re.Pattern, allow: re.Pattern | None) -> bool:
 def _text_line(pack_toml: Path, table: str, text: str) -> int:
     """The line of pack.toml holding `text` (a line of a table's `instructions`), at or after the
     line that sets it."""
-    lines = pack_toml.read_text().splitlines()
+    lines = pack_toml.read_text(encoding="utf-8").splitlines()
     start = line_of("\n".join(lines), table, "instructions")
     return next((n for n, line in enumerate(lines[start - 1 :], start) if text.strip() in line), start)
 

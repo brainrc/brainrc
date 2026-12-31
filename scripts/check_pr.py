@@ -168,7 +168,7 @@ def _marker_problems(where: str, comment: str, markers) -> list[str]:
     problems = []
     for name, marker in markers:
         m = marker.search(comment)
-        if m and set(re.findall(r"[A-Z]+\d+", m.group(0).upper())) == {"E402"}:
+        if m and markers is COMMENT_MARKERS and set(re.findall(r"[A-Z]+\d+", m.group(0).upper())) == {"E402"}:
             continue  # an import after `sys.path.insert`: this repo's idiom, not a silenced failure
         if m and not _has_reason(comment[m.end() :]):
             problems.append(

@@ -190,6 +190,9 @@ class SilencedChecksTest(unittest.TestCase):
         self.assertEqual(len(silence("        # zizmor:ignore[artipacked, template-injection]", path=flow)), 1)
         self.assertEqual(len(silence("# zizmor: ignore", path=".github/actions/a/action.yaml")), 1)
         self.assertEqual(
+            len(silence("        # zizmor: ignore[E402]", path=flow)), 1
+        )  # E402 is Ruff's import idiom, not a reason
+        self.assertEqual(
             silence(
                 "  # zizmor: ignore[dangerous-triggers] publishes after main's release, runs no PR code",
                 "  workflow_run: # zizmor: ignore[dangerous-triggers] - it checks out no PR code",

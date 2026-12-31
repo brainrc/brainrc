@@ -49,16 +49,16 @@ jobs:
       # The example packs are checked the way a pack's own CI does it: with the validate-pack
       # action, here from this checkout (a pack's repository pins a core tag instead).
       - name: Validate example pack
-        uses: ./.github/actions/validate-pack
+        uses: ./.github/actions/validate-pack # zizmor: ignore[self-repository] advice only; `./` works everywhere this runs
         with:
           path: examples/pack-acme
       - name: Validate example pack without the default packs
-        uses: ./.github/actions/validate-pack
+        uses: ./.github/actions/validate-pack # zizmor: ignore[self-repository] advice only; `./` works everywhere this runs
         with:
           path: examples/pack-homelab
           default-packs: "false"
       - name: Validate the pack template (the brainrc/pack-template repository's contents)
-        uses: ./.github/actions/validate-pack
+        uses: ./.github/actions/validate-pack # zizmor: ignore[self-repository] advice only; `./` works everywhere this runs
         with:
           path: examples/pack-template
       # Runs `python3 -m unittest discover -s tests -v` and fails unless unittest reported every test:
@@ -149,7 +149,7 @@ jobs:
 
   # Ruff (lint and format) and Pyright on the code and the tests (#427): development tools, pinned here and in
   # .pre-commit-config.yaml, never a dependency of the package. Settings are in pyproject.toml.
-  # actionlint and zizmor check the workflows and actions (#508); zizmor's settings are in .github/zizmor.yml.
+  # actionlint checks the workflows, and zizmor the workflows and actions (#508); every zizmor ignore says why on its line.
   lint:
     name: lint and types
     runs-on: ubuntu-latest

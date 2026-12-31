@@ -33,8 +33,8 @@ These rules apply to human contributors too. Setup and PR workflow: [CONTRIBUTIN
 - Gatework's specs directory in this repo is `dev/specs/`: run folders, `living/` and campaigns
   go there, not in a root `specs/`.
 - After changes, run `python3 scripts/brainrc.py validate` and `python3 -m unittest discover -s tests`.
-- Workflows and actions pass actionlint and `zizmor --offline .github`; a `# zizmor: ignore[...]`
-  says why on its line.
+- Workflows pass actionlint, and workflows and actions pass `zizmor --offline .github`; a
+  `# zizmor: ignore[...]` says why on its line.
 - Every PR adds one fragment, `changelog.d/<branch>.md` (`bump:` + bullets, see its README).
   Don't edit `VERSION` or `CHANGELOG.md`: the release workflow folds fragments in and tags on merge.
   CI's PR files check (`scripts/check_pr.py`) fails otherwise; label a docs-only PR `no-changelog`.

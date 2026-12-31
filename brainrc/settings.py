@@ -204,7 +204,7 @@ def owned_file() -> Path:
 def read_owned(dest: Path) -> dict[str, list[str]]:
     """The permission entries an earlier apply added to dest, by kind ({} when none)."""
     try:
-        data = json.loads(owned_file().read_text())
+        data = json.loads(owned_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     entry = data.get(str(dest)) if isinstance(data, dict) else None
@@ -220,7 +220,7 @@ def read_owned(dest: Path) -> dict[str, list[str]]:
 def record_owned(dest: Path, owned: dict[str, list[str]]) -> None:
     """Write dest's entry in settings-owned.json, dropping it (and the file, once empty) when none."""
     try:
-        data = json.loads(owned_file().read_text())
+        data = json.loads(owned_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
@@ -232,7 +232,7 @@ def record_owned(dest: Path, owned: dict[str, list[str]]) -> None:
         data.pop(str(dest), None)
     if data:
         owned_file().parent.mkdir(parents=True, exist_ok=True)
-        owned_file().write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+        owned_file().write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     elif owned_file().is_file():
         owned_file().unlink()
 
@@ -251,7 +251,7 @@ def from_claude(current: dict, merged: dict, fmt: str) -> dict:
 def settings_change(m: SettingsMerge) -> tuple[str, dict | None]:
     """Return (state, merged) where state is ok | merge | conflict."""
     try:
-        current = json.loads(m.dest.read_text()) if m.dest.exists() else {}
+        current = json.loads(m.dest.read_text(encoding="utf-8")) if m.dest.exists() else {}
     except json.JSONDecodeError:
         return ("ok" if _nothing_to_remove(m) else "conflict"), None
     if not isinstance(current, dict):
@@ -270,7 +270,7 @@ def _nothing_to_remove(m: SettingsMerge) -> bool:
     if not m.lenient or m.fragments or m.sandbox or any(read_owned(m.dest).values()):
         return False
     try:
-        text = m.dest.read_text()
+        text = m.dest.read_text(encoding="utf-8")
     except OSError:
         return False
     return not OWNED_HOOK.search(text) and not any(marker in text for marker in m.markers())
@@ -279,7 +279,7 @@ def _nothing_to_remove(m: SettingsMerge) -> bool:
 def conflict_reason(m: SettingsMerge) -> str:
     """Why settings_change returned conflict, for the message: bad JSON or a wrong-shaped entry."""
     try:
-        current = json.loads(m.dest.read_text())
+        current = json.loads(m.dest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return "invalid JSON"
     if not isinstance(current, dict):
@@ -290,7 +290,7 @@ def conflict_reason(m: SettingsMerge) -> str:
 def settings_owned(m: SettingsMerge) -> dict[str, list[str]]:
     """What settings-owned.json should record for m.dest after apply merges it."""
     try:
-        current = json.loads(m.dest.read_text()) if m.dest.exists() else {}
+        current = json.loads(m.dest.read_text(encoding="utf-8")) if m.dest.exists() else {}
     except (OSError, ValueError):
         return read_owned(m.dest)
     return owned_permissions(current if isinstance(current, dict) else {}, m.wanted(), read_owned(m.dest))

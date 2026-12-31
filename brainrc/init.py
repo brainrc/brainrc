@@ -136,7 +136,7 @@ def _rule_path(rules: Path, harness: str, body: str) -> Path | None:
     """Where the adopted text goes: rules/adopted-<harness>[-<n>].local.md. None when an adopted
     rule already holds this text (init run again on a restored file)."""
     for old in sorted(rules.glob("adopted-*.local.md")) if rules.is_dir() else []:
-        if _adopted_body(old.read_text()) == body:
+        if _adopted_body(old.read_text(encoding="utf-8")) == body:
             return None
     n = 1
     while True:
@@ -160,7 +160,7 @@ def plan_adoptions(names: list[str], roots: list[Path], files: list[tuple[str, P
     adoptions = []
     for harness, path in files if files is not None else _instruction_files(names, roots):
         try:
-            body = path.read_text().strip()
+            body = path.read_text(encoding="utf-8").strip()
         except OSError:  # a dangling link: nothing to adopt, but it still blocks apply's link
             body = ""
         backup = path.with_name(f"{path.name}.bak-brainrc-{stamp}")
@@ -179,7 +179,7 @@ def plan_adoptions(names: list[str], roots: list[Path], files: list[tuple[str, P
 def _adopt(a: Adoption) -> None:
     if a.rule:
         a.rule.parent.mkdir(parents=True, exist_ok=True)
-        a.rule.write_text(a.text)
+        a.rule.write_text(a.text, encoding="utf-8")
     os.replace(
         a.file, a.backup
     )  # as rename on POSIX, also on Windows; a link is moved as the link; its target is never touched
@@ -320,7 +320,7 @@ def cmd_init(
         chosen = [n for n in managed if _ask(f"Manage {n}?")]
 
     local = config.local_dir() / "harnesses.local.toml"
-    before = local.read_text() if local.is_file() else ""
+    before = local.read_text(encoding="utf-8") if local.is_file() else ""
     after = before
     for name in every:
         if name in chosen and name not in managed:
@@ -353,7 +353,7 @@ def cmd_init(
         return 1
 
     packs_file = config.local_dir() / "packs.local.toml"
-    packs_before = packs_file.read_text() if packs_file.is_file() else ""
+    packs_before = packs_file.read_text(encoding="utf-8") if packs_file.is_file() else ""
     packs_after = packs_before
     packs_what = []
     for key in defaults if interactive else []:
@@ -367,7 +367,7 @@ def cmd_init(
         packs_what.append(f"pack {IMPORT_NAME} added")
 
     profile_file = config.local_dir() / PROFILE_FILE
-    before_profile = profile_file.read_text() if profile_file.is_file() else ""
+    before_profile = profile_file.read_text(encoding="utf-8") if profile_file.is_file() else ""
     has_profile = bool(re.search(r"(?m)^\s*profile\s*=", before_profile))
     if interactive and not profile and not starter and not has_profile:  # never over a profile already set
         print("Starter profiles: " + "; ".join(f"{k}: {v}" for k, v in STARTER_HELP.items()) + ".")

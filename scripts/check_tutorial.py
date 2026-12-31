@@ -143,7 +143,7 @@ def guard_dir(work: Path) -> Path:
     runs the brainrc it installed or fails."""
     d = work / "guard"
     d.mkdir()
-    (d / "brainrc").write_text(GUARD)
+    (d / "brainrc").write_text(GUARD, encoding="utf-8")
     (d / "brainrc").chmod(0o755)
     return d
 

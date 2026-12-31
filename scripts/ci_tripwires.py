@@ -55,7 +55,7 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(dir=os.environ.get("RUNNER_TEMP")))
     path = tmp / "tripwires.local.toml"
     try:
-        path.write_text("terms = [" + ", ".join(toml_string(t) for t in terms) + "]\n")
+        path.write_text("terms = [" + ", ".join(toml_string(t) for t in terms) + "]\n", encoding="utf-8")
         env = {**os.environ, "GITHUB_ACTIONS": "true"}  # validate redacts terms from its output
         env.pop(SECRET)
         cmd = [sys.executable, str(REPO / "scripts/brainrc.py"), "validate", "--local-tripwires", str(path)]

@@ -141,7 +141,7 @@ def check(src: Source, connectors: dict[str, Path]) -> tuple[list[str], list[str
     path = src.root / "pack.toml"
     if not path.is_file():
         return [], []
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     errors, warnings = [], []
     for name, table in tables(src.meta):
         connector = table.get("connector")

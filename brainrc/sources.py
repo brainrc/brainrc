@@ -55,7 +55,7 @@ def load_pack(root: Path, name: str | None = None) -> Source:
     pack_toml = root / "pack.toml"
     if not pack_toml.is_file():
         raise ConfigError(f"pack {name or root}: no pack.toml at {tilde(pack_toml)}")
-    text = pack_toml.read_text()
+    text = pack_toml.read_text(encoding="utf-8")
     try:
         meta = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -72,7 +72,7 @@ def core_version() -> tuple[int, ...]:
     path = config.REPO / "VERSION"
     if not path.is_file():
         raise ConfigError("VERSION: missing (expected MAJOR.MINOR.PATCH)")
-    text = path.read_text().strip()
+    text = path.read_text(encoding="utf-8").strip()
     m = CORE_VERSION.match(text)
     if not m:
         raise ConfigError(f"VERSION: `{text}` is not MAJOR.MINOR.PATCH")
@@ -85,7 +85,7 @@ def check_changelog(core: tuple[int, ...]) -> list[str]:
     path = config.REPO / "CHANGELOG.md"
     if not path.is_file():
         return [f"CHANGELOG.md: missing (add your entries under `## {version}`)"]
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     errors = []
     if CHANGELOG_UNRELEASED.search(text):
         errors.append(f"CHANGELOG.md: has an `## Unreleased` section. Put its entries under `## {version}`.")
@@ -185,7 +185,7 @@ def default_packs() -> list[str]:
     """The packs core's own packs.toml lists, in order: on unless packs.local.toml says `enabled = false`.
     Parsed once per text: Source.default asks for every source."""
     path = config.REPO / "packs.toml"
-    text = path.read_text() if path.is_file() else ""
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
     if text not in _DEFAULT_PACKS:
         _DEFAULT_PACKS[text] = [k for k, v in _read_toml(path).items() if isinstance(v, dict)] if text else []
     return _DEFAULT_PACKS[text]

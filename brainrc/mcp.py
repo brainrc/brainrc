@@ -35,7 +35,7 @@ def _registry(src: Source) -> dict:
     if not path.is_file():
         return {}
     try:
-        servers = tomllib.loads(path.read_text()).get("servers", {})
+        servers = tomllib.loads(path.read_text(encoding="utf-8")).get("servers", {})
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{src.rel(path)}: invalid TOML ({e})") from None
     return servers if isinstance(servers, dict) else {}
@@ -219,7 +219,7 @@ def _jsonc_edit(text: str, key: str, current, servers: dict) -> str:
 def mcp_change(m: McpSync) -> tuple[str, str | None, list[str], list[str]]:
     """(state, new text, conflicting names, names brainrc owns afterwards).
     state is ok | merge | invalid (the file can't be parsed, so it's left alone)."""
-    text = m.dest.read_text() if m.dest.is_file() else ""
+    text = m.dest.read_text(encoding="utf-8") if m.dest.is_file() else ""
     try:
         custom = adapters.get(m.harness).mcp_text_change(text, m.servers)
         new, conflicts, owned = custom if custom is not None else _json_change(m, text)
@@ -249,4 +249,4 @@ def record_owned(m: McpSync, owned: list[str]) -> None:
         data.pop(dest, None)
     if data or _owned_file().exists():
         _owned_file().parent.mkdir(parents=True, exist_ok=True)
-        _owned_file().write_text(json.dumps(data, indent=2) + "\n")
+        _owned_file().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

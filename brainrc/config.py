@@ -342,7 +342,7 @@ def install_profile(warnings: list[str] | None = None) -> tuple[str, list[str]]:
     """(profile, exclude patterns) from this machine's brainrc.local.toml: what apply installs."""
     path = local_dir() / PROFILE_FILE
     data = _read_toml(path)
-    text = path.read_text() if data else ""
+    text = path.read_text(encoding="utf-8") if data else ""
     profile, exclude = data.get("profile", "full"), data.get("exclude", [])
     if profile not in PROFILES:
         raise ConfigError(f"{tilde(path)}:{line_of(text, 'profile')}: `profile` must be one of {', '.join(PROFILES)}")
@@ -368,13 +368,13 @@ def machine_extensions() -> dict[str, dict]:
     ext = data.get("extensions", {})
     if not isinstance(ext, dict):
         raise ConfigError(
-            f"{tilde(path)}:{line_of(path.read_text(), 'extensions')}: `extensions` must be "
+            f"{tilde(path)}:{line_of(path.read_text(encoding='utf-8'), 'extensions')}: `extensions` must be "
             "a table of tables, e.g. [extensions.gatework]"
         )
     for ns, table in ext.items():
         if not isinstance(table, dict):
             raise ConfigError(
-                f"{tilde(path)}:{line_of(path.read_text(), 'extensions', ns)}: "
+                f"{tilde(path)}:{line_of(path.read_text(encoding='utf-8'), 'extensions', ns)}: "
                 f"`extensions.{ns}` must be a table, e.g. [extensions.{ns}]"
             )
     return ext

@@ -103,7 +103,7 @@ def config_servers(files: list[Path], key: str = "mcpServers") -> set[str]:
     names: set[str] = set()
     for f in files:
         try:
-            data = json.loads(f.read_text())
+            data = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         servers = data.get(key) if isinstance(data, dict) else None

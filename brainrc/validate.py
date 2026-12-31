@@ -145,7 +145,7 @@ def coverage_findings(src: Source, agent_names: set[str], skill_names: set[str])
         errors += _check_references(src, f, agent_names, skill_names, links=False, prose=True)
         warnings += [
             f"{src.rel(f)}: relative link `{t}` won't resolve once the rule is rendered; link a URL"
-            for t in MD_LINK.findall(FENCE.sub("", f.read_text()))
+            for t in MD_LINK.findall(FENCE.sub("", f.read_text(encoding="utf-8")))
             if not (re.match(r"^[a-z]+:", t) or t.startswith("#") or "<" in t)
         ]
     for f in [] if src.is_core else _docs(src):
@@ -227,11 +227,11 @@ def _validate_source(
     harnesses = load_harnesses(include_disabled=True)
     for fragment in sorted(overrides.glob("*/settings.fragment.json")):
         try:
-            json.loads(fragment.read_text())
+            json.loads(fragment.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             errors.append(f"{src.rel(fragment)}: invalid JSON ({e})")
         harness = harnesses.get(fragment.parent.name, {})
-        if HOOKS_DIR_PLACEHOLDER in fragment.read_text() and "hooks_dir" not in harness:
+        if HOOKS_DIR_PLACEHOLDER in fragment.read_text(encoding="utf-8") and "hooks_dir" not in harness:
             errors.append(
                 f"{src.rel(fragment)}: uses {HOOKS_DIR_PLACEHOLDER} but harnesses.toml "
                 f"[{fragment.parent.name}] has no hooks_dir"
@@ -261,7 +261,7 @@ def pack_toml_findings(src: Source) -> tuple[list[str], list[str]]:
     where = src.rel(path)
     if not path.is_file():
         return [], []
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     known = schema.load("pack.toml")
     unknown: list[tuple[tuple, str]] = []
     errors = [
@@ -344,7 +344,7 @@ def _check_tripwires(src: Source) -> list[str]:
             if any(fnmatch.fnmatch(rel, pat) for pat in exclude):
                 continue
             scanned = scanned or p == pack_toml
-            for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+            for n, line in enumerate(p.read_text(errors="replace", encoding="utf-8").splitlines(), 1):
                 if _tripped(line, pattern, allow):
                     errors.append(f"{src.rel(p)}:{n}: tripwire {tid}: {t.get('message', t['pattern'])}")
         # What a pack tells a connector reaches the model too (#136): checked unless the tripwire

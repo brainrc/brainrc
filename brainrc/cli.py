@@ -322,14 +322,14 @@ def _sync(
             wrote.append(True)
         rendered = rendered_instructions()
         rendered.parent.mkdir(parents=True, exist_ok=True)
-        rendered.write_text(render_instructions(srcs))
+        rendered.write_text(render_instructions(srcs), encoding="utf-8")
         if extensions is not None:
-            home_extensions_file().write_text(extensions)
+            home_extensions_file().write_text(extensions, encoding="utf-8")
         if guard_rules is not None:
-            guard.rules_file().write_text(guard_rules)
+            guard.rules_file().write_text(guard_rules, encoding="utf-8")
         for path, text in agents.items():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
         for old in obsolete:  # extensions.md and guard rules no enabled pack needs, copies of removed agents
             old.unlink()
         if not config.installed() and legacy_extensions().is_file():  # left behind by the move to packs/

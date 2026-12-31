@@ -87,14 +87,16 @@ def cmd_tokens() -> int:
     for src in srcs:
         tag = "" if src.is_core else f"{src.name}:"
         for s in skills(src):
-            body = estimate_tokens((s / "SKILL.md").read_text())
-            refs = sum(estimate_tokens(p.read_text()) for p in _markdown_under(s) if p.name != "SKILL.md")
+            body = estimate_tokens((s / "SKILL.md").read_text(encoding="utf-8"))
+            refs = sum(
+                estimate_tokens(p.read_text(encoding="utf-8")) for p in _markdown_under(s) if p.name != "SKILL.md"
+            )
             description = estimate_tokens(frontmatter(s / "SKILL.md").get("description", ""))
             rows.append((body + refs, description, f"{tag}skills/{s.name} (SKILL.md {body}, refs {refs})"))
         for kind in ("agents", "commands"):
             for f in markdown_files(kind, src):
                 description = estimate_tokens(frontmatter(f).get("description", ""))
-                rows.append((estimate_tokens(f.read_text()), description, f"{tag}{kind}/{f.name}"))
+                rows.append((estimate_tokens(f.read_text(encoding="utf-8")), description, f"{tag}{kind}/{f.name}"))
     instructions = estimate_tokens(render_instructions(srcs))
     print(f"{'on use':>7} {'always':>7}  item")
     for on_use, always, label in sorted(rows, reverse=True):

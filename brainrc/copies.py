@@ -59,7 +59,7 @@ def configured() -> str:
     mode = data.get("link_mode", "auto")
     if mode not in MODES:
         raise ConfigError(
-            f"{tilde(path)}:{config.line_of(path.read_text(), 'link_mode')}: `link_mode` must be "
+            f"{tilde(path)}:{config.line_of(path.read_text(encoding='utf-8'), 'link_mode')}: `link_mode` must be "
             f"one of {', '.join(MODES)}"
         )
     _cache["mode"] = (path, stamp, mode)

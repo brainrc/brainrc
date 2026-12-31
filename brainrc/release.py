@@ -43,7 +43,7 @@ def check_fragments() -> list[str]:
     errors, bumps = [], []
     for p in fragment_paths():
         try:
-            bumps.append(parse_fragment(p.read_text(), f"{FRAGMENTS}/{p.name}")[0])
+            bumps.append(parse_fragment(p.read_text(encoding="utf-8"), f"{FRAGMENTS}/{p.name}")[0])
         except ConfigError as e:
             errors.append(str(e))
     if bumps and not errors:
@@ -88,7 +88,7 @@ def cmd_release(dry_run: bool = False) -> int:
         print(f"No fragments in {FRAGMENTS}/: nothing to release.")
         return 0
     try:
-        parsed = [parse_fragment(p.read_text(), f"{FRAGMENTS}/{p.name}") for p in paths]
+        parsed = [parse_fragment(p.read_text(encoding="utf-8"), f"{FRAGMENTS}/{p.name}") for p in paths]
         core = core_version()
     except ConfigError as e:
         print(f"ERROR {e}")
@@ -102,11 +102,11 @@ def cmd_release(dry_run: bool = False) -> int:
         print(section, end="")
         return 0
     changelog = config.REPO / "CHANGELOG.md"
-    text = changelog.read_text()
+    text = changelog.read_text(encoding="utf-8")
     m = CHANGELOG_VERSION.search(text)
     at = m.start() if m else len(text)
-    changelog.write_text(text[:at] + section + text[at:])
-    (config.REPO / "VERSION").write_text(version + "\n")
+    changelog.write_text(text[:at] + section + text[at:], encoding="utf-8")
+    (config.REPO / "VERSION").write_text(version + "\n", encoding="utf-8")
     for p in paths:
         p.unlink()
     return cmd_plugin()
@@ -123,7 +123,7 @@ def release_notes(text: str, version: str) -> str | None:
 
 def cmd_release_notes(version: str) -> int:
     """Print a version's changelog section: the body of its GitHub Release (read-only)."""
-    notes = release_notes((config.REPO / "CHANGELOG.md").read_text(), version)
+    notes = release_notes((config.REPO / "CHANGELOG.md").read_text(encoding="utf-8"), version)
     if notes is None:
         print(f"ERROR CHANGELOG.md has no section for {version}")
         return 1

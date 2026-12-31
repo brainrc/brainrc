@@ -488,7 +488,7 @@ def _hook_findings(merges: list) -> list[Finding]:
         if not m.fragments or not m.dest.is_file():
             continue
         try:
-            current = json.loads(m.dest.read_text())
+            current = json.loads(m.dest.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             continue  # reported with the settings checks
         scripts: dict[Path, float] = {}

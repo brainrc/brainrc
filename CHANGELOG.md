@@ -12,6 +12,15 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.79 (2026-12-31)
+
+- CI's `lint and types` job checks the workflows with actionlint, and the workflows and actions with
+  `zizmor --offline`, both pinned, because three PRs needed review rounds on workflow security and nothing checked it.
+  The test job's checkout no longer keeps the token (`persist-credentials: false`). The release
+  checkout keeps it, since the push without the deploy key needs it, and `docs.yml` keeps its
+  `workflow_run` trigger; both say why in a `# zizmor: ignore[...]`. `check_pr.py` fails a bare
+  `# zizmor: ignore`, as it does a bare `# noqa` (#508).
+
 ## 0.8.78 (2026-12-31)
 
 - brainrc reads and writes its text files as UTF-8 everywhere, and Ruff fails a file opened, read or

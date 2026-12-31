@@ -12,6 +12,10 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.77 (2026-12-31)
+
+- `ruff format` now sets the layout of the code and the tests, and Ruff and Pyright check `tests/` too (Pyright from `tests/pyrightconfig.json`, which doesn't count a value that may be None in a test, since the test then fails anyway). Pyright also fails on a `# pyright: ignore` that is no longer needed, and the PR files check reads a skip's call whole, even when the formatter wrapped it over several lines, and counts only a reason passed as the reason argument (#427).
+
 ## 0.8.76 (2026-12-30)
 
 - The `risk` workflow runs again: it moves from `pull_request_target`, which GitHub restricts on

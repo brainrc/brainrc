@@ -48,6 +48,7 @@ jobs:
       sha: ${{ steps.version.outputs.sha }} # the release commit the tag is on; later jobs build from it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # zizmor: ignore[artipacked] without RELEASE_DEPLOY_KEY, "Commit, tag, and push" pushes with this token
         with:
           ref: main # the tip, so a queued run sees the previous run's release commit
           fetch-depth: 0

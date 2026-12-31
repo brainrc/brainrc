@@ -26,7 +26,7 @@ is `scripts/check_pr.py`, run on every pull request by `.github/workflows/valida
 | 20: Test-first for behavior changes <!-- 1a99b8d7 --> | none | Order of work leaves no trace a check can read. |
 | 20: Stay in scope: no drive-by refactors <!-- e7075a55 --> | none in core; Gatework's scope fence | Judgment of what's related. |
 | 20: New dependencies need a stated reason and the user's approval <!-- f5e125e4 --> | `tests/test_import_boundary.py` (core and hooks stay stdlib-only) | Other repos' dependencies are their reviewers' call. |
-| 20: Never weaken, skip, or delete tests, or suppress lint/type errors <!-- 7754f079 --> | PR files: a reason on every added skip, `noqa`, `type: ignore`, `pragma: no cover` | A reason can still be a bad one; review reads it. |
+| 20: Never weaken, skip, or delete tests, or suppress lint/type errors <!-- 7754f079 --> | PR files: a reason on every added skip, `noqa`, `type: ignore`, `pragma: no cover` and `zizmor: ignore` | A reason can still be a bad one; review reads it. |
 | 20: Search before reading (`rg`, globs), read line ranges <!-- d6c9270f --> | none | How the agent reads, not what it writes. |
 | 20: Shell: never run a command stored in a string variable <!-- b261a187 --> | none | Too many safe uses of `$VAR` for a pattern to tell them apart. |
 | 30: Ask once before outward or hard-to-undo steps <!-- cb330607 --> | Guard: pushes, PRs, publishing, deploys, deletes, `reset --hard`, `rm -rf` ask | Steps the guard doesn't know still rely on the rule. |
@@ -53,5 +53,6 @@ is `scripts/check_pr.py`, run on every pull request by `.github/workflows/valida
 | Keep files short: they are loaded into model context <!-- 338190fd --> | `validate`: `max_always_tokens` budgets (core's is 3,000); warns on a rule file over 400 tokens or a `SKILL.md` over 5,000 | References and other on-demand files have no cap. |
 | Gatework's specs directory in this repo is `dev/specs/` <!-- 6f56974b --> | none | Gatework writes it; a stray `specs/` shows in review. |
 | After changes, run `python3 scripts/brainrc.py validate` and the unit tests <!-- 61cdc719 --> | CI runs both on every PR | Locally it's the agent's habit. |
+| Workflows and actions pass actionlint and `zizmor --offline .github` <!-- 7b2518ed --> | CI's `lint and types` job (`workflows` step, both tools pinned; zizmor's settings in `.github/zizmor.yml`); PR files: a reason on every added `# zizmor: ignore[...]` | actionlint's shellcheck and pyflakes passes are off until they're pinned, so shell inside `run:` is review's; zizmor's default persona leaves its pedantic audits off. |
 | Every PR adds one fragment, `changelog.d/<branch>.md` <!-- 268b535a --> | PR files: one new fragment (none with `no-changelog`), no edits to `VERSION` or `CHANGELOG.md`; `validate` parses fragments | - |
 | Don't edit `dist/`, `.claude-plugin/`, `.cursor-plugin/`, `plugins/`, or the root manifests <!-- 6a0a8380 --> | `validate` checks the plugin manifests against `brainrc plugin`; PR files fails on `dist/` | - |

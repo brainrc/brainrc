@@ -1,0 +1,5 @@
+# zizmor's settings: validate.yml's `lint and types` job runs `zizmor --offline .github` (#508).
+rules:
+  # GitHub's `$/` self-repository syntax is advice, not a risk: the local actions keep `./` for now.
+  self-repository:
+    disable: true

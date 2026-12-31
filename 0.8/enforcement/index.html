@@ -2020,6 +2020,11 @@ is <code>scripts/check_pr.py</code>, run on every pull request by <code>.github/
 <td>A pack's own guard hook is tested only by the pack.</td>
 </tr>
 <tr>
+<td>Open, read and write text files with <code>encoding="utf-8"</code> <!-- 6385600c --></td>
+<td>Ruff's <code>PLW1514</code> (<code>unspecified-encoding</code>, a preview rule turned on alone) in CI's <code>lint and types</code> job and pre-commit; <code>tests/test_encoding.py</code> walks <code>brainrc/</code>, <code>scripts/</code> and <code>overrides/</code> for every <code>open</code>, <code>read_text</code> and <code>write_text</code> without one, which Ruff can't type</td>
+<td>Tests and other folders rely on Ruff alone, which sees only a call on something it can tell is a path or a file; the Windows cells catch what they run.</td>
+</tr>
+<tr>
 <td>Keep files short: they are loaded into model context <!-- 338190fd --></td>
 <td><code>validate</code>: <code>max_always_tokens</code> budgets (core's is 3,000); warns on a rule file over 400 tokens or a <code>SKILL.md</code> over 5,000</td>
 <td>References and other on-demand files have no cap.</td>

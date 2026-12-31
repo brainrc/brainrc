@@ -12,6 +12,16 @@ Every PR adds a fragment in [`changelog.d/`](changelog.d/README.md). On merge, t
 workflow folds the fragments in under the next version, bumps `VERSION`, and tags `vX.Y.Z`.
 There is no Unreleased section: `main` is what users pull, so `VERSION` always describes it.
 
+## 0.8.78 (2026-12-31)
+
+- brainrc reads and writes its text files as UTF-8 everywhere, and Ruff fails a file opened, read or
+  written without an encoding (`PLW1514`, turned on alone among Ruff's preview rules), because
+  Windows reads and writes cp1252 by default and seven PRs needed a later fix for it. The 34 calls
+  Ruff found and 69 more it can't see now name UTF-8 (a `.cmd` file that cmd.exe reads names the
+  OEM code page). `tests/test_encoding.py` fails a call without an encoding in `brainrc/`,
+  `scripts/` or the hooks even where Ruff can't see it, and AGENTS.md and `docs/enforcement.md` say
+  so (#506).
+
 ## 0.8.77 (2026-12-31)
 
 - `ruff format` now sets the layout of the code and the tests, and Ruff and Pyright check `tests/` too (Pyright from `tests/pyrightconfig.json`, which doesn't count a value that may be None in a test, since the test then fails anyway). Pyright also fails on a `# pyright: ignore` that is no longer needed, and the PR files check reads a skip's call whole, even when the formatter wrapped it over several lines, and counts only a reason passed as the reason argument (#427).

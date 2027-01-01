@@ -88,7 +88,7 @@ WRAPPERS: dict[str, tuple[str, set[str]]] = {
 # Wrappers that take one more word before the command: timeout's duration, chrt's priority and
 # taskset's CPU mask or list.
 WRAPPER_POSITIONAL = {"timeout", "chrt", "taskset"}
-ASSIGNMENT = lazy_compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGNMENT = lazy_compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")  # `P=git`, and `P+=it`, which adds to P
 
 
 def command_run(seg: list[str]) -> list[str]:
@@ -154,11 +154,13 @@ OPERATORS = ("&&", "||", ";;&", ";;", ";&", ";", "|&", "|", "&")
 REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "&>>", "&>", "<", ">")
 NAME = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*")
 ARRAY_START = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+DEFAULTED = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*)(:?[-=])(.*)", re.S)
 ARRAY_ITEM = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*)\[([^\]]*)\]")
 # Files a shell runs by itself: its start-up files and git's hooks. Text written into one runs.
 RUNS_ITSELF = lazy_compile(
     r"(?:^|/)(?:\.(?:bash|zsh|k|mk)shrc|\.(?:bash|zsh)rc|\.profile|\.bash_profile|\.bash_login|\.zprofile"
-    r"|\.zshenv|\.zlogin|\.bash_logout)$|(?:^|/)\.git/hooks/[^/]+$"
+    r"|\.zshenv|\.zlogin|\.bash_logout)$|(?:^|/)\.git/hooks/[^/]+$|(?:^|/)\.husky/[^/]+$"
+    r"|(?:^|/)\.config/fish/config\.fish$"
 )
 MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 ANSI_C = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v"}
@@ -614,16 +616,20 @@ class _Lexer:
                 return
             inner = s[i + 2 : j - 1]
             whole = ARRAY_ITEM.fullmatch(inner)
+            given = DEFAULTED.fullmatch(inner)
             if NAME.fullmatch(inner) or whole:
                 name = whole.group(1) if whole else inner
                 split = bool(whole and whole.group(2) in ("@", "*"))  # "${A[@]}" is a word per element
-                w.names.append((len(w.text), len(w.text) + len(inner) + 3, name, quoted and not split))
+                w.names.append((len(w.text), len(w.text) + len(inner) + 3, name, quoted and not split, None))
+            elif given and not re.search(r"[$`\\\"'{}]", given.group(3)):
+                # `${C:-git push}`: with C unset, the default runs, so it's read as the word
+                w.names.append((len(w.text), len(w.text) + len(inner) + 3, given.group(1), quoted, given.groups()[1:]))
             else:
                 w.unknown = True  # `${X:-git}`, `${#X}`, `${X/a/b}`: the reader doesn't work these out
             w.text += s[i:j]
             self.i = j
         elif m := NAME.match(s, i + 1):
-            w.names.append((len(w.text), len(w.text) + 1 + len(m.group(0)), m.group(0), quoted))
+            w.names.append((len(w.text), len(w.text) + 1 + len(m.group(0)), m.group(0), quoted, None))
             w.text += s[i : m.end()]
             self.i = m.end()
         else:
@@ -827,7 +833,7 @@ def _written_and_run(simple: Simple, reading: Reading) -> list[str]:
     found = []
     for op, target in simple.redirects:
         if ">" in op and not op.endswith("&") and target not in SAFE_TARGETS:
-            text = _output(simple) if simple.run else None
+            text = _output(simple, reading.written) if simple.run else None
             key = _path(target)
             before = reading.written.get(key, "")
             reading.written[key] = (
@@ -839,13 +845,13 @@ def _written_and_run(simple: Simple, reading: Reading) -> list[str]:
     if not run:
         return found
     name, args = _bare(run[0]), [a for a in run[1:] if not a.startswith("-")]
-    if (
-        name in SHELLS
-        and args
-        and "-c" not in run[1:]
-        and not any("c" in a.lstrip("-") for a in run[1:] if a.startswith("-") and not a.startswith("--"))
-    ):
-        scripts = [args[0]]
+    if name in SHELLS and not _reads_stdin(run):
+        scripts = [a for a in [_script(run)] if a]
+    elif re.fullmatch(r"python[\d.]*|node|perl|ruby|bun|deno", name) and (script := _script(run, "cmeE")):
+        text = reading.written.get(_path(script))
+        if text and simple.stdin is None:
+            simple.stdin = text  # its code is judged as the text of a program that runs it
+        scripts = []
     elif name in (".", "source") and args:
         scripts = [args[0]]
     elif name in ("make", "gmake"):
@@ -877,8 +883,14 @@ def _expand(words: list[_Word], names: dict) -> tuple[list[str], list[str], list
     out, raws, quoted, dynamic = [], [], [], set()
     for w in words:
         text, fields, pos, unknown = w.text, [""], 0, bool(w.subs) or w.unknown
-        for start, end, name, in_quotes in w.names:
+        for start, end, name, in_quotes, default in w.names:
             value = names.get(name)
+            if default is not None:
+                op, word = default
+                if name not in names or (value == "" and op.startswith(":")):
+                    value = word  # unset (or, with `:`, empty): the default
+                    if op.endswith("="):
+                        names[name] = word
             fields[-1] += text[pos:start]
             if value is None:
                 unknown = True
@@ -925,10 +937,15 @@ def _assign(words: list[str], names: dict) -> None:
     if sets and all(ASSIGNMENT.match(w) for w in sets):
         for w in sets:
             name, value = w.split("=", 1)
-            name = name.rstrip("+")
-            if value.startswith("(") and value.endswith(")"):
+            add, name = name.endswith("+"), name.rstrip("+")
+            array = value.startswith("(") and value.endswith(")")
+            if array:
                 value = value[1:-1]
-            names[name] = None if "$" in value or SUBSTITUTED in value else value
+            known = None if "$" in value or SUBSTITUTED in value else value
+            if add and name in names:  # `P+=it` adds to P, `A+=(push)` adds an element
+                old = names[name]
+                known = None if old is None or known is None else (f"{old} {known}" if array else old + known)
+            names[name] = known
 
 
 def _printf(args: list[str]) -> str:
@@ -968,13 +985,36 @@ def _hands_on(simple: Simple, feeder: Simple | None, reading: Reading) -> list[t
             simple.fed = True
             out.append((simple.stdin, "<< sh"))
         elif feeder is not None:
-            fed = _output(feeder)
+            fed = _output(feeder, reading.written)
             if fed is not None:  # what curl or cat of a file writes runs unseen, as a script file does
                 simple.fed = True
                 out.append((fed, "| sh"))
-        elif any(op.endswith("<") and not op.endswith("<<") for op, _ in simple.redirects):
-            pass  # `sh < script`: runs a file, as `sh script` does
+        else:  # `sh < x.sh`: runs the file, read when the command wrote it
+            for op, target in simple.redirects:
+                if op.endswith("<") and not op.endswith("<<") and reading.written.get(_path(target)):
+                    simple.fed = True
+                    out.append((reading.written[_path(target)], "< sh"))
     return out
+
+
+def _script(run: list[str], inline: str = "c") -> str | None:
+    """The script file a shell or an interpreter runs: its first word that isn't an option or an
+    option's value (`bash -o errexit x.sh`); None when it runs inline code (-c) or a module (-m)."""
+    i = 1
+    while i < len(run):
+        w = run[i]
+        if w == "--":
+            return run[i + 1] if i + 1 < len(run) else None
+        if w in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file", "-r", "-I", "-W", "-X"):
+            i += 2
+            continue
+        if w.startswith(("-", "+")) and len(w) > 1:
+            if not w.startswith("--") and (set(w[1:]) & set(inline + "m")):
+                return None
+            i += 1
+            continue
+        return w
+    return None
 
 
 def _reads_stdin(run: list[str]) -> bool:
@@ -989,8 +1029,9 @@ def _reads_stdin(run: list[str]) -> bool:
     return True
 
 
-def _output(feeder: Simple) -> str | None:
-    """What echo, printf or cat of a heredoc writes, or None for any other program."""
+def _output(feeder: Simple, written: dict | None = None) -> str | None:
+    """What echo, printf or cat of a heredoc writes, or of a file the command wrote earlier; None for
+    any other program."""
     run = feeder.run
     if not run:
         return None
@@ -1006,6 +1047,8 @@ def _output(feeder: Simple) -> str | None:
         return _printf(args)
     if name == "cat" and not args and feeder.stdin is not None:
         return feeder.stdin
+    if name == "cat" and written and len(args) == 1:
+        return written.get(_path(args[0]))
     return None
 
 

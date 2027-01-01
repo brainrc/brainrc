@@ -394,8 +394,10 @@ def _placed(reading: guard_common.Reading, cwd: str | None):
         if sets and all(guard_common.ASSIGNMENT.match(w) for w in sets):  # D=../..; cd $D
             for w in sets:
                 name, value = w.split("=", 1)
-                expanded = _expand(value, cur, prev, assigned)
-                assigned[name] = expanded if expanded is not None else "\x00"  # set, but to what can't be told
+                expanded = None if name.endswith("+") else _expand(value, cur, prev, assigned)  # D+=x: not followed
+                assigned[name.rstrip("+")] = (
+                    expanded if expanded is not None else "\x00"
+                )  # set, but to what can't be told
             continue
         words = _run_words(raw)
         if not words:

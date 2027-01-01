@@ -34,8 +34,8 @@ HARD = {"word": r" can (\{\}|\w+) on ", "people": r"the people on it", "sql": r"
 
 
 def command_rule_ids() -> set[str]:
-    """The ids of the hook's RULES and STEP_RULES, and of what _segment_reason returns."""
-    ids = {rule_id for rule_id, _, _ in hook.RULES} | {rule_id for rule_id, _ in hook.STEP_RULES}
+    """The ids of the hook's RULES, STEP_RULES and READ_RULES, and of what _segment_reason returns."""
+    ids = {rule_id for rule_id, _, _ in hook.RULES} | {rule_id for rule_id, _ in (*hook.STEP_RULES, *hook.READ_RULES)}
     tree = ast.parse((HOOKS / "guard_outward.py").read_text())
     segment = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_segment_reason")
     for node in ast.walk(segment):

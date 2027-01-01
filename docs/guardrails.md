@@ -35,10 +35,17 @@ Layered, so no single layer has to be perfect.
 A pack adds its own deny and ask rules in `pack.toml`, under its `[scope]`, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask ([guard rules](packs.md#guard-rules)).
 
-Commands inside `sh -c '…'`, `eval`, `$(…)`, and backticks are unwrapped and checked, and shell
-operators are split even without spaces (`ls;kubectl delete …`). Read-only and offline commands
-(plan, validate, template, lint, diff, get, describe) are not prompted; `--dry-run=none` counts
-as a real run.
+Every guard reads a command through one reader, `read_command` in `guard_common.py` (#511): it finds
+the simple commands that would run, past wrappers (`sudo`, `env X=1`, `timeout`, `nohup`, `stdbuf`,
+`ionice`, `setsid`, `chrt`, `taskset`), quotes, `$'…'`, line joins, reserved words (`if`, `{ … }`)
+and variables the command set (`G=git; $G push`). It reads what a command hands to a shell too:
+`sh -c '…'`, `eval`, `$(…)`, backticks, `echo '…' | sh`, and a heredoc or here-string fed to a
+shell. A heredoc fed to a program that doesn't run it is text (`cat > notes.md <<'EOF'`). A rule
+matches the program and its words, never a quoted argument of a program that takes it only as text:
+an echo's words, a search's pattern, a commit message (`git commit -m "docs: gh pr create"` and
+`rg "git push" docs` pass). A command the reader can't read (an unclosed quote or substitution) is a
+hard stop, `unreadable`. Read-only and offline commands (plan, validate, template, lint, diff, get,
+describe) are not prompted; `--dry-run=none` counts as a real run.
 
 **`guard_secrets.py`** (Read/Write/Edit/MultiEdit/Grep/Bash):
 - deny writing credential-shaped content (AWS key IDs and secret keys, GitHub, GitLab,
@@ -51,8 +58,8 @@ as a real run.
   or a config file (`.git/config`, a worktree's or submodule's, `~/.gitconfig`,
   `$XDG_CONFIG_HOME/git/config` or `~/.config/git/config`, `/etc/gitconfig`),
   with an edit tool or a Bash command that names one and isn't a plain read (`cp x .git/hooks/pre-commit`,
-  `git log --output=.git/hooks/pre-commit`, a heredoc into one), case and globs included, each line of
-  the command on its own; and before `git config` (also `git -C dir config`, `git -c k=v config`) sets a key that names a program or pulls in more config: by how the key ends
+  `git log --output=.git/hooks/pre-commit`, a heredoc into one, `cp x ~/` or `cd ~ && cp x .gitconfig`),
+  case and globs included, each simple command from the folder its `cd`s leave it in; and before `git config` (also `git -C dir config`, `git -c k=v config`) sets a key that names a program or pulls in more config: by how the key ends
   (`…command`, `…program`, `…helper`, `…driver`, `…pager`, `…proxy`, `…editor`, …), every `alias.*`
   and `pager.*`, `include.path`, or `--edit` (`http.proxy` and `color.pager` don't count); and before
   `git init` or `git clone` with `--template`

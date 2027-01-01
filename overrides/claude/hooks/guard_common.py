@@ -78,7 +78,15 @@ WRAPPERS: dict[str, tuple[str, set[str]]] = {
     "exec": ("a", set()),
     "command": ("", set()),
     "nohup": ("", set()),
+    "stdbuf": ("ioe", {"--input", "--output", "--error"}),
+    "ionice": ("cnpPu", {"--class", "--classdata", "--pid", "--pgid", "--uid"}),
+    "setsid": ("", set()),
+    "chrt": ("T", {"--sched-runtime", "--sched-period", "--sched-deadline"}),
+    "taskset": ("", set()),
 }
+# Wrappers that take one more word before the command: timeout's duration, chrt's priority and
+# taskset's CPU mask or list.
+WRAPPER_POSITIONAL = {"timeout", "chrt", "taskset"}
 ASSIGNMENT = lazy_compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -108,7 +116,7 @@ def command_run(seg: list[str]) -> list[str]:
                 if name in long_opts and not inline:
                     i += 1
                 if name == "--split-string" and tok.rsplit("/", 1)[-1] == "env":
-                    return split_words(value) + seg[i:]
+                    return command_run(split_words(value) + seg[i:])
                 continue
             k = next((n for n, c in enumerate(opt[1:], 1) if c in letters), None)
             if k is not None:  # e.g. -u deploy, -udeploy, -Eu deploy
@@ -116,9 +124,9 @@ def command_run(seg: list[str]) -> list[str]:
                 if not opt[k + 1 :]:
                     i += 1
                 if opt[k] == "S" and tok.rsplit("/", 1)[-1] == "env":
-                    return split_words(value) + seg[i:]
-        if tok.rsplit("/", 1)[-1] == "timeout" and i < len(seg):
-            i += 1  # the duration
+                    return command_run(split_words(value) + seg[i:])
+        if tok.rsplit("/", 1)[-1] in WRAPPER_POSITIONAL and i < len(seg):
+            i += 1  # timeout's duration, chrt's priority, taskset's CPU mask
     return []
 
 
@@ -127,6 +135,777 @@ def split_words(text: str) -> list[str]:
         return shlex.split(text)
     except ValueError:
         return text.split()
+
+
+# The command reader (#511): one reading of a shell command for every guard. read_command() returns
+# the simple commands that would run, with their words as the shell passes them, in the order they
+# run: a substitution's commands before the command that holds them, and what a command hands to a
+# shell (`bash -c '...'`, `eval ...`, `echo '...' | sh`, a heredoc or here-string fed to a shell)
+# after it. A command it can't read is said so in Reading.unreadable, and the guards then ask.
+SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+MAX_DEPTH = 4  # nested sh -c, eval and $(...) levels read; a deeper one is unreadable
+SUBSTITUTED = "`...`"  # a word's part that a substitution fills in, which the guard can't know
+PROSE = "…"  # stands for a prose word (Simple.masked): no rule's words match it
+# Reserved words dropped where a command starts (`if git push; then ...`, `{ cd x; }`).
+RESERVED = frozenset({"if", "then", "else", "elif", "fi", "while", "until", "do", "done", "!", "{", "}", "esac"})
+DECLARE = frozenset({"export", "local", "declare", "typeset", "readonly"})
+OPERATORS = ("&&", "||", ";;&", ";;", ";&", ";", "|&", "|", "&")
+REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "&>>", "&>", "<", ">")
+NAME = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*")
+ANSI_C = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v"}
+ANSI_C.update({"\\": "\\", "'": "'", '"': '"', "?": "?"})
+# Where a program's quoted words are only text (#479): echo's and printf's words, a search's
+# pattern, a commit or tag message. Per searcher, the short options that take a value.
+PATTERN_VALUE = {
+    "grep": "efmABCdD",
+    "egrep": "efmABCdD",
+    "fgrep": "efmABCdD",
+    "zgrep": "efmABCdD",
+    "ugrep": "efmABCdDgKNt",
+    "rg": "efgtTmABCjMEr",
+    "ag": "GgmABCf",
+    "ack": "gmABC",
+}
+MESSAGE_SUBCOMMANDS = frozenset({"commit", "tag", "notes", "merge", "revert"})
+SAFE_TARGETS = frozenset({"/dev/null", "NUL", "nul", "-", "/dev/stdout", "/dev/stderr"})
+# Programs a command's output can be piped into and stay text: they only show or search it.
+TEXT_SINKS = frozenset({"grep", "egrep", "fgrep", "zgrep", "ugrep", "rg", "ag", "ack", "head", "tail", "wc", "cat"})
+TEXT_SINKS |= {"less", "more", "cut", "tr", "nl"}
+
+
+class _Word:
+    """A word as read: text with quotes removed, where a $NAME stays as written and a substitution
+    reads SUBSTITUTED; spans of the $NAMEs that may be filled in; the commands of its substitutions."""
+
+    __slots__ = ("text", "raw", "quoted", "names", "subs")
+
+    def __init__(self):
+        self.text, self.raw, self.quoted, self.names, self.subs = "", "", False, [], []
+
+
+class Simple:
+    """One simple command that runs. words are what the shell passes it; raws the same words as
+    written (a Windows path keeps its backslashes there); quoted marks the words written with
+    quotes or escapes. prose holds the indexes of quoted words with spaces that the program takes
+    only as text (an echo's words, a search's pattern, a commit message), and opened those whose text
+    runs as commands of its own (a `bash -c` string, eval's words, an echo piped into sh): the
+    commands read from them come after this one. A command whose output is piped into a program that
+    may run or save it (python3, tee, a file) leaks: it has no prose. redirects are (operator,
+    target); stdin is the text a heredoc or here-string feeds it. depth counts the shells and substitutions around it, via how
+    it was reached: "", "sh -c", "eval", "$()", "| sh", "<< sh"."""
+
+    __slots__ = (
+        "words",
+        "raws",
+        "quoted",
+        "dynamic",
+        "prose",
+        "opened",
+        "fed",
+        "into",
+        "leaks",
+        "redirects",
+        "stdin",
+        "depth",
+        "via",
+    )
+
+    def __init__(self, words, raws, quoted, redirects, stdin, depth, via, dynamic=None):
+        self.words, self.raws, self.quoted = words, raws, quoted
+        self.dynamic: set[int] = dynamic or set()  # words holding a variable it didn't set or a substitution
+        self.redirects, self.stdin, self.depth, self.via = redirects, stdin, depth, via
+        self.prose, self.opened = prose_words(words, quoted), set()
+        self.fed = False  # its stdin is read as commands (a shell fed a heredoc, a here-string or a pipe)
+        self.into: Simple | None = None  # the command its output is piped into
+        self.leaks = False  # its output is piped, at last, into a program that may run or save it
+
+    def __repr__(self) -> str:
+        return f"Simple({self.words!r}, depth={self.depth})"
+
+    @property
+    def run(self) -> list[str]:
+        return command_run(self.words)
+
+    def masked(self, opened: bool = False) -> list[str]:
+        """words with each prose word (and, with opened, each opened one) swapped for PROSE."""
+        hide = self.prose | self.opened if opened else self.prose
+        return [PROSE if i in hide else w for i, w in enumerate(self.words)]
+
+    def writes(self) -> bool:
+        """A redirect writes a file (`> f`, `>> f`, `&> f`, `2> f`), not /dev/null or another stream."""
+        return any(
+            ">" in op and target not in SAFE_TARGETS and not op.endswith("&") for op, target in self.redirects
+        ) or any(op.endswith(">&") and not re.fullmatch(r"\d*-?", target) for op, target in self.redirects)
+
+
+class Reading:
+    """What read_command makes of a command: the simple commands that run, flow (the same with "("
+    and ")" around each subshell: parentheses, substitutions and what a shell is handed), and why it
+    can't be read, if it can't. A command that can't be read keeps what was read, plus its words
+    split on spaces as one more Simple, so a guard still sees every word."""
+
+    __slots__ = ("commands", "flow", "unreadable", "text")
+
+    def __init__(self, text: str):
+        self.commands: list[Simple] = []
+        self.flow: list = []
+        self.unreadable: str | None = None
+        self.text = text
+
+    def fail(self, why: str) -> None:
+        self.unreadable = self.unreadable or why
+
+
+def prose_words(words: list[str], quoted: list[bool]) -> set[int]:
+    """The indexes of words the program takes only as text: quoted, holding a space, and an echo's or
+    printf's word, a search's pattern (-e's value or its first word), or a commit, tag, notes, merge or
+    revert message (-m's value)."""
+    run = command_run(words)
+    start = len(words) - len(run)
+    if not run or words[start:] != run:
+        return set()  # `env -S 'x y'` runs words of its own
+    name = _bare(run[0])
+    found: list[int] = []
+    if name in ("echo", "printf"):
+        found = list(range(start + 1, len(words)))
+    elif name in PATTERN_VALUE or (name == "git" and run[1:2] == ["grep"]):
+        at = start + (2 if name == "git" else 1)
+        found = _pattern_words(words, at, PATTERN_VALUE.get(name, "efmABCdDO"))
+    elif name == "git" and len(run) > 1 and run[1] in MESSAGE_SUBCOMMANDS:
+        for i in range(start + 2, len(words)):
+            before = words[i - 1]
+            if (
+                before in ("-m", "--message")
+                or re.fullmatch(r"-[a-zA-Z]*m", before)
+                or words[i].startswith("--message=")
+            ):
+                found.append(i)
+    return {i for i in found if quoted[i] and any(c.isspace() for c in words[i])}
+
+
+def _pattern_words(words: list[str], at: int, takes: str) -> list[int]:
+    """A searcher's pattern words: each -e/--regexp value, or its first word when none is given."""
+    found, first, i, given = [], None, at, False
+    while i < len(words):
+        w = words[i]
+        if w == "--":
+            if first is None and i + 1 < len(words):
+                first = i + 1
+            break
+        if w.startswith("--"):
+            name = w.split("=", 1)[0]
+            if name in ("--regexp", "--file"):
+                given = True
+                if "=" not in w and name == "--regexp":
+                    found.append(i + 1)
+                i += 1 if "=" in w else 2
+                continue
+        elif w.startswith("-") and len(w) > 1:
+            for k, ch in enumerate(w[1:], 1):
+                if ch in takes:
+                    if ch in "ef":
+                        given = True
+                        if ch == "e" and k == len(w) - 1:
+                            found.append(i + 1)
+                    if k == len(w) - 1:
+                        i += 1  # the value is the next word
+                    break
+        elif first is None:
+            first = i
+        i += 1
+    return found if given else ([first] if first is not None else [])
+
+
+def _bare(word: str) -> str:
+    """A program's name with no folder, as on Windows too (C:\\tools\\rg.exe is rg)."""
+    name = word.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    for suffix in (".exe", ".cmd", ".bat", ".com"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+class _Lexer:
+    """Cuts command text into tokens: ("word", _Word), ("op", str), ("redir", [op, target, body]),
+    ("pattern", _Word) for a case pattern and ("arith", text) for `(( ... ))`. Heredoc bodies are
+    cut out and hung on their redirect. error says why the text can't be read."""
+
+    def __init__(self, text: str):
+        self.s, self.i, self.error = text, 0, None
+
+    def tokens(self, until_paren: bool = False) -> list:
+        s, toks, pending, case, depth, start = self.s, [], [], [], 0, True
+        while self.i < len(s) and not self.error:
+            c = s[self.i]
+            if c in " \t\r":
+                self.i += 1
+            elif c == "\\" and s.startswith("\n", self.i + 1):
+                self.i += 2
+            elif c == "\n":
+                toks.append(("op", "\n"))
+                self.i += 1
+                self._bodies(pending)
+                pending, start = [], True
+            elif c == "#":
+                end = s.find("\n", self.i)
+                self.i = len(s) if end < 0 else end
+            elif c == ")" and until_paren and depth == 0 and not (case and case[-1] == "pat"):
+                self.i += 1
+                return toks
+            elif c == ")" and case and case[-1] == "pat":
+                toks.append(("op", "pat)"))
+                case[-1], start = "body", True
+                self.i += 1
+            elif c == "(" and case and case[-1] == "pat":
+                self.i += 1  # `(a)`: a pattern's optional opening parenthesis
+            elif c == "|" and case and case[-1] == "pat":
+                self.i += 1  # `a|b)`: another pattern
+            elif c == "(" and start and s.startswith("((", self.i):
+                end = self._arith(self.i + 2)
+                if end is None:
+                    depth += 1
+                    toks.append(("op", "("))
+                    self.i += 1
+                else:
+                    toks.append(("arith", s[self.i + 2 : end - 2]))
+                    self.i, start = end, False
+            elif c in "()":
+                depth += 1 if c == "(" else -1
+                toks.append(("op", c))
+                self.i += 1
+                start = c == "("
+            elif c in "<>" and not s.startswith("(", self.i + 1) or s.startswith(("&>",), self.i):
+                self._redirect(toks, pending, "")
+                start = False
+            elif c in "&|;":
+                op = next(o for o in OPERATORS if s.startswith(o, self.i))
+                self.i += len(op)
+                if op in (";;", ";&", ";;&") and case:
+                    case[-1] = "pat"
+                toks.append(("op", op))
+                start = True
+            else:
+                word = self._word()
+                if self.error:
+                    break
+                if re.fullmatch(r"\d+", word.raw) and s[self.i : self.i + 1] in ("<", ">"):
+                    self._redirect(toks, pending, word.raw)  # 2>file, 3<&0
+                    start = False
+                    continue
+                plain = word.text if not word.quoted else None
+                if case and case[-1] == "pat":
+                    if plain == "esac":
+                        case.pop()
+                        toks.append(("op", ";"))
+                        start = True
+                    else:
+                        toks.append(("pattern", word))
+                    continue
+                if case and case[-1] == "body" and start and plain == "esac":
+                    case.pop()
+                    start = True
+                    continue
+                toks.append(("word", word))
+                if case and case[-1] == "word":
+                    case[-1] = "in"
+                elif case and case[-1] == "in" and plain == "in":
+                    case[-1] = "pat"
+                    toks.append(("op", ";"))
+                    start = True
+                    continue
+                elif start and plain == "case":
+                    case.append("word")
+                start = plain in RESERVED or plain in ("time", "coproc")
+        if until_paren and not self.error:
+            self.error = "a $( or ( that doesn't close"
+        if pending and not self.error:
+            for redir in pending:
+                redir[2] = ""  # `cat <<EOF` with nothing after it: an empty body
+        return toks
+
+    def _redirect(self, toks: list, pending: list, fd: str) -> None:
+        s = self.s
+        op = next(o for o in REDIRECTS if s.startswith(o, self.i))
+        self.i += len(op)
+        while self.i < len(s) and s[self.i] in " \t":
+            self.i += 1
+        target = self._word() if self.i < len(s) and s[self.i] not in "\n;&|()<>" else _Word()
+        redir = [fd + op, target, None]
+        if op in ("<<", "<<-"):
+            redir.append(target.quoted)
+            pending.append(redir)
+        toks.append(("redir", redir))
+
+    def _bodies(self, pending: list) -> None:
+        """Cut each pending heredoc's body out of the text, up to the line that ends it (or the end)."""
+        s = self.s
+        for redir in pending:
+            delim, strip = redir[1].text, redir[0].endswith("<<-")
+            start, at = self.i, self.i
+            while at <= len(s):
+                end = s.find("\n", at)
+                line = s[at : len(s) if end < 0 else end]
+                if (line.lstrip("\t") if strip else line) == delim:
+                    redir[2] = s[start:at]
+                    self.i = len(s) if end < 0 else end + 1
+                    break
+                if end < 0:
+                    redir[2], self.i = s[start:], len(s)  # bash reads a heredoc with no end to the end
+                    break
+                at = end + 1
+
+    def _arith(self, i: int) -> int | None:
+        """The index past the `))` that closes arithmetic started before i, or None when the
+        parentheses don't close that way (`$( (a) )` is a subshell, not arithmetic)."""
+        s, depth = self.s, 2
+        while i < len(s):
+            if s[i] == "(":
+                depth += 1
+            elif s[i] == ")":
+                depth -= 1
+                if depth == 1:
+                    return i + 2 if s.startswith(")", i + 1) else None
+            i += 1
+        return None
+
+    def _word(self) -> _Word:
+        s, w = self.s, _Word()
+        begin = self.i
+        while self.i < len(s) and not self.error:
+            c = s[self.i]
+            if c in " \t\r\n;&|()":
+                break
+            if c in "<>":
+                if s.startswith("(", self.i + 1):
+                    self._substitution(w, self.i + 2, False)
+                    continue
+                break
+            if c == "\\":
+                if s.startswith("\n", self.i + 1):
+                    self.i += 2
+                    continue
+                w.text += s[self.i + 1 : self.i + 2]
+                w.quoted = True
+                self.i += 2
+            elif c == "'":
+                end = s.find("'", self.i + 1)
+                if end < 0:
+                    self.error = "a ' that doesn't close"
+                    break
+                w.text += s[self.i + 1 : end]
+                w.quoted, self.i = True, end + 1
+            elif c == '"':
+                self.i += 1
+                self._double(w)
+                w.quoted = True
+            elif c == "$" and s.startswith("'", self.i + 1):
+                self._ansi_c(w)
+            elif c == "$" and s.startswith('"', self.i + 1):
+                self.i += 2
+                self._double(w)
+                w.quoted = True
+            elif c == "$":
+                self._dollar(w, False)
+            elif c == "`":
+                self._backtick(w)
+            else:
+                w.text += c
+                self.i += 1
+        w.raw = s[begin : self.i]
+        return w
+
+    def _double(self, w: _Word, stop: str | None = '"') -> None:
+        """The inside of "...", from self.i to past its closing quote (or, with stop None, the end:
+        an unquoted heredoc's body)."""
+        s = self.s
+        while self.i < len(s):
+            c = s[self.i]
+            if stop and c == stop:
+                self.i += 1
+                return
+            if c == "\\" and s[self.i + 1 : self.i + 2] in ("$", "`", '"', "\\", "\n"):
+                nxt = s[self.i + 1]
+                w.text += "" if nxt == "\n" else nxt
+                self.i += 2
+            elif c == "$":
+                self._dollar(w, True)
+            elif c == "`":
+                self._backtick(w)
+            else:
+                w.text += c
+                self.i += 1
+            if self.error:
+                return
+        if stop:
+            self.error = "a \" that doesn't close"
+
+    def _ansi_c(self, w: _Word) -> None:
+        """$'...': bash's C-style escapes (\\n, \\', \\x41, \\101, \\u00e9)."""
+        s, i = self.s, self.i + 2
+        w.quoted = True
+        while i < len(s) and s[i] != "'":
+            if s[i] == "\\" and i + 1 < len(s):
+                nxt = s[i + 1]
+                if nxt in ANSI_C:
+                    w.text += ANSI_C[nxt]
+                    i += 2
+                    continue
+                m = re.match(
+                    r"x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|c(.)", s[i + 1 :]
+                )
+                if m:
+                    hx, u4, u8, octal, ctrl = m.groups()
+                    code = int(hx or u4 or u8, 16) if (hx or u4 or u8) else int(octal, 8) if octal else ord(ctrl) & 31
+                    w.text += chr(min(code, 0x10FFFF))
+                    i += 1 + len(m.group(0))
+                    continue
+                w.text += s[i : i + 2]
+                i += 2
+                continue
+            w.text += s[i]
+            i += 1
+        if i >= len(s):
+            self.error = "a $' that doesn't close"
+        self.i = i + 1
+
+    def _dollar(self, w: _Word, quoted: bool) -> None:
+        s, i = self.s, self.i
+        if s.startswith("$((", i) and (end := self._arith(i + 3)) is not None:
+            body = s[i + 3 : end - 2]
+            w.subs += _inner_substitutions(body)
+            w.text += s[i:end]
+            self.i = end
+        elif s.startswith("$(", i):
+            self._substitution(w, i + 2, quoted)
+        elif s.startswith("${", i):
+            depth, j = 1, i + 2
+            while j < len(s) and depth:
+                if s[j] == "\\":
+                    j += 2
+                    continue
+                if s.startswith("$(", j):
+                    sub = _Lexer(s)
+                    sub.i = j + 2
+                    sub.tokens(until_paren=True)
+                    if sub.error:
+                        self.error = sub.error
+                        return
+                    w.subs.append(s[j + 2 : sub.i - 1])
+                    j = sub.i
+                    continue
+                depth += {"{": 1, "}": -1}.get(s[j], 0)
+                j += 1
+            if depth:
+                self.error = "a ${ that doesn't close"
+                return
+            inner = s[i + 2 : j - 1]
+            if NAME.fullmatch(inner):
+                w.names.append((len(w.text), len(w.text) + len(inner) + 3, inner, quoted))
+            w.text += s[i:j]
+            self.i = j
+        elif m := NAME.match(s, i + 1):
+            w.names.append((len(w.text), len(w.text) + 1 + len(m.group(0)), m.group(0), quoted))
+            w.text += s[i : m.end()]
+            self.i = m.end()
+        else:
+            w.text += "$"
+            self.i += 1
+
+    def _substitution(self, w: _Word, at: int, quoted: bool) -> None:
+        """$(...), <(...) or >(...) starting at the text just inside the parenthesis."""
+        sub = _Lexer(self.s)
+        sub.i = at
+        sub.tokens(until_paren=True)
+        if sub.error:
+            self.error = sub.error
+            return
+        w.subs.append(self.s[at : sub.i - 1])
+        w.text += SUBSTITUTED
+        self.i = sub.i
+
+    def _backtick(self, w: _Word) -> None:
+        s, j, inner = self.s, self.i + 1, ""
+        while j < len(s) and s[j] != "`":
+            if s[j] == "\\" and s[j + 1 : j + 2] in ("$", "`", "\\"):
+                inner += s[j + 1]
+                j += 2
+                continue
+            inner += s[j]
+            j += 1
+        if j >= len(s):
+            self.error = "a ` that doesn't close"
+            return
+        w.subs.append(inner)
+        w.text += SUBSTITUTED
+        self.i = j + 1
+
+
+def _inner_substitutions(text: str) -> list[str]:
+    """The commands of each $(...) and `...` in text that isn't itself a command: arithmetic, an
+    unquoted heredoc's body."""
+    lx, w = _Lexer(text), _Word()
+    lx._double(w, stop=None)
+    return w.subs if not lx.error else [text]
+
+
+def _parse(toks: list) -> list:
+    """Simple commands from tokens, as dicts of words, redirects and the words of case patterns
+    and arithmetic (whose substitutions still run), with "(" and ")" kept, and each simple command
+    fed by a pipe marked with the one before it."""
+    items: list = []
+    cur: dict = {"words": [], "redirs": [], "extra": [], "piped": None}
+    header = func = False
+    last_piped = None
+
+    def close(op: str) -> None:
+        nonlocal cur, header, last_piped
+        if cur["words"] or cur["redirs"] or cur["extra"]:
+            if header:
+                loop = cur["words"][1] if header in ("for", "select") and len(cur["words"]) > 1 else None
+                cur["extra"] += cur["words"]
+                cur["words"] = []
+                if loop is not None and NAME.fullmatch(loop.text):
+                    var = _Word()  # `for d in ...`: d holds what the guard can't know
+                    var.text = var.raw = loop.text + "=" + SUBSTITUTED
+                    cur["words"] = [var]
+            cur["piped"] = last_piped
+            items.append(cur)
+            last_piped = cur if op in ("|", "|&") else None
+        elif op not in ("|", "|&"):
+            last_piped = None
+        cur = {"words": [], "redirs": [], "extra": [], "piped": None}
+        if op not in ("|", "|&"):
+            header = False
+
+    for kind, val in toks:
+        if kind == "word":
+            plain = None if val.quoted else val.text
+            if not cur["words"] and not cur["redirs"]:
+                if plain in RESERVED or plain == "coproc":
+                    continue
+                if plain == "function":
+                    func = True
+                    continue
+                if plain in ("for", "select", "case"):
+                    header = plain
+            if func and not cur["words"]:
+                func = False
+                cur["extra"].append(val)
+                continue
+            cur["words"].append(val)
+        elif kind == "pattern":
+            cur["extra"].append(val)
+        elif kind == "redir":
+            cur["redirs"].append(val)
+        elif kind == "arith":
+            w = _Word()
+            w.subs = _inner_substitutions(val)
+            cur["extra"].append(w)
+        elif val == "(" and len(cur["words"]) == 1 and not cur["redirs"]:
+            cur["extra"] += cur["words"]  # `f() { ...; }`: a function's name, not a command
+            cur["words"], func = [], "parens"
+        elif val == ")" and func == "parens":
+            func = False
+        elif val in ("(", ")"):
+            close(";")
+            items.append(val)
+        else:
+            close(val)
+    close(";")
+    return items
+
+
+def read_command(command: str) -> Reading:
+    """The simple commands command runs (see Reading and Simple)."""
+    reading = Reading(command)
+    _read(reading, command, 0, {}, "")
+    for s in reversed(reading.commands):
+        into = s.into
+        if into is not None and not into.fed:
+            run = into.run
+            s.leaks = into.leaks or into.writes() or not run or _bare(run[0]) not in TEXT_SINKS
+            if s.leaks:
+                s.prose = set()  # `echo "os.system('git push')" | python3`: the text runs after all
+    if reading.unreadable:
+        words = command.split()
+        if words:
+            reading.commands.append(Simple(words, words, [False] * len(words), [], None, 0, "unread"))
+    return reading
+
+
+def _read(reading: Reading, text: str, depth: int, names: dict, via: str) -> None:
+    if depth > MAX_DEPTH:
+        reading.fail("commands nested deeper than the guard reads")
+        return
+    lexer = _Lexer(text)
+    toks = lexer.tokens()
+    if lexer.error:
+        reading.fail(lexer.error)
+    simples: dict[int, Simple] = {}
+    for item in _parse(toks):
+        if isinstance(item, str):
+            reading.flow.append(item)
+            continue
+        for w in item["extra"] + item["words"] + [r[1] for r in item["redirs"]]:
+            for inner in w.subs:
+                _nested(reading, inner, depth, names, "$()")
+        for r in item["redirs"]:
+            if r[2] and len(r) > 3 and not r[3]:
+                for inner in _inner_substitutions(r[2]):
+                    _nested(reading, inner, depth, names, "$()")  # an unquoted heredoc's $(...) runs
+        words, raws, quoted, dynamic = _expand(item["words"], names)
+        redirects = [(r[0], r[1].text) for r in item["redirs"]]
+        stdin = next(
+            (
+                r[1].text + "\n" if r[0].endswith("<<<") else r[2]
+                for r in reversed(item["redirs"])
+                if r[0].endswith(("<<", "<<-", "<<<"))
+            ),
+            None,
+        )
+        simple = Simple(words, raws, quoted, redirects, stdin, depth, via, dynamic)
+
+        simples[id(item)] = simple
+        if not words and not redirects:
+            continue
+        reading.commands.append(simple)
+        reading.flow.append(simple)
+        _assign(words, names)
+        feeder = simples.get(id(item["piped"])) if item["piped"] else None
+        if feeder is not None:
+            feeder.into = simple
+        for inner, how in _hands_on(simple, feeder, reading):
+            _nested(reading, inner, depth, names, how)
+
+
+def _nested(reading: Reading, text: str, depth: int, names: dict, via: str) -> None:
+    reading.flow.append("(")
+    _read(reading, text, depth + 1, dict(names), via)
+    reading.flow.append(")")
+
+
+def _expand(words: list[_Word], names: dict) -> tuple[list[str], list[str], list[bool], set[int]]:
+    """The words with the variables the command set filled in; an unquoted one holding spaces is
+    split into more words, as the shell does. A variable it didn't set stays as written, and the
+    words holding one, or a substitution, are dynamic: the guard can't know what they hold."""
+    out, raws, quoted, dynamic = [], [], [], set()
+    for w in words:
+        text, fields, pos, unknown = w.text, [""], 0, bool(w.subs)
+        for start, end, name, in_quotes in w.names:
+            value = names.get(name)
+            fields[-1] += text[pos:start]
+            if value is None:
+                unknown = True
+                fields[-1] += text[start:end]
+            elif in_quotes:
+                fields[-1] += value
+            else:
+                parts = value.split()
+                if not parts:
+                    pass
+                elif value[:1].isspace() and fields[-1]:
+                    fields += parts
+                else:
+                    fields[-1] += parts[0]
+                    fields += parts[1:]
+                if parts and value[-1:].isspace():
+                    fields.append("")
+            pos = end
+        fields[-1] += text[pos:]
+        fields = [f for f in fields if f] or ([""] if w.quoted or not w.names else [])
+        for f in fields:
+            if unknown:
+                dynamic.add(len(out))
+            out.append(f)
+            raws.append(w.raw)
+            quoted.append(w.quoted)
+    return out, raws, quoted, dynamic
+
+
+def _assign(words: list[str], names: dict) -> None:
+    """A command made only of VAR=value (after export, declare and the like) sets each variable."""
+    sets = words[1:] if words and words[0] in DECLARE else words
+    sets = [w for w in sets if not w.startswith("-")] if words and words[0] in DECLARE else sets
+    if sets and all(ASSIGNMENT.match(w) for w in sets):
+        for w in sets:
+            name, value = w.split("=", 1)
+            names[name] = None if "$" in value or SUBSTITUTED in value else value
+
+
+def _hands_on(simple: Simple, feeder: Simple | None, reading: Reading) -> list[tuple[str, str]]:
+    """Command text simple hands to a shell: a shell's -c string, eval's words, or, for a shell that
+    reads its standard input, the heredoc or here-string fed to it or the words echo, printf or cat
+    of a heredoc pipe into it. Text a variable, a substitution or another program fills in isn't
+    known, so it runs unseen, as a script file does (`sh x.sh`, `curl ... | sh`)."""
+    words, found = simple.words, []
+    for i, w in enumerate(words):
+        name = _bare(w)
+        if name in SHELLS:
+            for j in range(i + 1, len(words) - 1):
+                flag = words[j]
+                if not flag.startswith("-") or flag == "--":
+                    break
+                if "c" in flag.lstrip("-") and not flag.startswith("--"):
+                    found.append((j + 1, words[j + 1], "sh -c"))
+                    break
+        elif name == "eval" and i + 1 < len(words):
+            found.append((i + 1, " ".join(words[i + 1 :]), "eval"))
+            simple.opened |= set(range(i + 1, len(words)))
+    out = []
+    for i, text, how in found:
+        simple.opened.add(i)
+        if not (i in simple.dynamic or (how == "eval" and simple.dynamic & set(range(i, len(words))))):
+            out.append((text, how))  # text a variable or a substitution fills in runs unseen, as a script file does
+    run = simple.run
+    if run and _bare(run[0]) in SHELLS and _reads_stdin(run):
+        if simple.stdin is not None:
+            simple.fed = True
+            out.append((simple.stdin, "<< sh"))
+        elif feeder is not None:
+            fed = _output(feeder)
+            if fed is not None:  # what curl or cat of a file writes runs unseen, as a script file does
+                simple.fed = True
+                out.append((fed, "| sh"))
+        elif any(op.endswith("<") and not op.endswith("<<") for op, _ in simple.redirects):
+            pass  # `sh < script`: runs a file, as `sh script` does
+    return out
+
+
+def _reads_stdin(run: list[str]) -> bool:
+    """A shell with no -c and no script to run reads its commands from standard input."""
+    for w in run[1:]:
+        if w == "-s":
+            return True
+        if not w.startswith("-") or w == "--":
+            return False
+        if "c" in w.lstrip("-") and not w.startswith("--"):
+            return False
+    return True
+
+
+def _output(feeder: Simple) -> str | None:
+    """What echo, printf or cat of a heredoc writes, or None for any other program."""
+    run = feeder.run
+    if not run:
+        return None
+    name, args = _bare(run[0]), run[1:]
+    start = len(feeder.words) - len(run)
+    if name == "echo":
+        while args and re.fullmatch(r"-[neE]+", args[0]):
+            args = args[1:]
+        feeder.opened |= set(range(len(feeder.words) - len(args), len(feeder.words)))
+        return " ".join(args).replace("\\n", "\n") if "-e" in run[1:3] else " ".join(args)
+    if name == "printf" and args:
+        feeder.opened |= set(range(start + 1, len(feeder.words)))
+        fmt = re.sub(r"%[-+ #0-9.]*[sbdq]", lambda _: args.pop(1) if len(args) > 1 else "", args[0])
+        return _unescape(fmt) + " ".join(args[1:])
+    if name == "cat" and not args and feeder.stdin is not None:
+        return feeder.stdin
+    return None
+
+
+def _unescape(text: str) -> str:
+    return re.sub(r"\\(.)", lambda m: ANSI_C.get(m.group(1), m.group(0)), text)
 
 
 def settings_home() -> Path:

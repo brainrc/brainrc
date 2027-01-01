@@ -271,9 +271,11 @@ or adds a file the secrets guard treats as a credential (`credential-file`), and
 when it changes a low Markdown file beyond plain prose (`doc-code`: a line it adds or takes out
 that holds code in any form, a fence, an indented block or inline code, an HTML tag, a URL with or
 without a scheme, or a command such as `curl`, a pipe into a shell or a package install, also one
-wrapped across the lines of its paragraph or dressed in markup, quotes or a capital (`**uvx** x`,
-`Pip install x`), or any line inside a code block, since people copy those; changelog fragments and
-`dev/specs/` may use inline code), adds or changes a
+wrapped across the lines of its paragraph or dressed in markup, quotes, a character reference or a
+capital (`**uvx** x`, `p**ip** install x`, `&#112;ip install x`, `Pip install x`; a capital counts
+only before a flag, a path or an install-style subcommand), or any line inside a code block, since
+people copy those; changelog fragments and `dev/specs/` may use inline code, though in a fragment
+inline code that starts with an installer, a fetcher or `eval` still counts), adds or changes a
 docs file that isn't Markdown or an image (`doc-files`), when it adds or changes test code (`test-code`: any file under a test path that isn't a known data
 file, so a compiled module, a binary or a script in any language counts; a person reads every test
 change, so a test-only PR never auto-merges), deletes test files (`deleted-tests`), takes out more test definitions than it adds

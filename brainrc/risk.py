@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Sequence, Set
 import difflib
+import html
 import functools
 import importlib.util
 import json
@@ -483,6 +484,17 @@ _ENGLISH = (
     r"has|have|had|will|can|may|might|must|should|would|could|does|do|did|also|then|itself|it|its|"
     r"that|this|which|who|you|your|users?|so|than|too|alone|only|first|here|there|now)\b"
 )
+# Programs that install or fetch: a backtick before one doesn't make it inline code to copy safely.
+_INSTALLERS = (
+    r"curl|wget|iwr|irm|iex|sudo|doas|pip[\d.]*|pipx|uv|uvx|poetry|pdm|conda|mamba|micromamba|"
+    r"pixi|npm|npx|pnpm|pnpx|yarn|corepack|bunx|brew|apt|apt-get|dpkg|dnf|yum|zypper|pacman|apk|"
+    r"flatpak|nix-env|choco|winget|scoop|rustup"
+)
+_INSTALLS = (
+    r"(?:go\s+(?:get|install)|cargo\s+(?:install|binstall)|gem\s+install|bun\s+(?:install|i|add|x)|"
+    r"asdf\s+(?:install|plugin)|nvm\s+install|mise\s+(?:use|install)|fnm\s+install|volta\s+install|"
+    r"helm\s+install|snap\s+install|git\s+clone|composer\s+(?:require|global)|dotnet\s+tool)\b"
+)
 _SUBCOMMANDS = (
     r"go\s+(?:get|install|run|build|mod|generate)|make\s+(?:install|all|build|test|setup|deps)|"
     r"git\s+(?:clone|pull|fetch|checkout|switch|apply|am|submodule|config|remote|reset|push|"
@@ -500,12 +512,20 @@ DOC_COMMAND = re.compile(
     rf"|{_SUBCOMMANDS})"
     r"|(?:^|[\s(\[:;|&])(?:(?:ba|z|da|k|fi|c|tc)?sh|python[\d.]*|py|node|ruby|perl|php|bun)\s+"
     r"(?:-\w|\S+\.\w+\b|\S*/)"
-    r"|\S+\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|command|exe|msi|pkg|dmg|AppImage)\b|\bsetup\.py\b"
+    r"|\S+\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|command|exe|msi|pkg|dmg|AppImage)\b"
+    r"|\brun\s+setup\.py\b|\bsetup\.py\s+(?:install|develop|build|sdist|bdist\w*|egg_info)\b"
     r"|\|\s*(?:sudo\s+)?\w*sh\b"
     r"|(?:^|\s)\.{1,2}/\w|(?:^|\s)(?:source|\.)\s+(?:~|\.|\S+\.(?:sh|bash|zsh|env|rc|ps1)\b)"
     r"|(?:^|\s)-{1,2}[a-z][\w-]*(?:=\S*)?(?=[\s,.;)]|$)|(?:^|\s)\$\s+\w|\b[A-Z][A-Z0-9_]+=\S"
     r"|\bInvoke-(?:WebRequest|RestMethod|Expression)\b"
 )
+# In a changelog fragment, where inline code is fine, a backtick still doesn't hide an installer, a
+# fetcher or an eval: the fragment is folded into CHANGELOG.md for users to read. A run folder in
+# dev/specs/ records commands that ran, so it isn't held to this.
+DOC_TICKED = re.compile(
+    rf"`(?:(?:{_INSTALLERS})\s+(?:(?!{_ENGLISH})[-\w@./~$\"'=:+]|{_ENGLISH}@)|{_INSTALLS}|(?:eval|exec)\s+\S)"
+)
+DOC_TICKED_OK = ("dev/specs/",)
 # Any mix of blockquote markers and list markers (each with its space), in any order: what CommonMark
 # strips before it measures a line's indent, so `- >     cmd` and `1. -     cmd` are indented code too.
 _PREFIX = re.compile(r"^(?:[ ]{0,3}(?:>[ ]?|(?:[-*+]|\d{1,9}[.)])[ ]))*")
@@ -518,37 +538,62 @@ def _indent(line: str) -> int:
     return len(rest) - len(rest.lstrip(" ")) if rest.strip() else 0
 
 
-# Markup or a quote at the edge of a word (`**uvx**`, `*pip*`, `"uvx ...`), and a capital that
-# starts a command's name (`Pip install`, which runs on macOS and Windows): read as a space and a small letter,
-# so a command they dress stays one (#491). The text keeps its length, so a match's place holds.
+# Markup or a quote at the edge of a word (`**uvx**`, `*pip*`, `"uvx ...`) reads as a space, and
+# markup inside one (`p**ip**`, `pi*p*`, `p~~i~~p`) and a character reference (`&#112;ip`) read as what
+# they stand for, so a command they dress stays one (#491). A capital that starts a command's name
+# (`Pip install`, which runs on macOS and Windows) reads as a small letter, but only before a flag, a
+# path or an install-style subcommand: "Terraform state lives in S3" stays prose.
 _DRESS = re.compile(r"(?<![\w*_\"'])[*_\"']+|[*_\"']+(?![\w*_\"'])")
+_INSIDE = re.compile(r"(?<=\w)(?:\*+|_+|~~)(?=\w)|(?<=\w)~~|~~(?=\w)")
+_REFERENCE = re.compile(r"&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+_CAPITAL = re.compile(
+    rf"\b(?:{_ONLY_COMMANDS}|go|make|git|cargo|gem|bundle|bun|asdf|nvm|mise|fnm|volta|helm|snap|nix|"
+    r"composer|dotnet)\b(?=\s+(?:-|[~./]|\S*/|(?:install|binstall|i|add|get|clone|require|x|exec|dlx|"
+    r"create|upgrade|tap|use|tool|global|run)\b))",
+    re.IGNORECASE,
+)
 
 
-_ONLY = re.compile(rf"(?:{_ONLY_COMMANDS})")
-
-
-def _undressed(text: str) -> str:
-    text = _DRESS.sub(lambda m: " " * len(m.group(0)), text)
-    return re.sub(
-        r"\b[A-Z][a-z][\w.-]*",
-        lambda m: m.group(0).lower() if _ONLY.fullmatch(m.group(0).lower()) else m.group(0),
-        text,
-    )
+def _undressed(text: str) -> tuple[str, list[int]]:
+    """The text with its markup read through, and where each of its characters was in the text."""
+    out, at, i = [], [], 0
+    for m in re.finditer(f"{_INSIDE.pattern}|{_REFERENCE.pattern}", text):
+        out.append(text[i : m.start()])
+        at.extend(range(i, m.start()))
+        if m.group(0).startswith("&"):
+            ch = html.unescape(m.group(0))
+            if ch != m.group(0):
+                out.append(ch)
+                at.extend([m.start()] * len(ch))
+        i = m.end()
+    out.append(text[i:])
+    at.extend(range(i, len(text)))
+    plain = _DRESS.sub(lambda m: " " * len(m.group(0)), "".join(out))
+    plain = _CAPITAL.sub(lambda m: m.group(0).lower() if m.group(0)[:1].isupper() else m.group(0), plain)
+    return plain, at
 
 
 def _commands(text: str) -> list[tuple[int, int]]:
-    """Where the commands in a text are, as (start, end)."""
-    return [m.span() for t in (text, _undressed(text)) for m in DOC_COMMAND.finditer(t)]
+    """Where the commands in a text are, as (start, end) in the text."""
+    spans = [m.span() for m in DOC_COMMAND.finditer(text)]
+    plain, at = _undressed(text)
+    at.append(len(text))
+    return spans + [
+        (at[a], at[b - 1] + 1 if b > a else at[a]) for a, b in (m.span() for m in DOC_COMMAND.finditer(plain))
+    ]
 
 
-def is_prose(line: str, inline_code: bool = False) -> bool:
+def is_prose(line: str, inline_code: bool = False, ticked: bool = True) -> bool:
     """A Markdown line with nothing to copy and run: no code (a fence, an indented block or, unless
-    inline_code, a backtick), no HTML tag, no URL and no command."""
+    inline_code, a backtick), no HTML tag, no URL and no command; with ticked, no inline code that
+    starts with an installer, a fetcher or an eval either."""
     if not line.strip():
         return True
     if _indent(line) >= 4:
         return False
     if "```" in line or "~~~" in line or ("`" in line and not inline_code):
+        return False
+    if ticked and (DOC_TICKED.search(line) or DOC_TICKED.search(_undressed(line)[0])):
         return False
     return not (re.search(r"<[A-Za-z/!?]", line) or DOC_URL.search(line) or _commands(line))
 
@@ -558,7 +603,7 @@ _QUOTE = re.compile(r"(?:[ ]{0,3}>[ ]?)*")
 _NEW_BLOCK = re.compile(r"^(?:[ ]{0,3}>[ ]?)*(?:\s*(?:[-*+]|\d{1,9}[.)])\s|[ ]{0,3}#)")
 
 
-def wrapped_command(lines: list[str], code: set[int], k: int) -> bool:
+def wrapped_command(lines: list[str], code: set[int], k: int, seen: dict | None = None) -> bool:
     """Line k is part of a command its paragraph (the non-blank lines around it, outside code blocks)
     holds across a line break: "Then run uvx" and "brainrc-cli status" on the next (#491)."""
     if k in code or not lines[k].strip():
@@ -578,8 +623,11 @@ def wrapped_command(lines: list[str], code: set[int], k: int) -> bool:
     parts = [lines[first]] + [line[_QUOTE.match(line).end() :] for line in lines[first + 1 : last + 1]]  # pyright: ignore[reportOptionalMemberAccess] - the pattern matches every string
     start = sum(len(part) + 1 for part in parts[: k - first])
     end = start + len(parts[k - first])
-    text = " ".join(parts)
-    return any(a < end and b > start for a, b in _commands(text))
+    if seen is None:
+        seen = {}
+    if (first, last) not in seen:  # a paragraph is read once, not once per line of it
+        seen[(first, last)] = _commands(" ".join(parts))
+    return any(a < end and b > start for a, b in seen[(first, last)])
 
 
 _FENCE = re.compile(_PREFIX.pattern + r"[ ]{0,3}(`{3,}|~{3,})(.*)$")
@@ -616,13 +664,19 @@ def doc_code(cwd: Path, start: str, head: str | None, changes: list[Change]) -> 
         new = (_show(cwd, head, c.path) if c.status != "D" else None) or ""
         a, b = old.splitlines(), new.splitlines()
         code_a, code_b = code_lines(old), code_lines(new)
-        inline = c.path.startswith(DOC_INLINE_CODE_OK)
+        inline, ticked = c.path.startswith(DOC_INLINE_CODE_OK), not c.path.startswith(DOC_TICKED_OK)
+        seen_a: dict = {}
+        seen_b: dict = {}
         for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
             if op == "equal":
                 continue
             if any(
-                i in code_a or not is_prose(a[i], inline) or wrapped_command(a, code_a, i) for i in range(i1, i2)
-            ) or any(j in code_b or not is_prose(b[j], inline) or wrapped_command(b, code_b, j) for j in range(j1, j2)):
+                i in code_a or not is_prose(a[i], inline, ticked) or wrapped_command(a, code_a, i, seen_a)
+                for i in range(i1, i2)
+            ) or any(
+                j in code_b or not is_prose(b[j], inline, ticked) or wrapped_command(b, code_b, j, seen_b)
+                for j in range(j1, j2)
+            ):
                 found.append(c.path)
                 break
     return found

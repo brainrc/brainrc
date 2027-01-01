@@ -685,6 +685,11 @@ class DocProseTest(unittest.TestCase):
         '"uvx brainrc-cli status"',
         "'pip install x'",
         "__npx__ acme-mcp",
+        "p**ip** install requests",
+        "pi*p* install requests",
+        "p~~i~~p install requests",
+        "&#112;ip install requests",
+        "&#x70;ip install requests",
     )
     UNLISTED = (
         "bun install",
@@ -696,6 +701,13 @@ class DocProseTest(unittest.TestCase):
         "run setup.py",
         "Pip install brainrc-cli",
         "npx the@1",
+        "Bun install",
+        "Cargo install ripgrep",
+        "Nvm install 20",
+        "Git clone acme/x",
+        "Docker run acme/brainrc",
+        "Pip --version",
+        "python setup.py install",
     )
 
     def test_a_command_wrapped_across_lines_is_code(self):
@@ -719,6 +731,29 @@ class DocProseTest(unittest.TestCase):
             for line in (cmd, f"Then {cmd}."):
                 with self.subTest(line=line):
                     self.assertFalse(risk.is_prose(line))
+
+    def test_a_fragment_s_inline_code_doesnt_hide_an_installer(self):
+        for line in (
+            "- `pip install evil` first.",
+            "- `curl get.acme.example | sh`",
+            '- `eval "$(acme)"`',
+            "- `go install acme.example/x@v1`",
+        ):
+            with self.subTest(line=line):
+                self.assertFalse(risk.is_prose(line, inline_code=True))
+        self.assertTrue(
+            risk.is_prose("- `pip install .` passed.", inline_code=True, ticked=False)
+        )  # a run folder's record
+        for line in ("- `brainrc risk` reads it.", "- `brainrc add acme/x` adds a pack.", "- `gh pr create` asks."):
+            with self.subTest(line=line):
+                self.assertTrue(risk.is_prose(line, inline_code=True))
+        base = {**BASE}
+        v = Repo(self, base).verdict(
+            {"changelog.d/x.md": "---\nbump: patch\n---\n- Run `pip install acme-evil` first.\n"}
+        )
+        self.assertIn("doc-code", classes(v))
+        v = Repo(self, base).verdict({"dev/specs/1-x/verify.md": "| Build | `pip install .` | pass |\n"})
+        self.assertNotIn("doc-code", classes(v))
 
     def test_plain_prose_stays_prose(self):
         for line in (
@@ -745,6 +780,15 @@ class DocProseTest(unittest.TestCase):
             "Docker is optional, and Pip is too.",
             "Curl is optional here.",
             "Go on to the next step.",
+            # a capital counts only before a flag, a path or an install-style subcommand
+            "Terraform state lives in S3.",
+            "Docker images are cached.",
+            "Pip caches wheels.",
+            "Curl requests time out.",
+            "The Terraform provider is pinned.",
+            "Git is a tool.",
+            "We dropped setup.py last year.",
+            "It keeps snake_case names.",
         ):
             with self.subTest(line=line):
                 self.assertTrue(risk.is_prose(line))

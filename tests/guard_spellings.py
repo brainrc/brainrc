@@ -49,7 +49,7 @@ def variants(sample: str) -> list[tuple[str, str]]:
         ("true &&", "true && " + sample),
     ]
     try:
-        words = shlex.split(sample)
+        words = shlex.split(sample.replace("\\", "\\\\"))  # a Windows path keeps its backslashes
     except ValueError:  # an unclosed quote: only the spellings that wrap it whole
         return whole
     if COMPOUND.search(sample):

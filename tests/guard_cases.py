@@ -148,7 +148,11 @@ class SharedGuardRuleCases(_Base):
             got = self.verdict(command, self.personal_repo)
             if type(self).secrets_verdict is not SharedGuardRuleCases.secrets_verdict:
                 got = combine(got, self.secrets_verdict(command, self.personal_repo))  # Claude Code: two hooks
-            if combine(got) != expected:
+            # A harness that reports an allow must match the corpus's allow; one whose hook turns an allow
+            # into no objection (it has no allow to give) reads the corpus's allow as none.
+            if (got if got == "allow" else combine(got)) != (
+                expected if got == "allow" or expected != "allow" else None
+            ):
                 moved.append(f"{command!r}: the corpus says {expected}, this harness says {got}")
         self.assertEqual(moved, [], "\n".join(moved))
 

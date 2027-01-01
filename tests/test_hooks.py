@@ -2274,7 +2274,7 @@ class CodexGuardRulesTest(SharedGuardRuleCases, unittest.TestCase):
 
     def verdict(self, command: str, cwd: Path) -> str | None:
         decision, reason = codex_call("Bash", {"command": command}, str(cwd))
-        return None if decision in (None, "allow") else from_message(reason)  # allow: tier 1, no prompt
+        return decision if decision in (None, "allow") else from_message(reason)  # allow: tier 1, no prompt
 
     def mcp_verdict(self, tool: str, tool_input: dict, cwd: Path) -> str | None:
         decision, reason = codex_call(tool, tool_input, str(cwd))

@@ -673,6 +673,53 @@ class DocProseTest(unittest.TestCase):
                 with self.subTest(line=line):
                     self.assertFalse(risk.is_prose(line))
 
+    # #491: commands in plain prose that graded low
+    WRAPPED = (
+        "Then run uvx\nbrainrc-cli status\n",
+        "Install it with pip\ninstall brainrc-cli from the index.\n",
+        "> Then run uvx\n> brainrc-cli status\n",
+    )
+    DRESSED = (
+        "**uvx** brainrc-cli status",
+        "*pip* install x",
+        '"uvx brainrc-cli status"',
+        "'pip install x'",
+        "__npx__ acme-mcp",
+    )
+    UNLISTED = (
+        "bun install",
+        "cargo binstall brainrc",
+        "asdf install python",
+        "nvm install 22",
+        "mise use node@22",
+        "run brainrc-setup.exe",
+        "run setup.py",
+        "Pip install brainrc-cli",
+        "npx the@1",
+    )
+
+    def test_a_command_wrapped_across_lines_is_code(self):
+        base = {**BASE, "README.md": "# App\n\nIt keeps your config in one place.\n"}
+        for block in self.WRAPPED:
+            with self.subTest(block=block):
+                v = Repo(self, base).verdict({"README.md": base["README.md"] + "\n" + block})
+                self.assertEqual(v["level"], "medium")
+                self.assertIn("doc-code", classes(v))
+        # one changed line of the wrapped command is enough
+        old = base["README.md"] + "\nThen run uvx\nbrainrc-cli status\n"
+        new = base["README.md"] + "\nThen run uvx\nbrainrc-cli doctor\n"
+        self.assertIn("doc-code", classes(Repo(self, {**base, "README.md": old}).verdict({"README.md": new})))
+        for block in ("Install it with\npip or uv.\n", "It keeps\nyour config.\n", "- with pip\n- or uv\n"):
+            with self.subTest(prose=block):
+                v = Repo(self, base).verdict({"README.md": base["README.md"] + "\n" + block})
+                self.assertEqual(v["level"], "low")
+
+    def test_markup_quotes_and_capitals_dont_hide_a_command(self):
+        for cmd in self.DRESSED + self.UNLISTED:
+            for line in (cmd, f"Then {cmd}."):
+                with self.subTest(line=line):
+                    self.assertFalse(risk.is_prose(line))
+
     def test_plain_prose_stays_prose(self):
         for line in (
             "It keeps your config in one place.",
@@ -693,6 +740,11 @@ class DocProseTest(unittest.TestCase):
             "# A heading",
             "1. First step: read the guide.",
             "Pick strict, balanced or trusted.",
+            "It's *really* quick.",
+            "The **docs** say so.",
+            "Docker is optional, and Pip is too.",
+            "Curl is optional here.",
+            "Go on to the next step.",
         ):
             with self.subTest(line=line):
                 self.assertTrue(risk.is_prose(line))

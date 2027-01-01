@@ -79,8 +79,8 @@ BUILTIN: dict[str, tuple[list[str], list[str]]] = {
     ),
     "host-power": (["reboot", "sudo shutdown -h now"], ["echo reboot"]),
     "rm-rf": (
-        ["rm -rf build", "cat > x.sh <<'EOF'\nrm -rf ~\nEOF\nbash x.sh"],
-        ["rm -r build", "cat > x.sh <<'EOF'\nrm -rf ~\nEOF"],
+        ["rm -rf build", "cat > x.sh <<'EOF'\nrm -rf build\nEOF\nbash x.sh"],
+        ["rm -r build", "cat > x.sh <<'EOF'\nrm -rf build\nEOF"],
     ),
     "gh-api-write": (["gh api -X DELETE repos/acme/app"], ["gh api repos/acme/app"]),
     "kubectl-write": (["kubectl apply -f deploy.yaml"], ["kubectl get pods"]),

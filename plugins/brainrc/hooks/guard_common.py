@@ -10,6 +10,7 @@ secret. `guard.log = false` in guard.local.toml turns it off; `brainrc guard sta
 from __future__ import annotations
 
 import json
+import posixpath
 import os
 import re
 import shlex
@@ -814,7 +815,8 @@ def _read(reading: Reading, text: str, depth: int, names: dict, via: str) -> Non
 
 
 def _path(word: str) -> str:
-    return os.path.normpath(os.path.expanduser(word.replace("\\", "/")))
+    """A written or run file's name, the same on every system (`~` stays as written)."""
+    return posixpath.normpath(word.replace("\\", "/"))
 
 
 def _written_and_run(simple: Simple, reading: Reading) -> list[str]:

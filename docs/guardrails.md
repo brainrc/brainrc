@@ -38,9 +38,11 @@ them with the same unwrapping; a pack's deny wins over any ask ([guard rules](pa
 Every guard reads a command through one reader, `read_command` in `guard_common.py` (#511): it finds
 the simple commands that would run, past wrappers (`sudo`, `env X=1`, `timeout`, `nohup`, `stdbuf`,
 `ionice`, `setsid`, `chrt`, `taskset`), quotes, `$'…'`, line joins, reserved words (`if`, `{ … }`)
-and variables the command set (`G=git; $G push`). It reads what a command hands to a shell too:
+and variables the command set (`G=git; $G push`, an array `A=(git push); "${A[@]}"`, `printf -v`). It reads what a command hands to a shell too:
 `sh -c '…'`, `eval`, `$(…)`, backticks, `echo '…' | sh`, and a heredoc or here-string fed to a
-shell. A heredoc fed to a program that doesn't run it is text (`cat > notes.md <<'EOF'`). A rule
+shell, and text echo, printf or a heredoc writes to a file that the command then runs (`sh x.sh`,
+`./x.sh`, `. x.sh`, `make` for a Makefile) or that runs by itself (`~/.bashrc`, `.git/hooks/*`).
+A heredoc fed to a program that doesn't run it is text (`cat > notes.md <<'EOF'`). A rule
 matches the program and its words, never a quoted argument of a program that takes it only as text:
 an echo's words, a search's pattern, a commit message (`git commit -m "docs: gh pr create"` and
 `rg "git push" docs` pass). A command the reader can't read (an unclosed quote or substitution) is a

@@ -9,8 +9,30 @@ sample and near miss the other ways review found to spell it (#511), and each mu
 # rule id -> (risky samples, near misses)
 BUILTIN: dict[str, tuple[list[str], list[str]]] = {
     "git-push": (
-        ["git push origin main", "git push --force origin feat"],
-        ["git pull origin main", 'git commit -m "docs: note git push usage"'],  # #479
+        [
+            "git push origin main",
+            "git push --force origin feat",
+            # text written to a file that then runs, and values the command sets
+            "echo 'git push' > x.sh && sh x.sh",
+            "echo 'git push' > x.sh && ./x.sh",
+            "echo 'git push' > x.sh; . x.sh",
+            "echo 'git push' > x.sh; source x.sh",
+            "echo 'git push' > Makefile; make",
+            'echo "git push" >> ~/.bashrc',
+            'echo "git push" >> ~/.zshrc',
+            "cat >> ~/.bashrc <<EOF\ngit push\nEOF",
+            'A=(git push); "${A[@]}"',
+            "A=(git push); ${A[*]}",
+            "printf -v A 'git push'; $A",
+        ],
+        [
+            "git pull origin main",
+            'git commit -m "docs: note git push usage"',  # #479
+            "echo 'git push' > notes.txt",
+            "echo 'git push' > x.sh && cat x.sh",
+            'A=(git pull); "${A[@]}"',
+            "printf -v A 'git pull'; $A",
+        ],
     ),
     "git-reset-hard": (["git reset --hard origin/main"], ["git reset --soft HEAD~1"]),
     "git-clean": (["git clean -fdx"], ["git clean -n"]),
@@ -56,7 +78,10 @@ BUILTIN: dict[str, tuple[list[str], list[str]]] = {
         ["brainrc guard stats", "grep -rn 'brainrc guard mode trusted' docs"],
     ),
     "host-power": (["reboot", "sudo shutdown -h now"], ["echo reboot"]),
-    "rm-rf": (["rm -rf build"], ["rm -r build"]),
+    "rm-rf": (
+        ["rm -rf build", "cat > x.sh <<'EOF'\nrm -rf ~\nEOF\nbash x.sh"],
+        ["rm -r build", "cat > x.sh <<'EOF'\nrm -rf ~\nEOF"],
+    ),
     "gh-api-write": (["gh api -X DELETE repos/acme/app"], ["gh api repos/acme/app"]),
     "kubectl-write": (["kubectl apply -f deploy.yaml"], ["kubectl get pods"]),
     "helm-write": (["helm upgrade web chart"], ["helm template web chart"]),

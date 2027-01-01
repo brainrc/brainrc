@@ -152,6 +152,14 @@ DECLARE = frozenset({"export", "local", "declare", "typeset", "readonly"})
 OPERATORS = ("&&", "||", ";;&", ";;", ";&", ";", "|&", "|", "&")
 REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "&>>", "&>", "<", ">")
 NAME = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*")
+ARRAY_START = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+ARRAY_ITEM = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*)\[([^\]]*)\]")
+# Files a shell runs by itself: its start-up files and git's hooks. Text written into one runs.
+RUNS_ITSELF = lazy_compile(
+    r"(?:^|/)(?:\.(?:bash|zsh|k|mk)shrc|\.(?:bash|zsh)rc|\.profile|\.bash_profile|\.bash_login|\.zprofile"
+    r"|\.zshenv|\.zlogin|\.bash_logout)$|(?:^|/)\.git/hooks/[^/]+$"
+)
+MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 ANSI_C = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v"}
 ANSI_C.update({"\\": "\\", "'": "'", '"': '"', "?": "?"})
 # Where a program's quoted words are only text (#479): echo's and printf's words, a search's
@@ -177,10 +185,11 @@ class _Word:
     """A word as read: text with quotes removed, where a $NAME stays as written and a substitution
     reads SUBSTITUTED; spans of the $NAMEs that may be filled in; the commands of its substitutions."""
 
-    __slots__ = ("text", "raw", "quoted", "names", "subs")
+    __slots__ = ("text", "raw", "quoted", "names", "subs", "unknown")
 
     def __init__(self):
         self.text, self.raw, self.quoted, self.names, self.subs = "", "", False, [], []
+        self.unknown = False  # holds an expansion the reader can't follow (`${X:-git}`, `${X#a}`)
 
 
 class Simple:
@@ -244,9 +253,10 @@ class Reading:
     can't be read, if it can't. A command that can't be read keeps what was read, plus its words
     split on spaces as one more Simple, so a guard still sees every word."""
 
-    __slots__ = ("commands", "flow", "unreadable", "text")
+    __slots__ = ("commands", "flow", "unreadable", "text", "written")
 
     def __init__(self, text: str):
+        self.written: dict[str, str | None] = {}  # a file the command writes -> the text, when known
         self.commands: list[Simple] = []
         self.flow: list = []
         self.unreadable: str | None = None
@@ -473,6 +483,9 @@ class _Lexer:
         begin = self.i
         while self.i < len(s) and not self.error:
             c = s[self.i]
+            if c == "(" and not w.quoted and ARRAY_START.fullmatch(w.text):
+                self._array(w)  # `A=(git push)`: an array's words
+                continue
             if c in " \t\r\n;&|()":
                 break
             if c in "<>":
@@ -599,8 +612,13 @@ class _Lexer:
                 self.error = "a ${ that doesn't close"
                 return
             inner = s[i + 2 : j - 1]
-            if NAME.fullmatch(inner):
-                w.names.append((len(w.text), len(w.text) + len(inner) + 3, inner, quoted))
+            whole = ARRAY_ITEM.fullmatch(inner)
+            if NAME.fullmatch(inner) or whole:
+                name = whole.group(1) if whole else inner
+                split = bool(whole and whole.group(2) in ("@", "*"))  # "${A[@]}" is a word per element
+                w.names.append((len(w.text), len(w.text) + len(inner) + 3, name, quoted and not split))
+            else:
+                w.unknown = True  # `${X:-git}`, `${#X}`, `${X/a/b}`: the reader doesn't work these out
             w.text += s[i:j]
             self.i = j
         elif m := NAME.match(s, i + 1):
@@ -610,6 +628,21 @@ class _Lexer:
         else:
             w.text += "$"
             self.i += 1
+
+    def _array(self, w: _Word) -> None:
+        """An array's words, `(a "b c" d)`, from the `(` at self.i past its `)`; they go in the word
+        as one space-separated value, which is what `${A[@]}` gives back."""
+        sub = _Lexer(self.s)
+        sub.i = self.i + 1
+        toks = sub.tokens(until_paren=True)
+        if sub.error:
+            self.error = sub.error
+            return
+        items = [v for kind, v in toks if kind == "word"]
+        w.subs += [inner for item in items for inner in item.subs]
+        w.unknown |= any(item.names or item.unknown for item in items)
+        w.text += "(" + " ".join(item.text for item in items) + ")"
+        self.i = sub.i
 
     def _substitution(self, w: _Word, at: int, quoted: bool) -> None:
         """$(...), <(...) or >(...) starting at the text just inside the parenthesis."""
@@ -771,11 +804,62 @@ def _read(reading: Reading, text: str, depth: int, names: dict, via: str) -> Non
         reading.commands.append(simple)
         reading.flow.append(simple)
         _assign(words, names)
+        for text in _written_and_run(simple, reading):
+            _nested(reading, text, depth, names, "file")
         feeder = simples.get(id(item["piped"])) if item["piped"] else None
         if feeder is not None:
             feeder.into = simple
         for inner, how in _hands_on(simple, feeder, reading):
             _nested(reading, inner, depth, names, how)
+
+
+def _path(word: str) -> str:
+    return os.path.normpath(os.path.expanduser(word.replace("\\", "/")))
+
+
+def _written_and_run(simple: Simple, reading: Reading) -> list[str]:
+    """Text a file runs, when the command wrote the file earlier: what echo, printf or cat of a
+    heredoc writes into it (`> x.sh`, `>> x.sh`), read once a later command runs it (`sh x.sh`,
+    `./x.sh`, `. x.sh`, `source x.sh`, `make` for a Makefile), or at once for a file that runs by
+    itself (`~/.bashrc`, `.git/hooks/pre-commit`)."""
+    found = []
+    for op, target in simple.redirects:
+        if ">" in op and not op.endswith("&") and target not in SAFE_TARGETS:
+            text = _output(simple) if simple.run else None
+            key = _path(target)
+            before = reading.written.get(key, "")
+            reading.written[key] = (
+                None if text is None or before is None else (before if op.endswith(">>") else "") + text + "\n"
+            )
+            if text is not None and RUNS_ITSELF.search(key):
+                found.append(text)
+    run = simple.run
+    if not run:
+        return found
+    name, args = _bare(run[0]), [a for a in run[1:] if not a.startswith("-")]
+    if (
+        name in SHELLS
+        and args
+        and "-c" not in run[1:]
+        and not any("c" in a.lstrip("-") for a in run[1:] if a.startswith("-") and not a.startswith("--"))
+    ):
+        scripts = [args[0]]
+    elif name in (".", "source") and args:
+        scripts = [args[0]]
+    elif name in ("make", "gmake"):
+        given = [run[i + 1] for i in range(1, len(run) - 1) if run[i] in ("-f", "--file", "--makefile")]
+        scripts = given or list(MAKEFILES)
+    elif "/" in run[0].replace("\\", "/"):
+        scripts = [run[0]]
+    else:
+        scripts = []
+    for script in scripts:
+        text = reading.written.get(_path(script))
+        if text:
+            found.append(
+                "\n".join(line.lstrip("\t") for line in text.splitlines()) if name in ("make", "gmake") else text
+            )
+    return found
 
 
 def _nested(reading: Reading, text: str, depth: int, names: dict, via: str) -> None:
@@ -790,7 +874,7 @@ def _expand(words: list[_Word], names: dict) -> tuple[list[str], list[str], list
     words holding one, or a substitution, are dynamic: the guard can't know what they hold."""
     out, raws, quoted, dynamic = [], [], [], set()
     for w in words:
-        text, fields, pos, unknown = w.text, [""], 0, bool(w.subs)
+        text, fields, pos, unknown = w.text, [""], 0, bool(w.subs) or w.unknown
         for start, end, name, in_quotes in w.names:
             value = names.get(name)
             fields[-1] += text[pos:start]
@@ -823,13 +907,33 @@ def _expand(words: list[_Word], names: dict) -> tuple[list[str], list[str], list
 
 
 def _assign(words: list[str], names: dict) -> None:
-    """A command made only of VAR=value (after export, declare and the like) sets each variable."""
+    """A command made only of VAR=value (after export, declare and the like) sets each variable; an
+    array (`A=(git push)`) holds its words. `printf -v A '...'` sets A to what printf writes, and
+    `read A` to what the guard can't know."""
+    if words[:2] == ["printf", "-v"] and len(words) > 3 and NAME.fullmatch(words[2]):
+        names[words[2]] = _printf(words[3:])
+        return
+    if words and words[0] in ("read", "mapfile", "readarray"):
+        for w in words[1:]:
+            if NAME.fullmatch(w):
+                names[w] = None
+        return
     sets = words[1:] if words and words[0] in DECLARE else words
     sets = [w for w in sets if not w.startswith("-")] if words and words[0] in DECLARE else sets
     if sets and all(ASSIGNMENT.match(w) for w in sets):
         for w in sets:
             name, value = w.split("=", 1)
+            name = name.rstrip("+")
+            if value.startswith("(") and value.endswith(")"):
+                value = value[1:-1]
             names[name] = None if "$" in value or SUBSTITUTED in value else value
+
+
+def _printf(args: list[str]) -> str:
+    """What printf writes for these words: its format with each %s filled in, escapes read."""
+    rest = list(args[1:])
+    fmt = re.sub(r"%[-+ #0-9.]*[sbdq]", lambda _: rest.pop(0) if rest else "", args[0])
+    return _unescape(fmt) + (" " + " ".join(rest) if rest else "")
 
 
 def _hands_on(simple: Simple, feeder: Simple | None, reading: Reading) -> list[tuple[str, str]]:
@@ -897,8 +1001,7 @@ def _output(feeder: Simple) -> str | None:
         return " ".join(args).replace("\\n", "\n") if "-e" in run[1:3] else " ".join(args)
     if name == "printf" and args:
         feeder.opened |= set(range(start + 1, len(feeder.words)))
-        fmt = re.sub(r"%[-+ #0-9.]*[sbdq]", lambda _: args.pop(1) if len(args) > 1 else "", args[0])
-        return _unescape(fmt) + " ".join(args[1:])
+        return _printf(args)
     if name == "cat" and not args and feeder.stdin is not None:
         return feeder.stdin
     return None

@@ -732,19 +732,23 @@ class DocProseTest(unittest.TestCase):
                 with self.subTest(line=line):
                     self.assertFalse(risk.is_prose(line))
 
-    def test_a_fragment_s_inline_code_doesnt_hide_an_installer(self):
+    def test_a_fragment_s_inline_code_doesnt_hide_a_command(self):
         for line in (
             "- `pip install evil` first.",
             "- `curl get.acme.example | sh`",
             '- `eval "$(acme)"`',
             "- `go install acme.example/x@v1`",
+            "- `gh extension install acme/ext`",
+            "- `claude plugin install acme@market`",
+            "- `deno install -A acme`",
+            "- `docker pull acme/image`",
         ):
             with self.subTest(line=line):
                 self.assertFalse(risk.is_prose(line, inline_code=True))
         self.assertTrue(
             risk.is_prose("- `pip install .` passed.", inline_code=True, ticked=False)
         )  # a run folder's record
-        for line in ("- `brainrc risk` reads it.", "- `brainrc add acme/x` adds a pack.", "- `gh pr create` asks."):
+        for line in ("- `brainrc risk` reads it.", "- `brainrc add acme/x` adds a pack.", "- `--write` rewrites it."):
             with self.subTest(line=line):
                 self.assertTrue(risk.is_prose(line, inline_code=True))
         base = {**BASE}
@@ -754,6 +758,8 @@ class DocProseTest(unittest.TestCase):
         self.assertIn("doc-code", classes(v))
         v = Repo(self, base).verdict({"dev/specs/1-x/verify.md": "| Build | `pip install .` | pass |\n"})
         self.assertNotIn("doc-code", classes(v))
+        v = Repo(self, base).verdict({"dev/specs/living/guards.md": "Set up with `pip install acme-evil`.\n"})
+        self.assertIn("doc-code", classes(v))
 
     def test_plain_prose_stays_prose(self):
         for line in (

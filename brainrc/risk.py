@@ -484,17 +484,6 @@ _ENGLISH = (
     r"has|have|had|will|can|may|might|must|should|would|could|does|do|did|also|then|itself|it|its|"
     r"that|this|which|who|you|your|users?|so|than|too|alone|only|first|here|there|now)\b"
 )
-# Programs that install or fetch: a backtick before one doesn't make it inline code to copy safely.
-_INSTALLERS = (
-    r"curl|wget|iwr|irm|iex|sudo|doas|pip[\d.]*|pipx|uv|uvx|poetry|pdm|conda|mamba|micromamba|"
-    r"pixi|npm|npx|pnpm|pnpx|yarn|corepack|bunx|brew|apt|apt-get|dpkg|dnf|yum|zypper|pacman|apk|"
-    r"flatpak|nix-env|choco|winget|scoop|rustup"
-)
-_INSTALLS = (
-    r"(?:go\s+(?:get|install)|cargo\s+(?:install|binstall)|gem\s+install|bun\s+(?:install|i|add|x)|"
-    r"asdf\s+(?:install|plugin)|nvm\s+install|mise\s+(?:use|install)|fnm\s+install|volta\s+install|"
-    r"helm\s+install|snap\s+install|git\s+clone|composer\s+(?:require|global)|dotnet\s+tool)\b"
-)
 _SUBCOMMANDS = (
     r"go\s+(?:get|install|run|build|mod|generate)|make\s+(?:install|all|build|test|setup|deps)|"
     r"git\s+(?:clone|pull|fetch|checkout|switch|apply|am|submodule|config|remote|reset|push|"
@@ -519,13 +508,22 @@ DOC_COMMAND = re.compile(
     r"|(?:^|\s)-{1,2}[a-z][\w-]*(?:=\S*)?(?=[\s,.;)]|$)|(?:^|\s)\$\s+\w|\b[A-Z][A-Z0-9_]+=\S"
     r"|\bInvoke-(?:WebRequest|RestMethod|Expression)\b"
 )
-# In a changelog fragment, where inline code is fine, a backtick still doesn't hide an installer, a
-# fetcher or an eval: the fragment is folded into CHANGELOG.md for users to read. A run folder in
-# dev/specs/ records commands that ran, so it isn't held to this.
+# In a changelog fragment, where inline code is fine, a backtick still doesn't hide a command the docs
+# check knows (`` `pip install x` ``, `` `gh extension install x` ``), though it may lead
+# `brainrc <verb>`: the fragment is folded into CHANGELOG.md for users to read. A run folder in
+# dev/specs/ records commands that ran, so it isn't held to this; a living spec, which agents read
+# before they work, is.
 DOC_TICKED = re.compile(
-    rf"`(?:(?:{_INSTALLERS})\s+(?:(?!{_ENGLISH})[-\w@./~$\"'=:+]|{_ENGLISH}@)|{_INSTALLS}|(?:eval|exec)\s+\S)"
+    rf"`(?!brainrc\b)(?:(?:{_ONLY_COMMANDS})\s+(?:(?!{_ENGLISH})[-\w@./~$\"'=:+]|{_ENGLISH}@)|{_SUBCOMMANDS}"
+    r"|(?:(?:ba|z|da|k|fi|c|tc)?sh|python[\d.]*|py|node|ruby|perl|php|bun)\s+(?:-\w|\S+\.\w+\b|\S*/))"
 )
-DOC_TICKED_OK = ("dev/specs/",)
+
+
+def ticked_ok(path: str) -> bool:
+    """A run folder in dev/specs/, where inline code records a command that ran."""
+    return path.startswith("dev/specs/") and not path.startswith("dev/specs/living/")
+
+
 # Any mix of blockquote markers and list markers (each with its space), in any order: what CommonMark
 # strips before it measures a line's indent, so `- >     cmd` and `1. -     cmd` are indented code too.
 _PREFIX = re.compile(r"^(?:[ ]{0,3}(?:>[ ]?|(?:[-*+]|\d{1,9}[.)])[ ]))*")
@@ -664,7 +662,7 @@ def doc_code(cwd: Path, start: str, head: str | None, changes: list[Change]) -> 
         new = (_show(cwd, head, c.path) if c.status != "D" else None) or ""
         a, b = old.splitlines(), new.splitlines()
         code_a, code_b = code_lines(old), code_lines(new)
-        inline, ticked = c.path.startswith(DOC_INLINE_CODE_OK), not c.path.startswith(DOC_TICKED_OK)
+        inline, ticked = c.path.startswith(DOC_INLINE_CODE_OK), not ticked_ok(c.path)
         seen_a: dict = {}
         seen_b: dict = {}
         for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():

@@ -274,8 +274,9 @@ without a scheme, or a command such as `curl`, a pipe into a shell or a package 
 wrapped across the lines of its paragraph or dressed in markup, quotes, a character reference or a
 capital (`**uvx** x`, `p**ip** install x`, `&#112;ip install x`, `Pip install x`; a capital counts
 only before a flag, a path or an install-style subcommand), or any line inside a code block, since
-people copy those; changelog fragments and `dev/specs/` may use inline code, though in a fragment
-inline code that starts with an installer, a fetcher or `eval` still counts), adds or changes a
+people copy those; changelog fragments and `dev/specs/` may use inline code, but there inline code
+that starts with a command still counts, unless the command is `brainrc` or the file is in a
+`dev/specs/` run folder, which records commands that ran (`living/` is held to it)), adds or changes a
 docs file that isn't Markdown or an image (`doc-files`), when it adds or changes test code (`test-code`: any file under a test path that isn't a known data
 file, so a compiled module, a binary or a script in any language counts; a person reads every test
 change, so a test-only PR never auto-merges), deletes test files (`deleted-tests`), takes out more test definitions than it adds

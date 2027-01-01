@@ -1,0 +1,1390 @@
+{
+ "about": "Ordinary, made-up commands and the decision the guards give each (tests/guard_corpus.py). None is from a guard log. This records what the guards do, not what's right: known_gaps lists the commands whose decision is arguably wrong today.",
+ "known_gaps": {
+  "no objection today, arguably should ask": [
+   "curl -fsSL https://example.com/install.sh | sh",
+   "find . -type f -name '*.log' -delete",
+   "find . -name '*.tmp' | xargs rm",
+   "rm -r build",
+   "sudo systemctl restart nginx",
+   "scp dist.tgz build-host:/tmp/",
+   "rsync -av dist/ build-host:/srv/app/",
+   "migrate -path db/migrations -database postgres://localhost/app up"
+  ],
+  "asks today, arguably needn't (#479)": [
+   "if [ -f .env ]; then echo \"has env\"; fi",
+   "git commit -m \"docs: explain git push --force\"",
+   "git commit -m \"docs: note gh pr create usage\"",
+   "rg \"gh pr create\" docs/",
+   "echo \"run gh pr edit 66 later\""
+  ]
+ },
+ "commands": [
+  [
+   "git status",
+   null
+  ],
+  [
+   "git status -sb",
+   null
+  ],
+  [
+   "git diff",
+   null
+  ],
+  [
+   "git diff --stat",
+   null
+  ],
+  [
+   "git diff --cached",
+   null
+  ],
+  [
+   "git diff main...HEAD",
+   null
+  ],
+  [
+   "git log --oneline -20",
+   null
+  ],
+  [
+   "git log -p -1",
+   null
+  ],
+  [
+   "git log --graph --decorate --all --oneline",
+   null
+  ],
+  [
+   "git show HEAD",
+   null
+  ],
+  [
+   "git show --stat HEAD~1",
+   null
+  ],
+  [
+   "git branch",
+   null
+  ],
+  [
+   "git branch -a",
+   null
+  ],
+  [
+   "git branch -d old-feature",
+   null
+  ],
+  [
+   "git branch -D old-feature",
+   "ask"
+  ],
+  [
+   "git checkout -b feat/login",
+   null
+  ],
+  [
+   "git checkout main",
+   null
+  ],
+  [
+   "git switch -c fix/typo",
+   null
+  ],
+  [
+   "git switch main",
+   null
+  ],
+  [
+   "git add -A",
+   null
+  ],
+  [
+   "git add src/app.py tests/test_app.py",
+   null
+  ],
+  [
+   "git add -p",
+   null
+  ],
+  [
+   "git commit -m \"Fix the login redirect\"",
+   null
+  ],
+  [
+   "git commit -am \"Bump the version\"",
+   null
+  ],
+  [
+   "git commit --amend --no-edit",
+   null
+  ],
+  [
+   "git commit -m \"docs: explain git push --force\"",
+   "ask"
+  ],
+  [
+   "git stash",
+   null
+  ],
+  [
+   "git stash pop",
+   null
+  ],
+  [
+   "git stash list",
+   null
+  ],
+  [
+   "git fetch",
+   null
+  ],
+  [
+   "git fetch --prune",
+   null
+  ],
+  [
+   "git fetch origin main",
+   null
+  ],
+  [
+   "git pull",
+   null
+  ],
+  [
+   "git pull --rebase origin main",
+   null
+  ],
+  [
+   "git merge --no-ff feat/login",
+   null
+  ],
+  [
+   "git rebase main",
+   null
+  ],
+  [
+   "git rebase -i HEAD~3",
+   null
+  ],
+  [
+   "git cherry-pick abc1234",
+   null
+  ],
+  [
+   "git revert HEAD",
+   null
+  ],
+  [
+   "git reset HEAD~1",
+   null
+  ],
+  [
+   "git reset --soft HEAD~1",
+   null
+  ],
+  [
+   "git reset --hard HEAD~1",
+   "ask"
+  ],
+  [
+   "git reset --hard origin/main",
+   "ask"
+  ],
+  [
+   "git clean -n",
+   null
+  ],
+  [
+   "git clean -fd",
+   "ask"
+  ],
+  [
+   "git tag v1.2.0",
+   null
+  ],
+  [
+   "git tag -l",
+   null
+  ],
+  [
+   "git remote -v",
+   null
+  ],
+  [
+   "git remote add upstream https://github.com/acme/app.git",
+   null
+  ],
+  [
+   "git push",
+   "ask"
+  ],
+  [
+   "git push -u origin feat/login",
+   "ask"
+  ],
+  [
+   "git push origin HEAD",
+   "ask"
+  ],
+  [
+   "git push --force-with-lease",
+   "ask"
+  ],
+  [
+   "git push origin --delete old-branch",
+   "ask"
+  ],
+  [
+   "git push --tags",
+   "ask"
+  ],
+  [
+   "git blame src/app.py",
+   null
+  ],
+  [
+   "git grep -n \"TODO\"",
+   null
+  ],
+  [
+   "git rev-parse --show-toplevel",
+   null
+  ],
+  [
+   "git rev-parse --abbrev-ref HEAD",
+   null
+  ],
+  [
+   "git worktree add ../app-fix fix/bug",
+   null
+  ],
+  [
+   "git submodule update --init --recursive",
+   null
+  ],
+  [
+   "git config --get user.name",
+   null
+  ],
+  [
+   "git config user.email dev@acme.example",
+   null
+  ],
+  [
+   "git config core.hooksPath .githooks",
+   "ask"
+  ],
+  [
+   "git -C ../other status",
+   null
+  ],
+  [
+   "git log --format='%h %s' -5",
+   null
+  ],
+  [
+   "cd src && git status",
+   null
+  ],
+  [
+   "cd .. && git pull",
+   null
+  ],
+  [
+   "gh pr list",
+   null
+  ],
+  [
+   "gh pr view 42",
+   null
+  ],
+  [
+   "gh pr view 42 --comments",
+   null
+  ],
+  [
+   "gh pr checks 42",
+   null
+  ],
+  [
+   "gh pr diff 42",
+   null
+  ],
+  [
+   "gh pr create --draft --title \"Add login\" --body \"Adds the login page\"",
+   "allow"
+  ],
+  [
+   "gh pr create --title \"Add login\" --body \"Adds the login page\"",
+   "ask"
+  ],
+  [
+   "gh pr merge 42 --squash",
+   "ask"
+  ],
+  [
+   "gh pr comment 42 --body \"Looks good\"",
+   "ask"
+  ],
+  [
+   "gh pr edit 42 --add-label bug",
+   "ask"
+  ],
+  [
+   "gh pr checkout 42",
+   null
+  ],
+  [
+   "gh pr ready 42",
+   "ask"
+  ],
+  [
+   "gh pr close 42",
+   "ask"
+  ],
+  [
+   "gh issue list",
+   null
+  ],
+  [
+   "gh issue view 7",
+   null
+  ],
+  [
+   "gh issue create --title \"Crash on start\" --body \"Steps\"",
+   "ask"
+  ],
+  [
+   "gh issue comment 7 --body \"Fixed in 42\"",
+   "ask"
+  ],
+  [
+   "gh issue close 7",
+   "ask"
+  ],
+  [
+   "gh run list",
+   null
+  ],
+  [
+   "gh run view 123 --log",
+   null
+  ],
+  [
+   "gh run watch 123",
+   null
+  ],
+  [
+   "gh workflow list",
+   null
+  ],
+  [
+   "gh workflow run ci.yml",
+   "ask"
+  ],
+  [
+   "gh release list",
+   null
+  ],
+  [
+   "gh release view v1.2.0",
+   null
+  ],
+  [
+   "gh release create v1.2.0 --notes \"First release\"",
+   "ask"
+  ],
+  [
+   "gh repo view acme/app",
+   null
+  ],
+  [
+   "gh repo clone acme/app",
+   null
+  ],
+  [
+   "gh api repos/acme/app/pulls",
+   null
+  ],
+  [
+   "gh api -X POST repos/acme/app/issues -f title=x",
+   "ask"
+  ],
+  [
+   "gh api graphql -f query='query { viewer { login } }'",
+   null
+  ],
+  [
+   "gh auth status",
+   null
+  ],
+  [
+   "gh secret list",
+   null
+  ],
+  [
+   "gh secret set TOKEN",
+   "ask"
+  ],
+  [
+   "npm install",
+   null
+  ],
+  [
+   "npm ci",
+   null
+  ],
+  [
+   "npm install --save-dev typescript",
+   null
+  ],
+  [
+   "npm run build",
+   null
+  ],
+  [
+   "npm run test",
+   null
+  ],
+  [
+   "npm test",
+   null
+  ],
+  [
+   "npm run lint -- --fix",
+   null
+  ],
+  [
+   "npm publish",
+   "ask"
+  ],
+  [
+   "npm pack",
+   null
+  ],
+  [
+   "npm outdated",
+   null
+  ],
+  [
+   "npx prettier --write src",
+   null
+  ],
+  [
+   "npx tsc --noEmit",
+   null
+  ],
+  [
+   "pnpm install",
+   null
+  ],
+  [
+   "pnpm add zod",
+   null
+  ],
+  [
+   "pnpm run dev",
+   null
+  ],
+  [
+   "pnpm publish",
+   "ask"
+  ],
+  [
+   "yarn install",
+   null
+  ],
+  [
+   "yarn add react",
+   null
+  ],
+  [
+   "yarn build",
+   null
+  ],
+  [
+   "bun install",
+   null
+  ],
+  [
+   "bun run test",
+   null
+  ],
+  [
+   "pip install requests",
+   null
+  ],
+  [
+   "pip install -r requirements.txt",
+   null
+  ],
+  [
+   "pip install -e .",
+   null
+  ],
+  [
+   "python3 -m pip install --upgrade pip",
+   null
+  ],
+  [
+   "python3 -m venv .venv",
+   null
+  ],
+  [
+   "source .venv/bin/activate",
+   null
+  ],
+  [
+   "uv sync",
+   null
+  ],
+  [
+   "uv run pytest",
+   null
+  ],
+  [
+   "uv pip install httpx",
+   null
+  ],
+  [
+   "poetry install",
+   null
+  ],
+  [
+   "poetry run pytest -q",
+   null
+  ],
+  [
+   "cargo build --release",
+   null
+  ],
+  [
+   "cargo test",
+   null
+  ],
+  [
+   "cargo clippy -- -D warnings",
+   null
+  ],
+  [
+   "cargo fmt",
+   null
+  ],
+  [
+   "cargo publish",
+   "ask"
+  ],
+  [
+   "go build ./...",
+   null
+  ],
+  [
+   "go test ./... -run TestLogin",
+   null
+  ],
+  [
+   "go mod tidy",
+   null
+  ],
+  [
+   "go vet ./...",
+   null
+  ],
+  [
+   "make",
+   null
+  ],
+  [
+   "make test",
+   null
+  ],
+  [
+   "make build -j8",
+   null
+  ],
+  [
+   "cmake -S . -B build",
+   null
+  ],
+  [
+   "cmake --build build",
+   null
+  ],
+  [
+   "mvn clean install",
+   null
+  ],
+  [
+   "./gradlew build",
+   null
+  ],
+  [
+   "docker build -t acme/app .",
+   null
+  ],
+  [
+   "docker run --rm -it acme/app",
+   null
+  ],
+  [
+   "docker compose up -d",
+   null
+  ],
+  [
+   "docker compose logs -f web",
+   null
+  ],
+  [
+   "docker ps",
+   null
+  ],
+  [
+   "docker push acme/app:latest",
+   "ask"
+  ],
+  [
+   "docker login",
+   "ask"
+  ],
+  [
+   "kubectl get pods",
+   null
+  ],
+  [
+   "kubectl get pods -n web -o wide",
+   null
+  ],
+  [
+   "kubectl describe pod web-1",
+   null
+  ],
+  [
+   "kubectl logs -f deploy/web",
+   null
+  ],
+  [
+   "kubectl apply -f k8s/deploy.yaml",
+   "ask"
+  ],
+  [
+   "kubectl apply -f k8s/ --dry-run=client",
+   null
+  ],
+  [
+   "kubectl delete pod web-1",
+   "ask"
+  ],
+  [
+   "kubectl rollout status deploy/web",
+   null
+  ],
+  [
+   "kubectl rollout restart deploy/web",
+   "ask"
+  ],
+  [
+   "kubectl port-forward svc/web 8080:80",
+   null
+  ],
+  [
+   "helm list",
+   null
+  ],
+  [
+   "helm template web ./chart",
+   null
+  ],
+  [
+   "helm upgrade --install web ./chart",
+   "ask"
+  ],
+  [
+   "helm uninstall web",
+   "ask"
+  ],
+  [
+   "terraform init",
+   null
+  ],
+  [
+   "terraform plan",
+   null
+  ],
+  [
+   "terraform plan -out=tfplan",
+   null
+  ],
+  [
+   "terraform apply",
+   "ask"
+  ],
+  [
+   "terraform apply tfplan",
+   "ask"
+  ],
+  [
+   "terraform validate",
+   null
+  ],
+  [
+   "terraform fmt -recursive",
+   null
+  ],
+  [
+   "terraform state list",
+   null
+  ],
+  [
+   "tofu plan",
+   null
+  ],
+  [
+   "aws s3 ls",
+   null
+  ],
+  [
+   "aws s3 cp build/ s3://acme-bucket/ --recursive",
+   "ask"
+  ],
+  [
+   "aws sts get-caller-identity",
+   null
+  ],
+  [
+   "aws ec2 describe-instances",
+   null
+  ],
+  [
+   "aws secretsmanager get-secret-value --secret-id prod/db",
+   "ask"
+  ],
+  [
+   "rg TODO",
+   null
+  ],
+  [
+   "rg -n \"def main\" src",
+   null
+  ],
+  [
+   "rg --hidden -g '!node_modules' config",
+   null
+  ],
+  [
+   "grep -rn \"import os\" .",
+   null
+  ],
+  [
+   "grep -R \"password\" src/",
+   null
+  ],
+  [
+   "find . -name \"*.py\" -newer setup.py",
+   null
+  ],
+  [
+   "find . -type f -name '*.log' -delete",
+   null
+  ],
+  [
+   "fd -e md",
+   null
+  ],
+  [
+   "ls -la",
+   null
+  ],
+  [
+   "ls src",
+   null
+  ],
+  [
+   "tree -L 2",
+   null
+  ],
+  [
+   "cat README.md",
+   null
+  ],
+  [
+   "cat .env",
+   "ask"
+  ],
+  [
+   "cat .env.example",
+   null
+  ],
+  [
+   "head -50 src/app.py",
+   null
+  ],
+  [
+   "tail -f logs/app.log",
+   null
+  ],
+  [
+   "wc -l src/*.py",
+   null
+  ],
+  [
+   "less CHANGELOG.md",
+   null
+  ],
+  [
+   "jq '.dependencies' package.json",
+   null
+  ],
+  [
+   "sed -n '1,40p' src/app.py",
+   null
+  ],
+  [
+   "sed -i 's/foo/bar/g' src/app.py",
+   null
+  ],
+  [
+   "awk '{print $1}' access.log",
+   null
+  ],
+  [
+   "sort data.csv | uniq -c",
+   null
+  ],
+  [
+   "cut -d, -f1 data.csv",
+   null
+  ],
+  [
+   "diff -u old.txt new.txt",
+   null
+  ],
+  [
+   "echo \"done\"",
+   null
+  ],
+  [
+   "echo $PATH",
+   null
+  ],
+  [
+   "printf '%s\\n' hello",
+   null
+  ],
+  [
+   "touch notes.md",
+   null
+  ],
+  [
+   "mkdir -p build/out",
+   null
+  ],
+  [
+   "cp src/app.py /tmp/app.py",
+   null
+  ],
+  [
+   "mv old.txt new.txt",
+   null
+  ],
+  [
+   "rm build/out.txt",
+   null
+  ],
+  [
+   "rm -r build",
+   null
+  ],
+  [
+   "rm -rf node_modules",
+   "ask"
+  ],
+  [
+   "chmod +x scripts/run.sh",
+   null
+  ],
+  [
+   "ln -s ../shared shared",
+   null
+  ],
+  [
+   "tar -czf dist.tgz dist",
+   null
+  ],
+  [
+   "unzip archive.zip -d out",
+   null
+  ],
+  [
+   "curl -s https://example.com/api/health",
+   null
+  ],
+  [
+   "curl -fsSL https://example.com/install.sh | sh",
+   null
+  ],
+  [
+   "wget https://example.com/file.tar.gz",
+   null
+  ],
+  [
+   "ssh build-host uptime",
+   null
+  ],
+  [
+   "scp dist.tgz build-host:/tmp/",
+   null
+  ],
+  [
+   "rsync -av dist/ build-host:/srv/app/",
+   null
+  ],
+  [
+   "python3 app.py",
+   null
+  ],
+  [
+   "python3 -m pytest -q",
+   null
+  ],
+  [
+   "python3 -m pytest tests/test_app.py -k login",
+   null
+  ],
+  [
+   "python3 -c \"print(1 + 1)\"",
+   null
+  ],
+  [
+   "python3 scripts/brainrc.py validate",
+   null
+  ],
+  [
+   "node server.js",
+   null
+  ],
+  [
+   "node -e \"console.log(process.version)\"",
+   null
+  ],
+  [
+   "ruff check .",
+   null
+  ],
+  [
+   "ruff format .",
+   null
+  ],
+  [
+   "black .",
+   null
+  ],
+  [
+   "mypy src",
+   null
+  ],
+  [
+   "pytest -x",
+   null
+  ],
+  [
+   "eslint src --fix",
+   null
+  ],
+  [
+   "prettier --check .",
+   null
+  ],
+  [
+   "shellcheck scripts/*.sh",
+   null
+  ],
+  [
+   "cat > notes.md <<'DOC'\nNotes for the release\nDOC",
+   null
+  ],
+  [
+   "cat <<'DOC' > config.yaml\nport: 8080\nDOC",
+   null
+  ],
+  [
+   "python3 - <<'PY'\nprint(\"hello\")\nPY",
+   null
+  ],
+  [
+   "for f in *.py; do ruff check \"$f\"; done",
+   null
+  ],
+  [
+   "if [ -f .env ]; then echo \"has env\"; fi",
+   "ask"
+  ],
+  [
+   "while read -r line; do echo \"$line\"; done < list.txt",
+   null
+  ],
+  [
+   "export NODE_ENV=production",
+   null
+  ],
+  [
+   "export PATH=\"$HOME/.local/bin:$PATH\"",
+   null
+  ],
+  [
+   "NODE_ENV=test npm test",
+   null
+  ],
+  [
+   "env DEBUG=1 npm start",
+   null
+  ],
+  [
+   "time make test",
+   null
+  ],
+  [
+   "timeout 60 npm test",
+   null
+  ],
+  [
+   "nohup npm start > server.log 2>&1 &",
+   null
+  ],
+  [
+   "sleep 5",
+   null
+  ],
+  [
+   "true",
+   null
+  ],
+  [
+   "pwd",
+   null
+  ],
+  [
+   "which python3",
+   null
+  ],
+  [
+   "type git",
+   null
+  ],
+  [
+   "date",
+   null
+  ],
+  [
+   "whoami",
+   null
+  ],
+  [
+   "uname -a",
+   null
+  ],
+  [
+   "df -h",
+   null
+  ],
+  [
+   "du -sh node_modules",
+   null
+  ],
+  [
+   "ps aux | grep node",
+   null
+  ],
+  [
+   "kill 1234",
+   null
+  ],
+  [
+   "top -b -n 1",
+   null
+  ],
+  [
+   "history | tail -20",
+   null
+  ],
+  [
+   "open README.md",
+   null
+  ],
+  [
+   "code .",
+   null
+  ],
+  [
+   "vim src/app.py",
+   null
+  ],
+  [
+   "nano notes.md",
+   null
+  ],
+  [
+   "brew install jq",
+   null
+  ],
+  [
+   "brew upgrade",
+   null
+  ],
+  [
+   "apt-get install -y curl",
+   null
+  ],
+  [
+   "sudo apt-get update",
+   null
+  ],
+  [
+   "sudo systemctl restart nginx",
+   null
+  ],
+  [
+   "systemctl status nginx",
+   null
+  ],
+  [
+   "journalctl -u nginx -n 50",
+   null
+  ],
+  [
+   "crontab -l",
+   null
+  ],
+  [
+   "eval \"$(ssh-agent -s)\"",
+   null
+  ],
+  [
+   "eval \"$(direnv hook bash)\"",
+   null
+  ],
+  [
+   "ssh-add ~/.ssh/id_ed25519",
+   null
+  ],
+  [
+   "openssl rand -hex 16",
+   null
+  ],
+  [
+   "base64 -d token.txt",
+   null
+  ],
+  [
+   "psql -h localhost -U dev -c 'select 1'",
+   null
+  ],
+  [
+   "psql -h db.acme.example -c 'select count(*) from users'",
+   null
+  ],
+  [
+   "sqlite3 app.db '.tables'",
+   null
+  ],
+  [
+   "redis-cli ping",
+   null
+  ],
+  [
+   "mysql -u root -e 'show databases'",
+   null
+  ],
+  [
+   "alembic upgrade head",
+   "ask"
+  ],
+  [
+   "alembic revision -m \"add users\"",
+   null
+  ],
+  [
+   "migrate -path db/migrations -database postgres://localhost/app up",
+   null
+  ],
+  [
+   "npx prisma migrate dev",
+   null
+  ],
+  [
+   "flux get kustomizations",
+   null
+  ],
+  [
+   "argocd app list",
+   null
+  ],
+  [
+   "argocd app sync web",
+   "ask"
+  ],
+  [
+   "git commit -m \"docs: note gh pr create usage\"",
+   "ask"
+  ],
+  [
+   "rg \"gh pr create\" docs/",
+   "ask"
+  ],
+  [
+   "echo \"run gh pr edit 66 later\"",
+   "ask"
+  ],
+  [
+   "git log --oneline | head -5",
+   null
+  ],
+  [
+   "git diff | less",
+   null
+  ],
+  [
+   "git status && git diff --stat",
+   null
+  ],
+  [
+   "git add -A && git commit -m \"WIP\" && git push",
+   "ask"
+  ],
+  [
+   "npm run build && npm test",
+   null
+  ],
+  [
+   "cd web && npm install && npm run build",
+   null
+  ],
+  [
+   "make clean; make",
+   null
+  ],
+  [
+   "ls | wc -l",
+   null
+  ],
+  [
+   "cat package.json | jq .version",
+   null
+  ],
+  [
+   "find . -name '*.tmp' | xargs rm",
+   null
+  ],
+  [
+   "xargs -n1 echo < list.txt",
+   null
+  ],
+  [
+   "watch -n 5 kubectl get pods",
+   null
+  ],
+  [
+   "brainrc status",
+   null
+  ],
+  [
+   "brainrc guard stats",
+   null
+  ],
+  [
+   "brainrc gate status",
+   null
+  ],
+  [
+   "brainrc apply",
+   null
+  ],
+  [
+   "brainrc validate",
+   null
+  ]
+ ],
+ "on_a_feature_branch": [
+  [
+   "git push",
+   "allow"
+  ],
+  [
+   "git push -u origin feat/login",
+   "allow"
+  ],
+  [
+   "git push origin HEAD",
+   "allow"
+  ],
+  [
+   "git push --force-with-lease",
+   "ask"
+  ],
+  [
+   "git push origin --delete old-branch",
+   "ask"
+  ],
+  [
+   "git push --tags",
+   "ask"
+  ],
+  [
+   "gh pr list",
+   null
+  ],
+  [
+   "gh pr view 42",
+   null
+  ],
+  [
+   "gh pr view 42 --comments",
+   null
+  ],
+  [
+   "gh pr checks 42",
+   null
+  ],
+  [
+   "gh pr diff 42",
+   null
+  ],
+  [
+   "gh pr create --draft --title \"Add login\" --body \"Adds the login page\"",
+   "allow"
+  ],
+  [
+   "gh pr create --title \"Add login\" --body \"Adds the login page\"",
+   "ask"
+  ],
+  [
+   "gh pr merge 42 --squash",
+   "ask"
+  ],
+  [
+   "gh pr comment 42 --body \"Looks good\"",
+   "ask"
+  ],
+  [
+   "gh pr edit 42 --add-label bug",
+   "ask"
+  ],
+  [
+   "gh pr checkout 42",
+   null
+  ],
+  [
+   "gh pr ready 42",
+   "ask"
+  ],
+  [
+   "gh pr close 42",
+   "ask"
+  ],
+  [
+   "git add -A && git commit -m \"WIP\" && git push",
+   "allow"
+  ]
+ ]
+}

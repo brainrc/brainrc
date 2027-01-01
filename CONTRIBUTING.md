@@ -56,6 +56,9 @@ While the secret isn't set, the check skips with a notice instead of failing.
    `# noqa: <code> - why` or `# pyright: ignore[<rule>] - why`, and Pyright fails on one no longer needed.
    A zizmor finding you keep on purpose gets `# zizmor: ignore[<audit>] why` on a line of the finding.
 
+   If your change means to move a guard decision, `tests/test_guard_corpus.py` lists the ordinary
+   commands it moves: run `python3 tests/guard_corpus.py --write` and say why in the pull request.
+
    If you changed `docs/tutorial.md` or how `brainrc` installs packs, also run
    `dev/specs/013-tutorial/run-tutorial.sh`.
 5. Open a pull request that says why, what changed, and how to verify it, with `Closes #N`

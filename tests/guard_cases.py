@@ -13,6 +13,8 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from guard_corpus import combine
+from guard_corpus import load as corpus
 from guard_samples import BUILTIN, MCP, SECRETS
 from support import rmtree
 
@@ -138,6 +140,17 @@ class SharedGuardRuleCases(_Base):
             for command in near:
                 with self.subTest(rule=rule, near_miss=command):
                     self.assertIsNone(self.secrets_verdict(command.format(home=self.home), self.personal_repo))
+
+    def test_shared_the_replay_corpus_keeps_its_decisions(self):
+        # #512: every ordinary command in tests/guard_corpus.json, decided as the file records
+        moved = []
+        for command, expected in corpus():
+            got = self.verdict(command, self.personal_repo)
+            if type(self).secrets_verdict is not SharedGuardRuleCases.secrets_verdict:
+                got = combine(got, self.secrets_verdict(command, self.personal_repo))  # Claude Code: two hooks
+            if combine(got) != expected:
+                moved.append(f"{command!r}: the corpus says {expected}, this harness says {got}")
+        self.assertEqual(moved, [], "\n".join(moved))
 
     def test_shared_the_mcp_decisions_decide_their_samples(self):
         # #465: write words, pinned annotations, hard words, people and SQL in the arguments

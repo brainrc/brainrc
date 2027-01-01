@@ -154,7 +154,8 @@ OPERATORS = ("&&", "||", ";;&", ";;", ";&", ";", "|&", "|", "&")
 REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "&>>", "&>", "<", ">")
 NAME = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*")
 ARRAY_START = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
-DEFAULTED = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*)(:?[-=])(.*)", re.S)
+# `${C:-word}`, `${C=word}`, `${C:+word}`, and the same for `$1` or `$@`, which are unset here
+DEFAULTED = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*])(:?[-=+])(.*)", re.S)
 ARRAY_ITEM = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*)\[([^\]]*)\]")
 # Files a shell runs by itself: its start-up files and git's hooks. Text written into one runs.
 RUNS_ITSELF = lazy_compile(
@@ -188,11 +189,12 @@ class _Word:
     """A word as read: text with quotes removed, where a $NAME stays as written and a substitution
     reads SUBSTITUTED; spans of the $NAMEs that may be filled in; the commands of its substitutions."""
 
-    __slots__ = ("text", "raw", "quoted", "names", "subs", "unknown")
+    __slots__ = ("text", "raw", "quoted", "names", "subs", "unknown", "guessed")
 
     def __init__(self):
         self.text, self.raw, self.quoted, self.names, self.subs = "", "", False, [], []
-        self.unknown = False  # holds an expansion the reader can't follow (`${X:-git}`, `${X#a}`)
+        self.unknown = False  # holds an expansion the reader can't follow (`${X#a}`, `${#X}`)
+        self.guessed = False  # holds `${C:-word}` or the like, read as its word
 
 
 class Simple:
@@ -211,6 +213,7 @@ class Simple:
         "raws",
         "quoted",
         "dynamic",
+        "guessed",
         "prose",
         "opened",
         "fed",
@@ -225,6 +228,7 @@ class Simple:
     def __init__(self, words, raws, quoted, redirects, stdin, depth, via, dynamic=None):
         self.words, self.raws, self.quoted = words, raws, quoted
         self.dynamic: set[int] = dynamic or set()  # words holding a variable it didn't set or a substitution
+        self.guessed: set[int] = set()  # words read through `${C:-word}` and the like: their text is read
         self.redirects, self.stdin, self.depth, self.via = redirects, stdin, depth, via
         self.prose, self.opened = prose_words(words, quoted), set()
         self.fed = False  # its stdin is read as commands (a shell fed a heredoc, a here-string or a pipe)
@@ -621,9 +625,21 @@ class _Lexer:
                 name = whole.group(1) if whole else inner
                 split = bool(whole and whole.group(2) in ("@", "*"))  # "${A[@]}" is a word per element
                 w.names.append((len(w.text), len(w.text) + len(inner) + 3, name, quoted and not split, None))
-            elif given and not re.search(r"[$`\\\"'{}]", given.group(3)):
-                # `${C:-git push}`: with C unset, the default runs, so it's read as the word
-                w.names.append((len(w.text), len(w.text) + len(inner) + 3, given.group(1), quoted, given.groups()[1:]))
+            elif given:
+                # `${C:-git push}`: with C unset the default runs, and `${C:+git push}` runs its word
+                # once C is set, so the word is read as the value, lexed as shell words
+                sub = _Lexer(given.group(3))
+                toks = sub.tokens()
+                if sub.error:
+                    self.error = sub.error
+                    return
+                words = [v for kind, v in toks if kind == "word"]
+                w.subs += [inner for item in words for inner in item.subs]
+                w.guessed = True
+                value = " ".join(item.text for item in words)
+                w.names.append(
+                    (len(w.text), len(w.text) + len(inner) + 3, given.group(1), quoted, (given.group(2), value))
+                )
             else:
                 w.unknown = True  # `${X:-git}`, `${#X}`, `${X/a/b}`: the reader doesn't work these out
             w.text += s[i:j]
@@ -793,7 +809,8 @@ def _read(reading: Reading, text: str, depth: int, names: dict, via: str) -> Non
             if r[2] and len(r) > 3 and not r[3]:
                 for inner in _inner_substitutions(r[2]):
                     _nested(reading, inner, depth, names, "$()")  # an unquoted heredoc's $(...) runs
-        words, raws, quoted, dynamic = _expand(item["words"], names)
+        guessed: set[int] = set()
+        words, raws, quoted, dynamic = _expand(item["words"], names, guessed)
         redirects = [(r[0], r[1].text) for r in item["redirs"]]
         stdin = next(
             (
@@ -804,6 +821,7 @@ def _read(reading: Reading, text: str, depth: int, names: dict, via: str) -> Non
             None,
         )
         simple = Simple(words, raws, quoted, redirects, stdin, depth, via, dynamic)
+        simple.guessed = guessed
 
         simples[id(item)] = simple
         if not words and not redirects:
@@ -876,10 +894,13 @@ def _nested(reading: Reading, text: str, depth: int, names: dict, via: str) -> N
     reading.flow.append(")")
 
 
-def _expand(words: list[_Word], names: dict) -> tuple[list[str], list[str], list[bool], set[int]]:
+def _expand(
+    words: list[_Word], names: dict, guessed: set[int] | None = None
+) -> tuple[list[str], list[str], list[bool], set[int]]:
     """The words with the variables the command set filled in; an unquoted one holding spaces is
     split into more words, as the shell does. A variable it didn't set stays as written, and the
-    words holding one, or a substitution, are dynamic: the guard can't know what they hold."""
+    words holding one, or a substitution, are dynamic: the guard can't know what they hold. The
+    words read through `${C:-word}` and the like go in guessed."""
     out, raws, quoted, dynamic = [], [], [], set()
     for w in words:
         text, fields, pos, unknown = w.text, [""], 0, bool(w.subs) or w.unknown
@@ -887,8 +908,8 @@ def _expand(words: list[_Word], names: dict) -> tuple[list[str], list[str], list
             value = names.get(name)
             if default is not None:
                 op, word = default
-                if name not in names or (value == "" and op.startswith(":")):
-                    value = word  # unset (or, with `:`, empty): the default
+                if op.endswith("+") or name not in names or (value == "" and op.startswith(":")):
+                    value = word  # unset (or, with `:`, empty): the default; `+`: its word
                     if op.endswith("="):
                         names[name] = word
             fields[-1] += text[pos:start]
@@ -914,6 +935,8 @@ def _expand(words: list[_Word], names: dict) -> tuple[list[str], list[str], list
         for f in fields:
             if unknown:
                 dynamic.add(len(out))
+            if w.guessed and guessed is not None:
+                guessed.add(len(out))
             out.append(f)
             raws.append(w.raw)
             quoted.append(w.quoted)
@@ -977,7 +1000,8 @@ def _hands_on(simple: Simple, feeder: Simple | None, reading: Reading) -> list[t
     out = []
     for i, text, how in found:
         simple.opened.add(i)
-        if not (i in simple.dynamic or (how == "eval" and simple.dynamic & set(range(i, len(words))))):
+        unseen = (simple.dynamic - simple.guessed) & ({i} | (set(range(i, len(words))) if how == "eval" else set()))
+        if not unseen:
             out.append((text, how))  # text a variable or a substitution fills in runs unseen, as a script file does
     run = simple.run
     if run and _bare(run[0]) in SHELLS and _reads_stdin(run):

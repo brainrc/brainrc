@@ -38,7 +38,7 @@ them with the same unwrapping; a pack's deny wins over any ask ([guard rules](pa
 Every guard reads a command through one reader, `read_command` in `guard_common.py` (#511): it finds
 the simple commands that would run, past wrappers (`sudo`, `env X=1`, `timeout`, `nohup`, `stdbuf`,
 `ionice`, `setsid`, `chrt`, `taskset`), quotes, `$'…'`, line joins, reserved words (`if`, `{ … }`)
-and variables the command set (`G=git; $G push`, `P+=it`, an array `A=(git push); "${A[@]}"`, `printf -v`, a default `${C:-git push}` when C is unset). It reads what a command hands to a shell too:
+and variables the command set (`G=git; $G push`, `P+=it`, an array `A=(git push); "${A[@]}"`, `printf -v`, the word of `${C:-…}`, `${C=…}` or `${C:+…}`, with `$1` and `$@` unset). It reads what a command hands to a shell too:
 `sh -c '…'`, `eval`, `$(…)`, backticks, `echo '…' | sh`, and a heredoc or here-string fed to a
 shell, and text echo, printf or a heredoc writes to a file that the command then runs (`sh x.sh`,
 `sh < x.sh`, `cat x.sh | sh`, `./x.sh`, `. x.sh`, `make` for a Makefile, `python3 x.py`) or that

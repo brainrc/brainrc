@@ -155,7 +155,8 @@ REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "&>>", "&>", "<",
 NAME = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*")
 ARRAY_START = lazy_compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # `${C:-word}`, `${C=word}`, `${C:+word}`, and the same for `$1` or `$@`, which are unset here
-DEFAULTED = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*])(:?[-=+])(.*)", re.S)
+# and an element or an indirect name (`${C[0]:-word}`, `${!C:-word}`), which the reader doesn't follow
+DEFAULTED = lazy_compile(r"(!?)([A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?|[0-9]+|[@*])(:?[-=+])(.*)", re.S)
 ARRAY_ITEM = lazy_compile(r"([A-Za-z_][A-Za-z0-9_]*)\[([^\]]*)\]")
 # Files a shell runs by itself: its start-up files and git's hooks. Text written into one runs.
 RUNS_ITSELF = lazy_compile(
@@ -628,7 +629,7 @@ class _Lexer:
             elif given:
                 # `${C:-git push}`: with C unset the default runs, and `${C:+git push}` runs its word
                 # once C is set, so the word is read as the value, lexed as shell words
-                sub = _Lexer(given.group(3))
+                sub = _Lexer(given.group(4))
                 toks = sub.tokens()
                 if sub.error:
                     self.error = sub.error
@@ -636,10 +637,11 @@ class _Lexer:
                 words = [v for kind, v in toks if kind == "word"]
                 w.subs += [inner for item in words for inner in item.subs]
                 w.guessed = True
-                value = " ".join(item.text for item in words)
-                w.names.append(
-                    (len(w.text), len(w.text) + len(inner) + 3, given.group(1), quoted, (given.group(2), value))
-                )
+                name = given.group(2)
+                if given.group(1) or "[" in name:
+                    name = "!" + name  # an element or an indirect name: never one the command set
+                value = [item.text for item in words]  # each its own word, a quoted one kept whole
+                w.names.append((len(w.text), len(w.text) + len(inner) + 3, name, quoted, (given.group(3), value)))
             else:
                 w.unknown = True  # `${X:-git}`, `${#X}`, `${X/a/b}`: the reader doesn't work these out
             w.text += s[i:j]
@@ -906,13 +908,21 @@ def _expand(
         text, fields, pos, unknown = w.text, [""], 0, bool(w.subs) or w.unknown
         for start, end, name, in_quotes, default in w.names:
             value = names.get(name)
+            parts_of = None
             if default is not None:
                 op, word = default
                 if op.endswith("+") or name not in names or (value == "" and op.startswith(":")):
-                    value = word  # unset (or, with `:`, empty): the default; `+`: its word
-                    if op.endswith("="):
-                        names[name] = word
+                    value = " ".join(word)  # unset (or, with `:`, empty): the default; `+`: its word
+                    parts_of = word  # unquoted, it gives these words, not the joined text split again
+                    if op.endswith("=") and not name.startswith("!"):
+                        names[name] = value
             fields[-1] += text[pos:start]
+            if parts_of is not None and not in_quotes:
+                if parts_of:
+                    fields[-1] += parts_of[0]
+                    fields += parts_of[1:]
+                pos = end
+                continue
             if value is None:
                 unknown = True
                 fields[-1] += text[start:end]

@@ -119,7 +119,6 @@ PR_VALUE_LONG = {
     "--template",
     "--recover",
 }
-SAFE_REDIRECT = ("2>&1", ">&2", "1>&2")
 
 
 def tier(rule: str) -> str:
@@ -338,14 +337,21 @@ def gh_pr(seg: list[str]) -> tuple[str, str]:
     return TIER1, "gh pr create --draft"
 
 
-def plain_command(command: str) -> str | None:
-    """command with harmless redirections taken out, or None when it does something the guard
-    can't see whole: substitutions, here-docs, redirection to a file, several lines."""
-    text = command
-    for r in SAFE_REDIRECT:
-        text = text.replace(r, " ")
-    for null in ("2>/dev/null", "&>/dev/null", ">/dev/null", "2> /dev/null", "> /dev/null"):
-        text = text.replace(null, " ")
-    if any(c in text for c in "\n\r`<>\\") or "$(" in text:
-        return None
-    return text
+def plain(reading: guard_common.Reading) -> bool:
+    """The command is read whole and does nothing the guard can't see: every simple command runs as
+    written (no substitution, subshell or command handed to a shell), no heredoc or here-string, no
+    redirect but to /dev/null or another stream, on one line with no backslash."""
+    if reading.unreadable or "(" in reading.flow or any(c in reading.text for c in "\n\r\\"):
+        return False
+    for s in reading.commands:
+        if (
+            s.depth
+            or s.opened
+            or s.stdin is not None
+            or not s.words
+            or any(guard_common.SUBSTITUTED in w for w in s.words)
+        ):
+            return False
+        if s.writes() or any(op.endswith("<") or op.endswith("<>") for op, _ in s.redirects):
+            return False
+    return bool(reading.commands)

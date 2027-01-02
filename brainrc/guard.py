@@ -108,7 +108,24 @@ VERSION = 1
 HOST = re.compile(r"^(\*\.)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$")
 # The commands the hook looks past to find the program (its WRAPPERS); tests/test_guard_rules.py
 # keeps the two in step.
-WRAPPERS = frozenset({"sudo", "doas", "env", "nice", "timeout", "time", "exec", "command", "nohup"})
+WRAPPERS = frozenset(
+    {
+        "sudo",
+        "doas",
+        "env",
+        "nice",
+        "timeout",
+        "time",
+        "exec",
+        "command",
+        "nohup",
+        "stdbuf",
+        "ionice",
+        "setsid",
+        "chrt",
+        "taskset",
+    }
+)
 
 
 def rules_file() -> Path:

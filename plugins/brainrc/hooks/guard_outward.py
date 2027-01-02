@@ -34,7 +34,6 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import sys
 from pathlib import Path
 
@@ -216,9 +215,7 @@ MIGRATION_VERBS = {
 LOCAL_DB = guard_common.lazy_compile(r"localhost|127\.0\.0\.1|\[::1\]|sqlite|:memory:|file:")
 SQL_WRITE = guard_common.lazy_compile(r"\b(DROP|TRUNCATE|DELETE|ALTER|UPDATE|INSERT|GRANT|REVOKE)\b", re.I)
 GH_API_WRITE_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
-SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-SUBSHELL = guard_common.lazy_compile(r"\$\(([^()]*)\)|`([^`]*)`")
-MAX_DEPTH = 3  # nested sh -c / $(...) levels to unwrap
+SHELLS = guard_common.SHELLS
 
 # MCP tools: `mcp__<server>__<tool>`. A tool name containing one of these words is a write.
 MCP_WRITE_WORDS = {
@@ -1185,48 +1182,6 @@ ALLOW_HINT = (
 MCP_LOCAL_SERVERS = ("memory", "sequential-thinking", "sequential_thinking", "context7")
 
 
-def _tokens(command: str) -> list[str]:
-    """Shell-ish tokens; operators split out even without spaces (`ls;kubectl delete ...`)."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()")
-    lexer.whitespace_split = True
-    try:
-        return list(lexer)
-    except ValueError:  # unbalanced quotes: fall back to whitespace split
-        return command.split()
-
-
-def _segments(tokens: list[str]) -> list[list[str]]:
-    """Split a token list into simple commands on shell operators."""
-    segments, current = [], []
-    for tok in tokens:
-        if tok and set(tok) <= set(";&|()"):
-            segments.append(current)
-            current = []
-        else:
-            current.append(tok)
-    segments.append(current)
-    return [s for s in segments if s]
-
-
-def _inner_commands(command: str, segments: list[list[str]]) -> list[str]:
-    """Command strings hidden inside `sh -c '...'`, `eval ...`, `$(...)`, and backticks."""
-    inner = [a or b for a, b in SUBSHELL.findall(command)]
-    for seg in segments:
-        for i, tok in enumerate(seg):
-            prog = _prog(tok)
-            if prog in SHELLS:
-                for j in range(i + 1, len(seg) - 1):
-                    flag = seg[j]
-                    if not flag.startswith("-") or flag == "--":
-                        break
-                    if "c" in flag.lstrip("-") and not flag.startswith("--"):
-                        inner.append(seg[j + 1])
-                        break
-            elif prog == "eval":
-                inner.append(" ".join(seg[i + 1 :]))
-    return inner
-
-
 def _dry_run(seg: list[str]) -> bool:
     """`--dry-run`, `--dry-run=client|server`; `--dry-run=none` is a real run."""
     return any(t == "--dry-run" or (t.startswith("--dry-run=") and t.split("=", 1)[1] != "none") for t in seg)
@@ -1410,21 +1365,39 @@ def _runs_option(token: str) -> bool:
     return token.startswith("-") and ("P" in token or "O" in token)
 
 
-def _only_text(command: str, segments: list[list[str]]) -> bool:
-    """Every simple command reads text and runs nothing: no VAR=value or wrapper, no here-string or
-    here-doc, no command substitution, no redirect into a file (a git hook it then runs), and each
-    program in TEXT_PROGRAMS (#452 rounds 2 and 3)."""
-    if any(mark in command for mark in ("<<", "`", "$(", "<(", ">")):  # > can write a hook or rc file
+# Variables that make a text program run another one (a pager, an editor, git's config from the
+# environment, a shell's start-up file), so `GIT_PAGER=x git log` isn't only reading text.
+RUNS_VARS = guard_common.lazy_compile(
+    r"^(GIT_\w*|\w*PAGER|\w*EDITOR|VISUAL|LESS\w*|RIPGREP_CONFIG_PATH|GREP_\w*|BASH_ENV|ENV|LD_\w+|DYLD_\w+"
+    r"|PATH|IFS|SHELL\w*|\w*_COMMAND|\w*_PROGRAM|PS4|PYTHON\w*|PERL\w*|NODE_OPTIONS|RUBYOPT|\w*_TOOL_OPTIONS"
+    r"|BROWSER|TERMINAL|MAN\w*|HOME|XDG_\w+|BRAINRC_\w+)="
+)
+
+
+def _reads_text(s: guard_common.Simple) -> bool:
+    """The simple command only reads text and runs nothing: its program is in TEXT_PROGRAMS (or git
+    with a text-only subcommand) with no option that runs another, no variable set before it that
+    makes it run one (GIT_PAGER=...), and no redirect into a file, which may be a git hook it then
+    runs (#452 rounds 2 and 3). Its heredoc isn't read: cat prints it, nothing runs it."""
+    run = s.run
+    prefix = s.words[: len(s.words) - len(run)]
+    if not (run and _text_program(run) and not any(RUNS_VARS.match(w) for w in prefix) and not s.writes()):
         return False
-    return bool(segments) and all(_command_run(seg) == seg and _text_program(seg) for seg in segments)
+    return s.into is None or s.into.fed or _reads_text(s.into)  # `echo x | uniq - .git/hooks/y` writes x
 
 
-def _step_fallback(command: str, segments: list[list[str]]) -> list[tuple[str, str, str]]:
-    """gate-approve and guard-mode by their whole-command patterns, unless every simple command only
-    reads text, where the words can only be prose (#452 round 2)."""
-    if _only_text(command, segments):
+def _step_fallback(s: guard_common.Simple) -> list[tuple[str, str, str]]:
+    """gate-approve and guard-mode by their whole-command patterns, unless the simple command only
+    reads text, where the words can only be prose (#452 round 2). A command that writes a file, or
+    pipes into a program that may, is read whole, prose and heredoc included: the file may be a
+    script that runs later."""
+    if _reads_text(s):
         return []
-    texts = [command] + [" ".join(seg) for seg in segments]
+    leaks = s.writes() or (s.into is not None and not s.into.fed)  # into a file, or a program that may write one
+    hide = set() if leaks else s.prose | s.opened
+    texts = [" ".join(guard_common.PROSE if i in hide else w for i, w in enumerate(ws)) for ws in (s.words, s.raws)]
+    if s.stdin and not s.fed:
+        texts.append(s.stdin)
     return [
         (rule_id, reason, hit.group(0))
         for rule_id, reason, pattern in STEP_PATTERNS
@@ -1508,23 +1481,47 @@ def reason_for(command: str, depth: int = 0) -> str | None:
     return found[1] if found else None
 
 
-def rule_for(command: str, depth: int = 0) -> tuple[str, str, str] | None:
-    """(rule id, reason, the words matched) for the first core rule command trips, or None."""
+UNREADABLE = ("unreadable", "the guard can't read this command whole")
+READ_RULES = (UNREADABLE,)  # decided by the command reader, guard_common.read_command (#511)
+
+
+def _rule_texts(s: guard_common.Simple) -> tuple[str, str]:
+    """(the command from its program on, the whole simple command) as RULES read them: prose words
+    and what it hands a shell masked (the shell's own reading of that text is judged instead), the
+    program by its name (/usr/bin/git is git), and a heredoc fed to a program that runs it
+    (python3 - <<EOF) after the words."""
+    masked, run = s.masked(opened=True), s.run
+    k = len(masked) - len(run)
+    tail = masked[k:] if s.words[k:] == run else run  # `env -S 'x y'` runs words of its own
+    run_text = " ".join([_name(tail[0]), *tail[1:]]) if tail else ""
+    full = " ".join(masked)
+    if s.stdin and not s.fed and (s.leaks or not (run and _text_program(run))):
+        full += "\n" + s.stdin
+    return run_text, full
+
+
+def _rule_hits(s: guard_common.Simple):
+    """(rule id, reason, the words matched) for each core rule the simple command trips."""
+    texts = _rule_texts(s)
     for rule_id, pattern, reason in RULES:
-        if m := re.search(pattern, command):
-            return rule_id, reason, m.group(0)
-    segments = _segments(_tokens(command))
-    for seg in segments:
-        found = _segment_reason(seg, " ".join(seg))
-        if found:
+        if m := next((m for t in texts if (m := re.search(pattern, t))), None):
+            yield rule_id, reason, m.group(0)
+    masked = s.masked(opened=True)
+    if found := _segment_reason(masked, " ".join(masked)):
+        yield found
+    yield from _step_fallback(s)
+
+
+def rule_for(command: str, depth: int = 0) -> tuple[str, str, str] | None:
+    """(rule id, reason, the words matched) for the first core rule command trips, or None. A
+    command the guard can't read trips "unreadable". depth is kept for callers; the reader goes
+    through every level itself."""
+    reading = guard_common.read_command(command)
+    for s in reading.commands:
+        for found in _rule_hits(s):
             return found
-    for found in _step_fallback(command, segments):
-        return found
-    if depth < MAX_DEPTH:
-        for inner in _inner_commands(command, segments):
-            found = rule_for(inner, depth + 1)
-            if found:
-                return found
+    if reading.unreadable:
+        return (*UNREADABLE, reading.unreadable)
     return None
 
 
@@ -2243,11 +2240,9 @@ def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
     ask applies wherever the guard can't follow."""
     where = Path(os.path.abspath(str(cwd))) if cwd else Path.cwd()
     if tool_name == "Bash":
-        found_places = []
-        for segments, wheres in _placed_segments(command, where):
-            found_places += list(zip(segments, wheres))
+        found_places = _placed(guard_common.read_command(command), where)
         hits = [
-            (r, [w for seg, w in found_places if rule_matches([str(x) for x in r["match"]], seg)])
+            (r, [w for s, w in found_places if rule_matches([str(x) for x in r["match"]], s.words)])
             for r in rules
             if isinstance(r.get("match"), list) and r["match"]
         ]
@@ -2265,14 +2260,12 @@ def pack_rule(tool_name: str, command: str, rules: list[dict], cwd) -> dict:
     return found
 
 
-def _placed_segments(command: str, cwd: Path, depth: int = 0):
-    """(simple commands, the folder each runs in) for command and those hidden in it; an inner
-    command (sh -c, $(...)) is placed where the hook runs, as the guard has always read it."""
-    segments = _segments(_tokens(command))
-    yield segments, (_wheres(command, segments, cwd) if depth == 0 else [cwd] * len(segments))
-    if depth < MAX_DEPTH:
-        for inner in _inner_commands(command, segments):
-            yield from _placed_segments(inner, cwd, depth + 1)
+def _placed(reading: guard_common.Reading, cwd: Path) -> list[tuple[guard_common.Simple, Path | None]]:
+    """Each simple command with the folder it runs in: those as written follow their `cd`s, and an
+    inner one (sh -c, $(...)) is placed where the hook runs, as the guard has always read it."""
+    top = [s for s in reading.commands if s.depth == 0 and s.via != "unread"]
+    wheres = dict(zip(map(id, top), _wheres(reading, top, cwd)))
+    return [(s, wheres.get(id(s), cwd)) for s in reading.commands]
 
 
 # Commands that change nothing outside the working tree: a command made only of these, allowed or
@@ -2307,13 +2300,28 @@ class Finding:
     """One risky step: its rule, why, the words matched, its tier and its simple command (None when
     the guard can't tell which command it is in, which never counts as covered)."""
 
-    def __init__(self, rule: str, reason: str, words: str, tier: str, seg: list[str] | None, where: Path | None = None):
-        self.rule, self.reason, self.words, self.tier, self.seg = rule, reason, words, tier, seg
+    def __init__(
+        self,
+        rule: str,
+        reason: str,
+        words: str,
+        tier: str,
+        simple: guard_common.Simple | None,
+        where: Path | None = None,
+    ):
+        self.rule, self.reason, self.words, self.tier, self.simple = rule, reason, words, tier, simple
+        self.seg = simple.words if simple is not None else None
         self.where = where  # the folder the command runs in; None when the guard can't follow it
 
 
-def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path | None) -> Finding:
-    run = _command_run(seg)
+def _through_another(s: guard_common.Simple) -> bool:
+    """The command runs through a wrapper or a shell it was handed to, or holds a substitution. One
+    run for its output alone (`echo $(git push)`) runs as written."""
+    return s.run != s.words or (s.depth > 0 and s.via != "$()") or any(guard_common.SUBSTITUTED in w for w in s.words)
+
+
+def _classify(rule_id: str, reason: str, words: str, s: guard_common.Simple, cwd: Path | None) -> Finding:
+    run = s.run
     if rule_id in ("git-push", "gh-pr"):
         if rule_id == "gh-pr":
             level, why = guard_tiers.gh_pr(run)
@@ -2321,66 +2329,67 @@ def _classify(rule_id: str, reason: str, words: str, seg: list[str], cwd: Path |
             level, why = guard_tiers.TIER2, "git push after a cd the guard can't follow"
         else:
             level, why = guard_tiers.push(run, cwd)
-        if level == TIER1 and (run != seg or _inner_commands(" ".join(seg), [seg])):
+        if s.depth and s.via != "$()":
+            level, why = HARD, why + ", in text handed to a shell"  # as when the guard read only the outer command
+        elif level == TIER1 and _through_another(s):
             level, why = guard_tiers.TIER2, why + ", run through another command"
-        return Finding(rule_id, f"{reason} ({why})", words, level, seg, cwd)
-    return Finding(rule_id, reason, words, guard_tiers.tier(rule_id), seg, cwd)
+        return Finding(rule_id, f"{reason} ({why})", words, level, s, cwd)
+    return Finding(rule_id, reason, words, guard_tiers.tier(rule_id), s, cwd)
 
 
-def _wheres(command: str, segments: list[list[str]], cwd: Path) -> list[Path | None]:
-    """The directory each simple command runs in, following `cd dir` before it; None after a cd the
-    guard can't follow (no argument, `cd -`, a variable, pushd and popd, one inside parentheses, or
-    any in a command with a backslash, which the split may have dropped from a bare Windows path)."""
-    found, here = [], cwd
-    for seg in segments:
+def _wheres(reading: guard_common.Reading, top: list[guard_common.Simple], cwd: Path) -> list[Path | None]:
+    """The directory each simple command as written runs in, following `cd dir` before it; None after
+    a cd the guard can't follow (no argument, `cd -`, a variable, pushd and popd, one inside
+    parentheses, or one whose folder has a backslash, which may be a bare Windows path)."""
+    found, here, grouped = [], cwd, "(" in reading.flow
+    for s in top:
         found.append(here)
-        if seg and _prog(seg[0]) in ("cd", "pushd", "popd"):
-            args = [a for a in seg[1:] if not a.startswith("-")]
+        if s.words and _prog(s.words[0]) in ("cd", "pushd", "popd"):
+            args = [(a, raw) for a, raw in zip(s.words[1:], s.raws[1:]) if not a.startswith("-")]
             plain = (
-                _prog(seg[0]) == "cd" and len(args) == 1 and "$" not in args[0] and not set("()\\") & set(command)
-            )  # a backslash may be a bare Windows path the split dropped
-            here = here / os.path.expanduser(args[0]) if plain and here is not None else None
+                _prog(s.words[0]) == "cd"
+                and len(args) == 1
+                and "$" not in args[0][0]
+                and "\\" not in args[0][1]
+                and not grouped
+            )
+            here = here / os.path.expanduser(args[0][0]) if plain and here is not None else None
     return found
 
 
-def findings(command: str, cwd: Path, depth: int = 0) -> list[Finding]:
-    """Every risky step in command, each tied to its simple command. A core rule that matches the
-    command more often than its simple commands account for adds a hard stop, so nothing the
-    splitting missed is ever covered."""
+def findings(command: str | guard_common.Reading, cwd: Path, depth: int = 0) -> list[Finding]:
+    """Every risky step in command, each tied to its simple command. A command the guard can't read
+    adds a hard stop, so nothing it missed is ever covered."""
+    reading = command if isinstance(command, guard_common.Reading) else guard_common.read_command(command)
     found: list[Finding] = []
-    segments = _segments(_tokens(command))
-    wheres = _wheres(command, segments, cwd)
-    for rule_id, pattern, reason in RULES:
-        seen = 0
-        for seg, where in zip(segments, wheres):
-            for m in re.finditer(pattern, " ".join(seg)):
-                seen += 1
-                found.append(_classify(rule_id, reason, m.group(0), seg, where))
-        hits = list(re.finditer(pattern, command))
-        if len(hits) > seen:
-            found.append(Finding(rule_id, reason, hits[0].group(0), HARD, None))
-    for seg, where in zip(segments, wheres):
-        if hit := _segment_reason(seg, " ".join(seg)):
-            found.append(Finding(*hit, guard_tiers.tier(hit[0]), seg, where))
-    for rule_id, reason, words in _step_fallback(command, segments):
-        if not any(f.rule == rule_id for f in found):
-            found.append(Finding(rule_id, reason, words, HARD, None))
-    if depth < MAX_DEPTH:
-        for inner in _inner_commands(command, segments):
-            found += findings(inner, cwd, depth + 1)
+    for s, where in _placed(reading, cwd):
+        for rule_id, reason, words in _rule_hits(s):
+            if rule_id in ("gate-approve", "guard-mode") and any(f.rule == rule_id and f.simple is s for f in found):
+                continue
+            found.append(_classify(rule_id, reason, words, s, where))
+    if reading.unreadable:
+        found.append(Finding(*UNREADABLE, reading.unreadable, HARD, None))
     return found
 
 
-def _plain(seg: list[str]) -> bool:
-    """A simple command run as written: no VAR=value, wrapper or inner shell."""
-    return bool(seg) and _command_run(seg) == seg and not _inner_commands(" ".join(seg), [seg])
+def _plain(s: guard_common.Simple | None) -> bool:
+    """A simple command run as written: no VAR=value, wrapper, inner shell or substitution."""
+    return (
+        s is not None
+        and bool(s.words)
+        and not _through_another(s)
+        and not s.depth
+        and not s.opened
+        and s.via != "unread"
+    )
 
 
-def _allowed_by(seg, allows: list[dict], where: Path | None, cache: dict) -> dict | None:
-    """The first allow that covers seg where it runs. A scoped allow needs the folder the command
+def _allowed_by(s: guard_common.Simple | None, allows: list[dict], where: Path | None, cache: dict) -> dict | None:
+    """The first allow that covers s where it runs. A scoped allow needs the folder the command
     runs in, and never covers a command pointed elsewhere (-R acme/other, --context prod)."""
-    if seg is None or not _plain(seg):
+    if s is None or not _plain(s):
         return None
+    seg = s.words
     for r in allows:
         if not (isinstance(r.get("match"), list) and r["match"] and allow_matches([str(w) for w in r["match"]], seg)):
             continue
@@ -2393,9 +2402,10 @@ def _allowed_by(seg, allows: list[dict], where: Path | None, cache: dict) -> dic
     return None
 
 
-def _inert(seg: list[str]) -> bool:
-    if not _plain(seg):
+def _inert(s: guard_common.Simple) -> bool:
+    if not _plain(s):
         return False
+    seg = s.words
     if _prog(seg[0]) in INERT:
         return True
     parsed = guard_tiers.git_args(seg)
@@ -2429,8 +2439,9 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
             words,
             f"brainrc guard ({pack} pack): {reason}. The {pack} pack doesn't allow this.",
         )
-    plain = guard_tiers.plain_command(command)
-    items = findings(plain if plain is not None else command, cwd)
+    reading = guard_common.read_command(command)
+    plain = guard_tiers.plain(reading)
+    items = findings(reading, cwd)
     ask = lambda f: (  # noqa: E731 - a one-line verdict shape, read with the code around it
         "ask",
         f.rule,
@@ -2452,23 +2463,23 @@ def assess_bash(command: str, conf: dict, cwd: Path) -> tuple[str, str, str, str
     for f in items:
         if f.tier == TIER1 and not strict:
             continue
-        if rule := _allowed_by(f.seg, allows, f.where, cache):
+        if rule := _allowed_by(f.simple, allows, f.where, cache):
             credit = credit or rule
             continue
-        step = gate.find(f.seg, f.where, taken) if gate and f.seg and _plain(f.seg) else None
+        step = gate.find(f.seg, f.where, taken) if gate and f.seg and _plain(f.simple) else None
         if step is not None:
             taken.append(step)
         elif conf["mode"] == "trusted" and gate and f.tier == TIER2 and gate.holds(f.where):
             trusted.append(f)  # trusted mode: a tier 2 step inside a run a person approved today
         else:
             return ask(f)
-    if plain is None or (strict and not taken):
+    if not plain or (strict and not taken):
         return None
-    risky = [f.seg for f in items]
-    segments = _segments(_tokens(plain))
-    for seg, where in zip(segments, _wheres(plain, segments, Path(os.path.abspath(str(cwd))))):
-        rule = None if seg in risky or _inert(seg) else _allowed_by(seg, allows, where, cache)
-        if not (rule or seg in risky or _inert(seg)):
+    risky = [f.simple for f in items]
+    for s, where in _placed(reading, Path(os.path.abspath(str(cwd)))):
+        known = any(s is r for r in risky) or _inert(s)
+        rule = None if known else _allowed_by(s, allows, where, cache)
+        if not (rule or known):
             return None
         credit = credit or rule
     if taken:

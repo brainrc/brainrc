@@ -24,7 +24,6 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import sys
 from pathlib import Path, PurePath
 
@@ -167,13 +166,14 @@ SEARCHERS = {
     "egrep": "efmABCdD",
     "fgrep": "efmABCdD",
     "zgrep": "efmABCdD",
+    "ugrep": "efmABCdDgKNt",
     "rg": "efgtTmABCjMEr",
     "ag": "GgmABCf",
     "ack": "gmABC",
     "fd": "eEtdjcSxX",
     "fdfind": "eEtdjcSxX",
 }
-SEP = (";", "&&", "||", "|", "&", "(", ")", "|&", ";;", "\n")
+GREPS = ("grep", "egrep", "fgrep", "zgrep", "ugrep")
 
 
 def _walk_paths(words: list[str]) -> list[str] | None:
@@ -181,6 +181,9 @@ def _walk_paths(words: list[str]) -> list[str] | None:
     run in the settings home or above it counts (#470). None for anything that isn't one."""
     prog = PurePath(words[0].replace("\\", "/")).name
     args = words[1:]
+    if prog == "git" and args[:1] == ["grep"] and "--no-index" in args:
+        prog, args = "grep", [a for a in args[1:] if a != "--no-index"]  # searches folders, not a repository
+        words = ["grep", "-r", *args]
     if prog == "find":
         while args and args[0] in ("-H", "-L", "-P") or (args and args[0].startswith(("-O", "-D"))):
             args = args[2:] if args[0] == "-D" else args[1:]
@@ -190,7 +193,7 @@ def _walk_paths(words: list[str]) -> list[str] | None:
                 break
             paths.append(a)
         return paths or ["."]
-    if prog not in SEARCHERS or (prog in ("grep", "egrep", "fgrep", "zgrep") and not _walks(words)):
+    if prog not in SEARCHERS or (prog in GREPS and not _walks(words)):
         return None
     takes, positional, pattern_given, i = SEARCHERS[prog], [], False, 0
     while i < len(args):
@@ -220,105 +223,7 @@ def _walk_paths(words: list[str]) -> list[str] | None:
     return paths or ["."]
 
 
-def _closing_paren(command: str, i: int) -> int | None:
-    """The index just past the `)` that closes the `(` before i, skipping quoted text and
-    escapes, or None when it never closes."""
-    depth, quote = 1, ""
-    while i < len(command):
-        ch = command[i]
-        if ch == "\\" and quote != "'":
-            i += 2
-            continue
-        if quote:
-            quote = "" if ch == quote else quote
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if not depth:
-                return i + 1
-        i += 1
-    return None
-
-
-def _lift_substitutions(command: str) -> tuple[str, list[str]] | None:
-    """command with each `$(...)` and `` `...` `` outside single quotes swapped for a word the
-    guard can't read (`D=$(echo .config)` stays one assignment), and the commands inside, which run
-    first in a subshell. `$((...))` is arithmetic and runs nothing. A `#` that starts a word starts
-    a comment, dropped up to the end of its line; one inside a word (`a#b`) is text. None when a
-    substitution doesn't close."""
-    out, inner, i, quote = [], [], 0, ""
-    while i < len(command):
-        ch = command[i]
-        if ch == "\\" and quote != "'":
-            out.append(command[i : i + 2])
-            i += 2
-            continue
-        if ch == "#" and not quote and (i == 0 or command[i - 1] in " \t\n;&|("):
-            end = command.find("\n", i)  # a comment: dropped up to the end of its line, then on
-            i = len(command) if end < 0 else end
-            continue
-        if ch in "'\"" and quote in ("", ch):
-            quote = "" if quote else ch
-        elif command.startswith("$(", i) and quote != "'":
-            j = _closing_paren(command, i + 2)
-            if j is None:
-                return None
-            body = command[i + 2 : j - 1]
-            if not (body.startswith("(") and body.endswith(")")):
-                inner.append(body)
-            out.append(SUBSTITUTED)
-            i = j
-            continue
-        elif ch == "`" and quote != "'":
-            j = i + 1
-            while j < len(command) and command[j] != "`":
-                j += 2 if command[j] == "\\" else 1
-            if j >= len(command):
-                return None
-            inner.append(command[i + 1 : j])
-            out.append(SUBSTITUTED)
-            i = j + 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out), inner
-
-
-def _segments(command: str) -> list[list[str]] | None:
-    """The command's simple commands, in order, with "(" and ")" kept as their own items. A
-    command substitution's commands come first, inside their own "(" and ")"."""
-    # A substitution that doesn't close is judged as written, unlifted, rather than not at all.
-    command, inner = _lift_substitutions(command) or (command, [])
-    first: list[list[str]] = []
-    for body in inner:
-        segments = _segments(body)
-        if segments is None:
-            return None
-        first += [["("], *segments, [")"]]
-    try:
-        lex = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
-        lex.commenters = ""  # comments are gone already; a # inside a word (`a#b`) is text
-        lex.whitespace_split = True
-        tokens = list(lex)
-    except ValueError:
-        return None
-    out, cur = [], []
-    for tok in tokens:
-        if tok in SEP:
-            if cur:
-                out.append(cur)
-            if tok in ("(", ")"):
-                out.append([tok])
-            cur = []
-        else:
-            cur.append(tok)
-    return first + out + [cur] if cur else first + out
-
-
-SUBSTITUTED = "`...`"  # stands for a $(...) whose output the guard can't know
+SUBSTITUTED = guard_common.SUBSTITUTED  # stands for a $(...) whose output the guard can't know
 VAR = guard_common.lazy_compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 # xargs's short options that take a value, and long ones that take one as the next word.
 XARGS_VALUE, XARGS_LONG = (
@@ -377,20 +282,47 @@ def _expand(word: str, cur: str | None, prev: str | None, assigned: dict[str, st
     return None if unknown or "$" in word else word
 
 
+# Substitutions whose folder the guard can tell: the one it's in, and the top of its repository.
+HERE_SUBS = guard_common.lazy_compile(r'"?(?:\$\(\s*pwd\s*\)|`\s*pwd\s*`)"?')
+TOP_SUBS = guard_common.lazy_compile(
+    r'"?(?:\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)|`\s*git\s+rev-parse\s+--show-toplevel\s*`)"?'
+)
+
+
+def _top(cur: str | None) -> str | None:
+    """The top of the work tree cur is in, or None outside one."""
+    if cur is None:
+        return None
+    return next((str(d) for d in (Path(cur), *Path(cur).parents) if (d / ".git").exists()), None)
+
+
 def _cd_target(
-    words: list[str], cur: str | None, prev: str | None, assigned: dict[str, str] | None = None
+    words: list[str],
+    cur: str | None,
+    prev: str | None,
+    assigned: dict[str, str] | None = None,
+    raws: list[str] | None = None,
+    quoted: list[bool] | None = None,
 ) -> tuple[bool, str | None]:
-    """(is a cd, the folder it moves to or None when it can't be told) for `cd`/`pushd` words.
-    prev is "" when no cd has run yet, so `cd -` stays put."""
-    args = [w for w in words[1:] if not (w.startswith("-") and w != "-")]
-    if not args:
+    """(is a cd, the folder it moves to or None when it can't be told) for `cd`/`pushd` words, with
+    their words as written (raws) and which were quoted. prev is "" when no cd has run yet, so `cd -`
+    stays put."""
+    at = [i for i, w in enumerate(words) if i and not (w.startswith("-") and w != "-")]
+    if not at:
         return True, str(Path.home()) if words[0] == "cd" else cur
-    if args[0] == "-":
+    arg, raw = words[at[0]], (raws[at[0]] if raws else words[at[0]])
+    if arg == "-":
         return True, cur if prev == "" else prev
-    bare = VAR.fullmatch(args[0])
+    if HERE_SUBS.fullmatch(raw):
+        return True, cur
+    if TOP_SUBS.fullmatch(raw):
+        return True, _top(cur)
+    bare = VAR.fullmatch(arg)
     if bare and (bare.group(1) or bare.group(2)) not in {**os.environ, **(assigned or {}), "PWD": "", "OLDPWD": ""}:
+        if quoted and quoted[at[0]]:
+            return True, None  # `cd "$NOPE"`: bash stays put, other shells don't
         return True, str(Path.home())  # `cd $NOPE`: a variable set nowhere leaves a bare cd, which goes to ~
-    target = _expand(args[0], cur, prev, assigned or {})
+    target = _expand(arg, cur, prev, assigned or {})
     if target is None:
         return True, None
     target = os.path.expanduser(target)
@@ -406,11 +338,11 @@ def _sees_hidden(
 ) -> bool:
     """A searcher that skips hidden folders by default was told to walk them (`rg --hidden`,
     `rg -uu`, `fd -H`), or reads a config file that could tell it to: RIPGREP_CONFIG_PATH from the
-    environment, set earlier in the command, or set before the program (`env NAME=value rg`)."""
+    environment, set earlier in the command (`declare -x` too), or set before the program (`env NAME=value rg`)."""
     if prog == "rg" and (
         os.environ.get("RIPGREP_CONFIG_PATH")
         or (assigned or {}).get("RIPGREP_CONFIG_PATH")
-        or any(w.startswith("RIPGREP_CONFIG_PATH=") and w != "RIPGREP_CONFIG_PATH=" for w in prefix)
+        or any(re.search(r"(^|\s)RIPGREP_CONFIG_PATH=\S", w) for w in prefix)  # `env -S 'RIPGREP_CONFIG_PATH=x rg'` too
     ):
         return True
     letters, takes = HIDDEN_SKIPPERS[prog], SEARCHERS[prog]
@@ -437,37 +369,51 @@ def _hidden_between(path: str, cwd: str | None) -> bool:
     return any(part.startswith(".") for part in down.parts)
 
 
-def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
-    """Follow `cd` and `pushd` from segment to segment (#471), and judge each segment from the
-    folder it runs in, a search with no path included (#470). (what it reaches, sure): not sure
-    when a search with no path or a relative one runs after a cd the guard can't follow."""
-    segments = _segments(command)
-    if segments is None:
-        return None
+IGNORE_FILES = (".ignore", ".rgignore", ".fdignore")  # rg's and fd's: a line there can make them walk hidden folders
+
+
+def _placed(reading: guard_common.Reading, cwd: str | None):
+    """Follow `cd`, `pushd` and `popd` from simple command to simple command (#471), with "(" and
+    ")" around each subshell, and yield (simple, its words from the program on, the words before
+    the program, the folder it runs in or None when it can't be told, the folder before the last cd,
+    the variables set so far) for each command that isn't a cd or an assignment."""
     start = os.path.abspath(cwd) if cwd else os.getcwd()
     cur, prev, dirs, saved, assigned = start, "", [], [], {}
-    for words in segments:
-        if words == ["("]:
+    for item in reading.flow:
+        if item == "(":
             saved.append((cur, prev, list(dirs), dict(assigned)))
             continue
-        if words == [")"]:
+        if item == ")":
             if saved:
                 cur, prev, dirs, assigned = saved.pop()
             continue
-        sets = words[1:] if words[0] in ("export", "local", "declare", "typeset", "readonly") else words
+        raw = item.masked(opened=True)
+        if not raw:
+            continue
+        sets = [w for w in raw[1:] if not w.startswith("-")] if raw[0] in guard_common.DECLARE else raw
         if sets and all(guard_common.ASSIGNMENT.match(w) for w in sets):  # D=../..; cd $D
             for w in sets:
                 name, value = w.split("=", 1)
-                expanded = _expand(value, cur, prev, assigned)
-                assigned[name] = expanded if expanded is not None else "\x00"  # set, but to what can't be told
+                expanded = None if name.endswith("+") else _expand(value, cur, prev, assigned)  # D+=x: not followed
+                assigned[name.rstrip("+")] = (
+                    expanded if expanded is not None else "\x00"
+                )  # set, but to what can't be told
             continue
-        raw, words = words, _run_words(words)
+        words = _run_words(raw)
         if not words:
             continue
-        prefix = raw[: len(raw) - len(words)]  # VAR=value and wrapper words before the program
+        k = len(raw) - len(words)
+        prefix = raw[:k] if raw[k:] == words else raw  # VAR=value and wrapper words; all of them after `env -S '...'`
         prog = PurePath(words[0]).name
         if prog in ("cd", "pushd", "chdir"):
-            _, target = _cd_target([prog if prog != "chdir" else "cd"] + words[1:], cur, prev, assigned)
+            at = len(raw) - len(words)
+            _, target = _cd_target(
+                [prog if prog != "chdir" else "cd"] + words[1:], cur, prev, assigned, item.raws[at:], item.quoted[at:]
+            )
+            if prog == "pushd" and len(words) == 1:
+                if dirs:  # a bare pushd swaps the folder with the one on top of the stack
+                    cur, prev, dirs[-1] = dirs[-1], cur, cur
+                continue
             if prog == "pushd":
                 dirs.append(cur)
             if target != cur:
@@ -479,11 +425,36 @@ def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
             continue
         if cur is not None:
             words = [_call_vars(w, cur, prev or None) for w in words]
-            if cur != start and (found := _gate_words(" ".join(shlex.quote(w) for w in words), cur)):
+        yield item, words, prefix, cur, prev, assigned
+
+
+def _stacked(reading: guard_common.Reading, cwd: str | None) -> tuple[str, bool] | None:
+    """Judge each simple command from the folder it runs in, a search with no path included (#470).
+    (what it reaches, sure): not sure when a search with no path or a relative one runs after a cd
+    the guard can't follow, or walks a folder a substitution names."""
+    start = os.path.abspath(cwd) if cwd else os.getcwd()
+    ignores = any(
+        PurePath(t.replace("\\", "/")).name in IGNORE_FILES
+        for s in reading.commands
+        for op, t in s.redirects
+        if ">" in op
+    ) or any(
+        PurePath(w.replace("\\", "/")).name in IGNORE_FILES and _writes_simple(s)
+        for s in reading.commands
+        for w in s.words[1:]
+    )
+    for item, words, prefix, cur, _, assigned in _placed(reading, cwd):
+        if cur is not None and cur != start:
+            at = len(item.words) - len(words)
+            if found := _gate_hit(_candidates(item, words, at), item, cur):
                 return found, True
         prog = PurePath(words[0].replace("\\", "/")).name
         for path in _walk_paths(words) or []:
             full = os.path.expanduser(path)
+            if SUBSTITUTED in path:
+                written = next((r for w, r in zip(item.words, item.raws) if w == path), path).replace(SUBSTITUTED, "")
+                if cur is None or _is_home(cur) or _above_home(cur) or re.search(r"~|HOME|/|\.\.", written):
+                    return UNSURE, False  # `grep -r x $(echo ~)`: the folder comes from a command's output
             if cur is None:
                 if not os.path.isabs(full):
                     return UNSURE, False
@@ -491,6 +462,7 @@ def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
                 return "settings home", True
             if _above_home(full, cur) and (
                 prog not in HIDDEN_SKIPPERS
+                or ignores
                 or _sees_hidden(prog, words, assigned, prefix)
                 or not _hidden_between(full, cur)
             ):
@@ -498,39 +470,47 @@ def _stacked(command: str, cwd: str | None) -> tuple[str, bool] | None:
     return None
 
 
-def _stacked_gate_file(command: str, cwd: str | None) -> str | None:
-    found = _stacked(command, cwd)
-    return found[0] if found and found[1] else None
-
-
 def bash_gate_unsure(command: str, cwd: str | None = None) -> str | None:
     """A search whose folder the guard lost track of (`cd "$(x)"; grep -r k`): asked, not denied."""
-    found = _stacked(command, cwd)
+    found = _stacked(guard_common.read_command(command), cwd)
     return found[0] if found and not found[1] else None
 
 
 def bash_gate_file(command: str, cwd: str | None = None) -> str | None:
-    """The command as a whole from the call's folder, then each segment from the folder its `cd`s
-    leave it in."""
-    return _gate_words(command, cwd) or _stacked_gate_file(command, cwd)
+    """Each simple command from the call's folder, then each from the folder its `cd`s leave it in."""
+    reading = guard_common.read_command(command)
+    for s in reading.commands:
+        if found := _gate_hit(_candidates(s), s, cwd):
+            return found
+    found = _stacked(reading, cwd)
+    return found[0] if found and found[1] else None
 
 
-def _gate_words(command: str, cwd: str | None = None) -> str | None:
-    """Read both ways: a POSIX split drops the backslashes of a bare Windows path. A folder above
-    the settings home counts when the command walks it or holds a glob that could match a gate file."""
-    tokens = command.split()
-    for posix in (True, False):
-        try:
-            tokens += shlex.split(command, posix=posix)
-        except ValueError:
-            pass
-    candidates = [c.strip("\"'") for tok in tokens for c in re.split(r"[=<>]", tok)]
+def _candidates(s: guard_common.Simple, words: list[str] | None = None, at: int = 0) -> list[str]:
+    """The paths a simple command may name: each word that isn't prose or handed to a shell, as the
+    shell passes it and as written (a POSIX reading drops the backslashes of a bare Windows path),
+    split at = < and >, and its redirects' targets."""
+    hide = s.prose | s.opened
+    found = []
+    for i, w in enumerate(s.words):
+        if i in hide or i < at:
+            continue
+        w = words[i - at] if words is not None and i - at < len(words) else w
+        for text in dict.fromkeys((w, s.raws[i])):
+            found += [c.strip("\"'") for c in re.split(r"[=<>]", text)]
+    found += [t.strip("\"'") for _, t in s.redirects]
+    return [c for c in found if c]
+
+
+def _gate_hit(candidates: list[str], s: guard_common.Simple, cwd: str | None = None) -> str | None:
+    """The gate file or settings home the candidates name. A folder above the settings home counts
+    when the command walks it or holds a glob that could match a gate file."""
     for cand in candidates:
         if found := gate_file(cand, home_too=True, cwd=cwd):
             return found
     if any(c and not c.startswith("-") and _above_home(c, cwd) for c in candidates):
         globs = [c for c in candidates if set(c) & set("*?[")]
-        if _walks(tokens) or any(
+        if _walks(s.masked(opened=True)) or any(
             fnmatch.fnmatch(n, c.replace("\\", "/").rpartition("/")[2]) for c in globs for n in GATE_FILES
         ):
             return "a folder above the settings home"
@@ -592,41 +572,34 @@ def config_glob(word: str, cwd: str | None = None) -> str | None:
 CONFIG_PATH = guard_common.lazy_compile(r"[/\\~](guard-rules\.json|guard\.local\.toml)(?![\w.-])")
 
 
+def _text(s: guard_common.Simple) -> str:
+    """The simple command's words, prose and what it hands a shell left out, and the heredoc fed to a
+    program that runs it (python3 - <<EOF): where a path in code shows."""
+    text = " ".join(s.masked(opened=True))
+    run = s.run
+    if s.stdin and not s.fed and not (run and _name(run[0]) in READERS):
+        text += "\n" + s.stdin
+    return text
+
+
 def bash_config_write(command: str, cwd: str | None = None) -> str | None:
-    """The guard config file a command may write: it names one, by a path anywhere or as a word of
-    its own before any heredoc, and redirects output or runs anything but a plain reader (`cat`,
-    `jq`, ...). Prose that mentions a file's name (a commit message, a doc's text) isn't a path."""
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lex.commenters = ""  # shlex's default would cut the rest of the command at any #
-        lex.whitespace_split = True
-        tokens = list(lex)
-    except ValueError:
-        tokens = command.split()
-    head = command.split("<<", 1)[0]
-    try:
-        words = shlex.split(head)
-    except ValueError:
-        words = head.split()
-    found = CONFIG_PATH.search(command)
-    named = (
-        found.group(1)
-        if found
-        else next(
-            (n for w in words for c in re.split(r"[=<>]", w) if (n := config_file(c) or config_glob(c, cwd))), None
+    """The guard config file a command may write: a simple command names one, by a path anywhere in
+    its words or code, or as a word or redirect target of its own, and redirects output into a file
+    or runs anything but a plain reader (`cat`, `jq`, ...). Prose that mentions a file's name (a
+    commit message, an echo's text) isn't a path."""
+    for s in guard_common.read_command(command).commands:
+        found = CONFIG_PATH.search(_text(s))
+        named = (
+            found.group(1)
+            if found
+            else next((n for c in _candidates(s) if (n := config_file(c) or config_glob(c, cwd))), None)
         )
-    )
-    if named is None:
-        return None
-    if any(set(tok) & set(">") for tok in tokens):
-        return named
-    starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in (";", "&&", "||", "|", "&", "(", ")")]
-    progs = [
-        PurePath(tokens[i]).name
-        for i in starts
-        if i < len(tokens) and tokens[i] not in (";", "&&", "||", "|", "&", "(", ")")
-    ]
-    return None if progs and all(prog in READERS for prog in progs) else named
+        if named is None:
+            continue
+        run = _run_words(s.masked(opened=True))
+        if s.writes() or not run or _name(run[0]) not in READERS:
+            return named
+    return None
 
 
 GIT_RUNS_REASON = (
@@ -709,7 +682,8 @@ def _global_git_config(path: str, cwd: str | None) -> str | None:
         Path(xdg) / "git" / "config": "~/.config/git/config",
         Path("/etc/gitconfig"): "/etc/gitconfig",
     }
-    return next((name for p, name in wanted.items() if os.path.normcase(str(full)) == os.path.normcase(str(p))), None)
+    # macOS and Windows open ~/.GITCONFIG as ~/.gitconfig (#485), so the names are compared without case
+    return next((name for p, name in wanted.items() if str(full).casefold() == str(p).casefold()), None)
 
 
 def git_runs_file(path: str, cwd: str | None = None) -> str | None:
@@ -744,87 +718,62 @@ def git_runs_file(path: str, cwd: str | None = None) -> str | None:
     return None
 
 
+# A path to a file git runs, anywhere in a command's words or code (python3 -c "open('.git/hooks/x')").
+GIT_DIR_PATH = guard_common.lazy_compile(r"(?i)(?<![\w.])\.git[/\\](?:[^\s'\"]*[/\\])?(hooks|config(\.worktree)?)\b")
+COPIERS = {"cp", "mv", "install", "ln", "rsync", "scp"}  # a folder as the last word copies a file into it
+
+
+def _into_folder(words: list[str], cur: str | None) -> list[str]:
+    """For cp, mv and the like whose last word is a folder, each file's path inside it
+    (`cp /tmp/.gitconfig ~/` writes ~/.gitconfig)."""
+    if not words or PurePath(words[0].replace("\\", "/")).name not in COPIERS:
+        return []
+    args = [w for w in words[1:] if not w.startswith("-")]
+    if len(args) < 2:
+        return []
+    dest = args[-1]
+    full = os.path.expanduser(dest)
+    if not os.path.isabs(full) and cur:
+        full = os.path.join(cur, full)
+    if not (dest.endswith(("/", "\\")) or dest in ("~", ".", "..") or os.path.isdir(full)):
+        return []
+    return [os.path.join(dest, PurePath(a.replace("\\", "/")).name) for a in args[:-1]]
+
+
 def bash_git_runs_write(command: str, cwd: str | None = None) -> str | None:
-    """A command that may write a file git runs: it names one and redirects output or runs anything
-    but a plain reader (`cp x .git/hooks/pre-commit`, `tee`, `git log --output=.git/hooks/x`), or
-    sets a `git config` key that names a program (`git config core.hooksPath ../h`)."""
-    command = _drop_heredoc_bodies(command)
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    for seg in _shell_segments(command):
-        for i, w in enumerate(seg):
+    """A simple command that may write a file git runs: it names one, read from the folder its cds
+    leave it in, and redirects output or runs anything but a plain reader (`cp x .git/hooks/pre-commit`,
+    `tee`, `git log --output=.git/hooks/x`, `cd ~ && cp x .gitconfig`), or it sets a `git config` key
+    that names a program (`git config core.hooksPath ../h`)."""
+    reading = guard_common.read_command(command)
+    for s, words, _, cur, _, _ in _placed(reading, cwd):
+        for i, w in enumerate(words):
             if _name(w) != "git":
                 continue
-            sub, j = _git_sub(seg, i)
-            if sub == "config" and (found := _git_config_write(seg[j + 1 :])):
+            sub, j = _git_sub(words, i)
+            if sub == "config" and (found := _git_config_write(words[j + 1 :])):
                 return found
-            if sub in ("init", "clone") and any(x == "--template" or x.startswith("--template=") for x in seg[j + 1 :]):
+            if sub in ("init", "clone") and any(
+                x == "--template" or x.startswith("--template=") for x in words[j + 1 :]
+            ):
                 return f"git {sub} --template"
-    named = next((n for w in words for c in re.split(r"[=<>]", w) if c and (n := git_runs_file(c, cwd))), None)
-    gitdir = re.search(r"(?i)(?<![\w.])\.git(?=[/\s'\";|&)]|$)", command)
-    if named is None and gitdir and re.search(r"(?i)\b(hooks|config(\.worktree)?)\b", command[gitdir.end() :]):
-        named = ".git (named in the command)"  # cd .git && cp x hooks/..., d=.git; ..., python -c "open(...)"
-    if named is None:
-        return None
-    return named if _writes(command) else None
-
-
-def _unquoted_lines(command: str) -> str:
-    """command with each backslash-newline outside single quotes dropped, each other newline
-    outside quotes turned into `;`, and each comment (a `#` that starts a word, outside quotes)
-    dropped to the end of its line, so the lexer sees every line as its own command and a comment
-    hides only its own line."""
-    out, quote, i = [], "", 0
-    while i < len(command):
-        ch = command[i]
-        if ch == "\\" and quote != "'":
-            if command[i + 1 : i + 2] != "\n":  # a backslash and a newline join two lines, as bash does
-                out.append(command[i : i + 2])
-            i += 2
+        if not _writes_simple(s):
             continue
-        if quote:
-            quote = "" if ch == quote else quote
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "\n":
-            out.append(" ; ")
-            i += 1
-            continue
-        elif ch == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
-            while i < len(command) and command[i] != "\n":
-                i += 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
+        here = cur if cur is not None else cwd
+        paths = _candidates(s) + _into_folder(words, cur)
+        named = next((n for c in paths if (n := git_runs_file(_from(c, cur), here))), None)
+        if named is None and GIT_DIR_PATH.search(_text(s)):
+            named = ".git (named in the command)"  # python -c "open('.git/hooks/x','w')"
+        if named is not None:
+            return named
+    return None
 
 
-def _shell_tokens(command: str) -> list[str]:
-    """The command's words and operators, heredoc bodies and comments out, each line its own
-    command: the one splitter both the config check and the write check read."""
-    text = _unquoted_lines(_drop_heredoc_bodies(command))
-    try:
-        lex = shlex.shlex(text, posix=True, punctuation_chars=True)
-        lex.commenters = ""
-        lex.whitespace_split = True
-        return list(lex)
-    except ValueError:
-        return text.split()
-
-
-def _shell_segments(command: str) -> list[list[str]]:
-    """The command's simple commands as words, cut at each operator, newline and comment."""
-    segments, cur = [], []
-    for tok in _shell_tokens(command):
-        if tok in SEP or (tok and set(tok) <= set(";&|()")):
-            segments.append(cur)
-            cur = []
-        else:
-            cur.append(tok)
-    segments.append(cur)
-    return [seg for seg in segments if seg]
+def _from(path: str, cur: str | None) -> str:
+    """path read from the folder cur, when cur is known and path is relative."""
+    if cur is None or not path or os.path.isabs(os.path.expanduser(path)) or "$" in path or path.startswith("~"):
+        return path
+    return os.path.join(cur, path)
 
 
 # git's own options that take the next word as their value (`git -C dir config ...`).
@@ -877,69 +826,22 @@ def _git_config_write(args: list[str]) -> str | None:
     return None
 
 
-def _heredoc_word(line: str) -> str | None:
-    """The terminator of a heredoc this line opens: `<<` outside quotes, not `<<<`."""
-    quote, i = "", 0
-    while i < len(line):
-        ch = line[i]
-        if ch == "\\" and quote != "'":
-            i += 2
-            continue
-        if quote:
-            quote = "" if ch == quote else quote
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "#" and (i == 0 or line[i - 1] in " \t;&|"):
-            return None
-        elif line.startswith("<<", i) and not line.startswith("<<<", i):
-            m = re.match(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1", line[i:])
-            return m.group(2) if m else None
-        i += 1
-    return None
-
-
-def _drop_heredoc_bodies(command: str) -> str:
-    """command with each heredoc's body cut out, keeping the line that opens it (`cat <<'EOF' > f`),
-    so the redirect after `<<` still counts and the body's text (an apostrophe) can't break the split.
-    A `<<` with no terminator line after it cuts nothing."""
-    lines, out, i = command.split("\n"), [], 0
-    while i < len(lines):
-        out.append(lines[i])
-        end = _heredoc_word(lines[i])
-        if end is not None:
-            close = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == end), None)
-            if close is not None:
-                i = close + 1
-                continue
-        i += 1
-    return "\n".join(out)
-
-
 def _name(word: str) -> str:
     return PurePath(word.replace("\\", "/")).name
 
 
-def _writes(command: str) -> bool:
-    """The command redirects output, or some program in it isn't a plain reader."""
-    tokens = _shell_tokens(command)
-    for i, tok in enumerate(tokens):
-        if set(tok) & set(">"):
-            target = tokens[i + 1] if i + 1 < len(tokens) else ""
-            if target not in ("/dev/null", "NUL", "-") and not target.isdigit():
-                return True  # `2>/dev/null`, `2>&1` and `>&-` write no file; `>& file` does
-    starts = [0] + [i + 1 for i, tok in enumerate(tokens) if tok in SEP]
-    for i in starts:
-        if i >= len(tokens) or tokens[i] in SEP:
-            continue
-        prog = _name(tokens[i])
-        if prog in READERS:
-            continue
-        seg = tokens[i : next((j for j in range(i + 1, len(tokens)) if tokens[j] in SEP), len(tokens))]
-        sub, _ = _git_sub(seg, 0)
-        if prog == "git" and sub in GIT_READS and not any(t == "-o" or t.startswith("--output") for t in seg):
-            continue
+def _writes_simple(s: guard_common.Simple) -> bool:
+    """The simple command redirects output into a file, or its program isn't a plain reader."""
+    if s.writes():
         return True
-    return False
+    run = _run_words(s.masked(opened=True))
+    if not run:
+        return False
+    prog = _name(run[0])
+    if prog in READERS:
+        return False
+    sub, _ = _git_sub(run, 0)
+    return not (prog == "git" and sub in GIT_READS and not any(t == "-o" or t.startswith("--output") for t in run))
 
 
 def is_env_file(path: str) -> bool:
@@ -966,15 +868,12 @@ def secret_tail(path: str) -> str | None:
 
 
 def bash_secret_file(command: str) -> str | None:
-    """The secret file a command names (its tail, for the log), or None."""
-    try:
-        tokens = shlex.split(command, posix=True)
-    except ValueError:
-        tokens = command.split()
-    for tok in tokens:
-        # `--env-file=.env`, `<.env`, `source .env`: check the path part of each token.
-        for candidate in re.split(r"[=<>]", tok):
-            if candidate and is_secret_file(candidate):
+    """The secret file a command names (its tail, for the log), or None. Prose and what a command
+    hands a shell don't count; the shell's own reading of it does."""
+    for s in guard_common.read_command(command).commands:
+        # `--env-file=.env`, `<.env`, `source .env`: each word's path part, and each redirect's target.
+        for candidate in _candidates(s):
+            if is_secret_file(candidate):
                 return secret_tail(candidate) or "a secret file"
     return None
 

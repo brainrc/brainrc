@@ -2103,7 +2103,7 @@
 - AWS CLI writes (create/delete/put/update/terminate/invoke/…, <code>s3 cp|mv|rm|sync</code>) and secret reads
   (<code>secretsmanager get-secret-value</code>, <code>ssm get-parameter --with-decryption</code>)
 - migration tools and <code>psql</code> writes against <strong>non-local</strong> databases
-- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.79/examples/pack-homelab/README.md">homelab example pack</a>.
+- host reboot/poweroff. Proxmox <code>qm</code>/<code>pct</code> and <code>talosctl</code> are in the <a href="https://github.com/brainrc/brainrc/blob/v0.8.80/examples/pack-homelab/README.md">homelab example pack</a>.
 - <code>rm -rf</code> in any flag spelling</p>
 <p>A pack adds its own deny and ask rules in <code>pack.toml</code>, under its <code>[scope]</code>, and this hook enforces
 them with the same unwrapping; a pack's deny wins over any ask (<a href="../packs/#guard-rules">guard rules</a>).</p>
@@ -2362,9 +2362,13 @@ copy), and the tests of all of these, which take their subject's class. Shipped 
 or adds a file the secrets guard treats as a credential (<code>credential-file</code>), and at least medium
 when it changes a low Markdown file beyond plain prose (<code>doc-code</code>: a line it adds or takes out
 that holds code in any form, a fence, an indented block or inline code, an HTML tag, a URL with or
-without a scheme, or a command such as <code>curl</code>, a pipe into a shell or a package install, or any
-line inside a code block, since people copy those; changelog fragments and <code>dev/specs/</code> may use
-inline code), adds or changes a
+without a scheme, or a command such as <code>curl</code>, a pipe into a shell or a package install, also one
+wrapped across the lines of its paragraph or dressed in markup, quotes, a character reference or a
+capital (<code>**uvx** x</code>, <code>p**ip** install x</code>, <code>&amp;#112;ip install x</code>, <code>Pip install x</code>; a capital counts
+only before a flag, a path or an install-style subcommand), or any line inside a code block, since
+people copy those; changelog fragments and <code>dev/specs/</code> may use inline code, but there inline code
+that starts with a command still counts, unless the command is <code>brainrc</code> or the file is in a
+<code>dev/specs/</code> run folder, which records commands that ran (<code>living/</code> is held to it)), adds or changes a
 docs file that isn't Markdown or an image (<code>doc-files</code>), when it adds or changes test code (<code>test-code</code>: any file under a test path that isn't a known data
 file, so a compiled module, a binary or a script in any language counts; a person reads every test
 change, so a test-only PR never auto-merges), deletes test files (<code>deleted-tests</code>), takes out more test definitions than it adds

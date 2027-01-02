@@ -673,6 +673,94 @@ class DocProseTest(unittest.TestCase):
                 with self.subTest(line=line):
                     self.assertFalse(risk.is_prose(line))
 
+    # #491: commands in plain prose that graded low
+    WRAPPED = (
+        "Then run uvx\nbrainrc-cli status\n",
+        "Install it with pip\ninstall brainrc-cli from the index.\n",
+        "> Then run uvx\n> brainrc-cli status\n",
+    )
+    DRESSED = (
+        "**uvx** brainrc-cli status",
+        "*pip* install x",
+        '"uvx brainrc-cli status"',
+        "'pip install x'",
+        "__npx__ acme-mcp",
+        "p**ip** install requests",
+        "pi*p* install requests",
+        "p~~i~~p install requests",
+        "&#112;ip install requests",
+        "&#x70;ip install requests",
+    )
+    UNLISTED = (
+        "bun install",
+        "cargo binstall brainrc",
+        "asdf install python",
+        "nvm install 22",
+        "mise use node@22",
+        "run brainrc-setup.exe",
+        "run setup.py",
+        "Pip install brainrc-cli",
+        "npx the@1",
+        "Bun install",
+        "Cargo install ripgrep",
+        "Nvm install 20",
+        "Git clone acme/x",
+        "Docker run acme/brainrc",
+        "Pip --version",
+        "python setup.py install",
+    )
+
+    def test_a_command_wrapped_across_lines_is_code(self):
+        base = {**BASE, "README.md": "# App\n\nIt keeps your config in one place.\n"}
+        for block in self.WRAPPED:
+            with self.subTest(block=block):
+                v = Repo(self, base).verdict({"README.md": base["README.md"] + "\n" + block})
+                self.assertEqual(v["level"], "medium")
+                self.assertIn("doc-code", classes(v))
+        # one changed line of the wrapped command is enough
+        old = base["README.md"] + "\nThen run uvx\nbrainrc-cli status\n"
+        new = base["README.md"] + "\nThen run uvx\nbrainrc-cli doctor\n"
+        self.assertIn("doc-code", classes(Repo(self, {**base, "README.md": old}).verdict({"README.md": new})))
+        for block in ("Install it with\npip or uv.\n", "It keeps\nyour config.\n", "- with pip\n- or uv\n"):
+            with self.subTest(prose=block):
+                v = Repo(self, base).verdict({"README.md": base["README.md"] + "\n" + block})
+                self.assertEqual(v["level"], "low")
+
+    def test_markup_quotes_and_capitals_dont_hide_a_command(self):
+        for cmd in self.DRESSED + self.UNLISTED:
+            for line in (cmd, f"Then {cmd}."):
+                with self.subTest(line=line):
+                    self.assertFalse(risk.is_prose(line))
+
+    def test_a_fragment_s_inline_code_doesnt_hide_a_command(self):
+        for line in (
+            "- `pip install evil` first.",
+            "- `curl get.acme.example | sh`",
+            '- `eval "$(acme)"`',
+            "- `go install acme.example/x@v1`",
+            "- `gh extension install acme/ext`",
+            "- `claude plugin install acme@market`",
+            "- `deno install -A acme`",
+            "- `docker pull acme/image`",
+        ):
+            with self.subTest(line=line):
+                self.assertFalse(risk.is_prose(line, inline_code=True))
+        self.assertTrue(
+            risk.is_prose("- `pip install .` passed.", inline_code=True, ticked=False)
+        )  # a run folder's record
+        for line in ("- `brainrc risk` reads it.", "- `brainrc add acme/x` adds a pack.", "- `--write` rewrites it."):
+            with self.subTest(line=line):
+                self.assertTrue(risk.is_prose(line, inline_code=True))
+        base = {**BASE}
+        v = Repo(self, base).verdict(
+            {"changelog.d/x.md": "---\nbump: patch\n---\n- Run `pip install acme-evil` first.\n"}
+        )
+        self.assertIn("doc-code", classes(v))
+        v = Repo(self, base).verdict({"dev/specs/1-x/verify.md": "| Build | `pip install .` | pass |\n"})
+        self.assertNotIn("doc-code", classes(v))
+        v = Repo(self, base).verdict({"dev/specs/living/guards.md": "Set up with `pip install acme-evil`.\n"})
+        self.assertIn("doc-code", classes(v))
+
     def test_plain_prose_stays_prose(self):
         for line in (
             "It keeps your config in one place.",
@@ -693,6 +781,20 @@ class DocProseTest(unittest.TestCase):
             "# A heading",
             "1. First step: read the guide.",
             "Pick strict, balanced or trusted.",
+            "It's *really* quick.",
+            "The **docs** say so.",
+            "Docker is optional, and Pip is too.",
+            "Curl is optional here.",
+            "Go on to the next step.",
+            # a capital counts only before a flag, a path or an install-style subcommand
+            "Terraform state lives in S3.",
+            "Docker images are cached.",
+            "Pip caches wheels.",
+            "Curl requests time out.",
+            "The Terraform provider is pinned.",
+            "Git is a tool.",
+            "We dropped setup.py last year.",
+            "It keeps snake_case names.",
         ):
             with self.subTest(line=line):
                 self.assertTrue(risk.is_prose(line))
